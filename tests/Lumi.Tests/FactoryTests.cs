@@ -568,6 +568,40 @@ public sealed class FactoryTests : IDisposable
     }
 
     [Fact]
+    public Task WorkerUpdates_OnlyVisibleStepsHaveWorkspaceJumpsInHistoryAndTheLiveTail() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching");
+        var search = Tool("web_search", """{"query":"photo albums"}""");
+        var question = Tool("ask_question", """{"question":"Keep both copies?"}""");
+        manager.Messages.AddRange(
+        [
+            Say("user", "Organize the photos"), search, Say("assistant", "On it."),
+            .. Update(manager, team[0], "Scanned the library", JobRunOutcomes.Notified, "The inventory is ready.",
+                Tool("web_search", """{"query":"internal search"}""")),
+            .. Update(manager, team[0], "Found copies", JobRunOutcomes.Notified,
+                action: Tool("report_intent", """{"intent":"Compare the copies"}""")),
+            question
+        ]);
+
+        using var storage = OpenStorage();
+        using var env = new Env(manager, team, storage);
+        await env.Store.SaveChatAsync(manager);
+        Assert.True(env.Store.TryReleaseChatMessages(manager));
+        var vm = await env.Sessions.AcquireChatAsync(manager);
+        try
+        {
+            await vm.WorkspaceHistoryReading;
+            Assert.True(vm.HasTranscriptHistory);
+            var workspace = RemoteWorkspaceProjector.Describe(vm, RemoteGitChangesService.CaptureScope(env.Store, manager));
+            Assert.Equal([question.Id, search.Id], workspace.Activity!.Select(row => row.MessageId));
+        }
+        finally
+        {
+            env.Sessions.Release(vm);
+        }
+    });
+
+    [Fact]
     public void WorkerUpdates_ThePhoneRefreshesAnOpenRowAsTheManagerWorksAndSettles()
     {
         var (manager, team) = CreateFactory("Matching");
@@ -850,7 +884,8 @@ public sealed class FactoryTests : IDisposable
         using var env = new Env(manager, team);
         var vm = await env.Sessions.AcquireChatAsync(manager);
         var page = Assert.IsType<FactoryViewModel>(vm.StrategyPage);
-        var view = new FactoryView { DataContext = page, Chat = vm };
+        var view = new FactoryView { DataContext = page };
+        WorkspaceNavigation.SetOpenChat(view, vm.OpenLinkedChatCommand);
         var window = new Window { Width = 420, Height = 520, Content = view };
         window.Show();
         try

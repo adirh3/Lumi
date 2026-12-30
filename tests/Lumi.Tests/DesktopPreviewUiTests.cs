@@ -110,7 +110,7 @@ public sealed class DesktopPreviewUiTests
                     Assert.Equal(2, captureCount);
                     vm.HasPlan = true;
                     vm.PlanContent = "# Plan";
-                    vm.OpenWorkspacePlanCommand.Execute(null);
+                    vm.Workspace.OpenPlanCommand.Execute(null);
                     Dispatcher.UIThread.RunJobs();
                     Assert.False(vm.IsDesktopOpen);
                     Assert.False(vm.HasVisibleDesktopPreviewHost);
@@ -451,7 +451,7 @@ public sealed class DesktopPreviewUiTests
                 {
                     vm.RequestShowDesktop();
                     await firstCapture.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                    vm.OpenWorkspacePlanCommand.Execute(null);
+                    vm.Workspace.OpenPlanCommand.Execute(null);
                     Dispatcher.UIThread.RunJobs();
                     Assert.Equal(WorkspacePage.Plan, first.WorkspacePage);
                     Assert.Equal(WorkspacePage.Plan, second.WorkspacePage);

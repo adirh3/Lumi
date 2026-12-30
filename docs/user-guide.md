@@ -1207,8 +1207,12 @@ manager's chat for the rest. **Cancel task** in the manager's chat ends only the
 by that team pause. If Lumi was closed or lost its connection while the team worked, the chat offers
 **Resume**; nothing runs again until you choose it.
 
-On your phone, the Factory's chat shows the same conversation, with worker updates as one line, and its
-workers open as sub-chats. Starting a Factory, and its page, are on the desktop.
+On your phone or in a window connected to another computer, start a Factory the same way:
+choose **+ → Strategy → Factory** or type `/factory` before the goal. On the phone, tap the team
+icon in the chat header to open the Factory. Tap a worker to read its chat, or a delivery to see
+its result and open its files. **Back** takes you to the chat's Workspace, then back to the conversation.
+In a wide desktop window the page opens beside the chat and stays with you as you switch workers.
+The connected computer runs the team, even after you put your phone away.
 
 ### Coordinate other chats
 
@@ -1590,10 +1594,12 @@ If a chat there needs a [tool approval](#tool-approvals), its card is here too: 
 on either computer or on your phone, and it is settled on all of them.
 
 Another computer's chats look and work as this one's do: the same new chat, header,
-composer, menus and keys, and My Lumi's own setup. Its files, Git changes, plan and agents'
-runs open beside the chat, and hiding the chat list on one computer hides it on the other.
-A few things need that computer itself: its Library, the Workspace's overview, an agent's
-own steps, and chat actions such as **Fork**, **Share** and **Archive**.
+composer, menus and keys, and My Lumi's own setup. The **Workspace** button in the header opens
+the chat's Workspace beside it, with its plan, agents, Git changes, files and sources, and it stays
+open from chat to chat until you close it. In a narrow window it opens over the chat instead, and **Back**
+returns to it. Hiding the chat list on one computer hides it on the other.
+A few things need that computer itself: its Library, apps, canvases and window screenshots in
+the Workspace, an agent's own steps, and chat actions such as **Fork**, **Share** and **Archive**.
 
 On Android, keep your existing pairing or use the Android setup below. Tap the
 computer name above your chats to switch. Choose **Tailscale**, **Dev Tunnel** or **Local Wi-Fi**
@@ -1874,9 +1880,9 @@ and deletes the chat). There **Context window** says how full it is and opens th
 with what fills it and **Compact now**. When Lumi is ready but something it started still runs, a
 pill under the bar says what; tap it to follow each command and agent, or to stop them. **Pause**
 sits beside Stop while Lumi works, and a paused chat waits for **Resume** on any of your devices.
-The title pill fills the bar between Back (or the list's toggle) and **New chat**,
-which is always the bar's top right: beside a docked list, New chat leaves the list for the chat's
-bar, so the bar stays symmetrical. A chat that takes a moment to load breathes its outline over
+The title pill fills the bar between Back (or the list's toggle) and the chat's buttons, **Workspace** and
+**New chat**, which is always the bar's top right: beside a docked list, New chat leaves the list for the chat's
+bar. A chat that takes a moment to load breathes its outline over
 the canvas, with no box of its own over Lumi's glow. Customize lists its sections, with counts, on one card above the section's
 items; every item opens: your own agents, skills, projects and memories in the editor, and
 Lumi's built-in agents and skills, connectors and jobs on a read-only page with their full
@@ -1897,6 +1903,14 @@ aside while the panel is open.
 With a keyboard, Ctrl+K searches, Ctrl+N starts a chat, Ctrl+B shows or hides the list,
 Ctrl+1–4 open the places and Ctrl+, opens Settings; a secondary click on a row opens the same
 actions as a long press.
+
+**Workspace**, beside **New chat**, shows everything Lumi did in the chat, as on the desktop: the plan and how far
+it is, agents, jobs, the repository's changes, files, edits, skills, links, sources, your messages and what
+Lumi set out to do along the way. Tap a kind at the top to see only that, or search all of it. A row opens what it names: a file, a
+diff, what an agent answered, a web page, or its place in the chat. On a phone the Workspace covers the
+chat and Back leads from a page to the Workspace, then to the chat; where two panes fit it opens beside the chat. It
+follows along while Lumi works. Each kind lists up to 200 rows. A **+** after the count means there are more on the PC.
+Apps, canvases and window screenshots stay on the PC. The button appears once the PC's Lumi is recent enough to offer it.
 
 The phone's **Settings** open with you and the PC it belongs to (your initial on the accent, then
 the PC and whether it answers), and below them its pages, each saying what it holds: the look, how
@@ -2205,7 +2219,7 @@ On a phone the preview covers the chat and Back returns to it. Where two panes f
 Galaxy Z Fold7's unfolded screen, a tablet) the chat moves into the chat list's place and the
 file opens beside it, the two meeting at the fold or either side of a hinge; the composer stays
 usable, and ✕, Back or showing the chats closes the file and brings the list back. The chat's **Git changes**
-(from its title) open in the same place: its folder, branch and submodules, and the changed files as the
+(from its title or its Workspace) open in the same place: its folder, branch and submodules, and the changed files as the
 desktop's tree. Tap a file for its diff, and use the arrows at the top to go through the rest. A floating
 bar offers **Open with** another app, **Share** on Android and **Save** a copy; in the browser
 app, **Download** saves the original file and **Share** appears when the browser supports sharing

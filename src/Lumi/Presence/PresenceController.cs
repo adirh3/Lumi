@@ -590,9 +590,9 @@ public sealed class PresenceController : IDisposable
         if (_vm is not { } vm)
             return;
 
-        var deliverables = vm.WorkspaceFiles.TotalCount;
-        var changes = vm.WorkspaceEdits.TotalCount;
-        var sources = vm.WorkspaceSources.TotalCount;
+        var deliverables = vm.Workspace.Files.TotalCount;
+        var changes = vm.Workspace.Edits.TotalCount;
+        var sources = vm.Workspace.Sources.TotalCount;
 
         var newDeliverable = deliverables > _deliverableCount;
         var newChange = changes > _changeCount;
@@ -621,9 +621,9 @@ public sealed class PresenceController : IDisposable
 
     private void SeedWorkspaceBaseline(ChatViewModel vm)
     {
-        _deliverableCount = vm.WorkspaceFiles.TotalCount;
-        _changeCount = vm.WorkspaceEdits.TotalCount;
-        _sourceCount = vm.WorkspaceSources.TotalCount;
+        _deliverableCount = vm.Workspace.Files.TotalCount;
+        _changeCount = vm.Workspace.Edits.TotalCount;
+        _sourceCount = vm.Workspace.Sources.TotalCount;
     }
 
     // ── Rendering the field from observed state ──────────────────────────────────────

@@ -75,23 +75,25 @@ internal static class RemoteGitChangesService
             scope.Repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
         result.Root = scope.Repository;
         result.Branch = await GitService.GetReadOnlyBranchAsync(scope.Repository, cancellationToken).ConfigureAwait(false);
-        result.Files = state.Files.Select(file => new RemoteGitFile
-        {
-            Path = file.RelativePath, Status = file.StatusCode,
-            Kind = file.StatusCode == "D?" ? "Recreated"
-                : file.StatusCode.Contains('U') || file.StatusCode is "AA" or "DD"
-                ? "Conflicted" : file.KindLabel,
-            LinesAdded = file.HasLineStatistics ? file.LinesAdded : null,
-            LinesRemoved = file.HasLineStatistics ? file.LinesRemoved : null,
-            IsBinary = file.IsBinary,
-            Submodule = file.SubmodulePath
-        }).ToList();
+        result.Files = state.Files.Select(ToRemote).ToList();
         result.IsTruncated = state.Truncated;
         result.Message = state.Truncated
             ? Loc.Get("Remote_GitFilesTruncated", RemoteProtocol.GitFileLimit)
             : result.Files.Count == 0 ? Loc.Remote_GitNoUncommittedChanges : null;
         return result;
     }
+
+    internal static RemoteGitFile ToRemote(GitFileChange file) => new()
+    {
+        Path = file.RelativePath, Status = file.StatusCode,
+        Kind = file.StatusCode == "D?" ? "Recreated"
+            : file.StatusCode.Contains('U') || file.StatusCode is "AA" or "DD"
+            ? "Conflicted" : file.KindLabel,
+        LinesAdded = file.HasLineStatistics ? file.LinesAdded : null,
+        LinesRemoved = file.HasLineStatistics ? file.LinesRemoved : null,
+        IsBinary = file.IsBinary,
+        Submodule = file.SubmodulePath
+    };
 
     internal static async Task<RemoteGitDiff> GetDiffAsync(
         RemoteGitScope scope, string path, CancellationToken cancellationToken)

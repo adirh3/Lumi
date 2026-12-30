@@ -130,6 +130,8 @@ public static class RemoteProtocol
     public const int WorkStepTextLimit = 8 * 1024;
     public const int WorkConsoleTextLimit = 8 * 1024;
     public const int MobileStatusCollectionCountLimit = 32;
+    /// <summary>Most rows of a kind a Workspace shows on another device.</summary>
+    public const int WorkspaceRowLimit = 200;
     /// <summary>Most comments one message carries.</summary>
     public const int MobileCommentCountLimit = 32;
     public const int ChatPageSize = 120;
@@ -164,6 +166,7 @@ public static class RemoteProtocol
     public const int MaxLibraryItemJsonBytes = 2 * 1024 * 1024;
     public const int MaxFileSuggestionsJsonBytes = 128 * 1024;
     public const int MaxGitJsonBytes = 768 * 1024;
+    public const int MaxChatDetailsJsonBytes = MaxGitJsonBytes;
     public const int GitFileLimit = 200;
     public const int GitDiffCharacterLimit = 96 * 1024;
     public const int GitDiffLineLimit = 2000;
@@ -271,7 +274,9 @@ public static class RemoteProtocol
         /// <summary>
         /// Authenticated read of what a chat's header opens: <c>?chatId=...&amp;part=facts|context|running|checkout</c>.
         /// <c>refresh=true</c> asks the chat's session for the context again; <c>open=</c> names the running tasks whose
-        /// output the phone shows. An answer that is still busy is asked for again.
+        /// output the phone shows. An answer that is still busy is asked for again. Its Workspace is <c>part=workspace</c>
+        /// (<see cref="Capabilities.WorkspaceV1"/>), <c>strategy</c> reads the page shared by related chats, and
+        /// <c>edit|skill</c> reads what one of the rows opens (<c>item=</c>).
         /// </summary>
         public const string ChatDetails = "/lumi/chat-details";
 
@@ -446,6 +451,13 @@ public static class RemoteProtocol
         /// </summary>
         public const string ChatHeaderV1 = "chat-header-v1";
 
+        /// <summary>
+        /// A chat's Workspace can be read (<see cref="RemoteWorkspace"/> at <see cref="Routes.ChatDetails"/>), and
+        /// <see cref="Routes.Activity"/> tells where any of a chat's messages shows (<see cref="PlaceOfMessage"/>) and reads an
+        /// agent by the message that gave it the work.
+        /// </summary>
+        public const string WorkspaceV1 = "workspace-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -479,7 +491,8 @@ public static class RemoteProtocol
             DevicesV1,
             FilePreviewV1,
             WorkCardsV1,
-            ChatHeaderV1
+            ChatHeaderV1,
+            WorkspaceV1
         ];
     }
 
@@ -501,13 +514,14 @@ public static class RemoteProtocol
 
     /// <summary>
     /// Canonical per-message execution strategy tokens shared across desktop and mobile.
-    /// Autopilot and Parallel may combine; Research is exclusive.
+    /// Autopilot and Parallel may combine. Research and chat strategies are exclusive.
     /// </summary>
     public static class RunOptions
     {
         public const string Autopilot = "Autopilot";
         public const string Parallel = "Parallel";
         public const string Research = "Research";
+        public const string Factory = "Factory";
 
         public static string? Canonicalize(string? raw)
         {
@@ -518,6 +532,7 @@ public static class RemoteProtocol
                 var value when value.Equals(Autopilot, StringComparison.OrdinalIgnoreCase) => Autopilot,
                 var value when value.Equals(Parallel, StringComparison.OrdinalIgnoreCase) => Parallel,
                 var value when value.Equals(Research, StringComparison.OrdinalIgnoreCase) => Research,
+                var value when value.Equals(Factory, StringComparison.OrdinalIgnoreCase) => Factory,
                 _ => null
             };
         }
@@ -537,6 +552,7 @@ public static class RemoteProtocol
                     case Autopilot: hasAutopilot = true; break;
                     case Parallel: hasParallel = true; break;
                     case Research: hasResearch = true; break;
+                    case Factory: return [Factory];
                 }
             }
 
@@ -890,6 +906,12 @@ public static class RemoteProtocol
         public const string Memories = "memories";
         public const string Jobs = "jobs";
     }
+
+    /// <summary>
+    /// In place of a step of a card (<c>step=</c> at <see cref="Routes.Activity"/>): asks where a message shows, which can be
+    /// among the steps of a card or behind a fold. One that shows nothing itself, such as an intent, is where the next one is.
+    /// </summary>
+    public const string PlaceOfMessage = "place";
 
     /// <summary>What a <see cref="RemoteWorkCard"/> is.</summary>
     public static class WorkCardKinds

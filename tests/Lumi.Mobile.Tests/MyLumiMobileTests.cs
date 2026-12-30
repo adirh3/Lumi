@@ -454,7 +454,11 @@ public sealed class MyLumiMobileTests
         var chat = new MobileChatViewModel(new RecordingSink());
         var opened = new List<string>();
         chat.LinkedChatOpenRequested += (id, title) => opened.Add($"{id == docs} {title}");
-        chat.JobRequested += opened.Add;
+        chat.JobRequested += (name, id) =>
+        {
+            Assert.Null(id);
+            opened.Add(name);
+        };
         chat.Reset(chatId, "Pixel");
         RemoteTranscriptItem Wake(string id, string job, string trigger) => new()
         {

@@ -443,6 +443,77 @@ public sealed class RemoteWorkCardsTests
         Assert.Equal(fold.Id, Assert.Single(Assert.Single(location!.Rows!).Cards!).Id);
     }
 
+    /// <summary>
+    /// A row of the Workspace leads to the row of the transcript that shows it, behind the fold that covers it: a step to its
+    /// card, an agent's own step to that agent's, and what shows nowhere to what came next.
+    /// </summary>
+    [Fact]
+    public void AStepIsFoundOnTheRowThatShowsIt()
+    {
+        var inner = Step("inner", "web_search", """{"query":"data races"}""");
+        inner.ParentToolCallId = "agent";
+        List<ChatMessage> messages =
+        [
+            User("Review it."),
+            Step("intent", "report_intent", """{"intent":"Reading the hub"}"""),
+            Step("a", "view", """{"path":"a.cs"}"""),
+            Step("b", "view", """{"path":"b.cs"}"""),
+            Said("Now the agents.", isProgress: true),
+            Step("docs", "task", """{"description":"Check the docs","agent_type":"explore"}"""),
+            Step("agent", "task", """{"description":"Look for races","agent_type":"explore"}"""),
+            inner,
+            Said("There are two.")
+        ];
+        var fold = Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? [])).Id;
+        var (steps, agents) = (Id(2), Id(5));
+        Assert.Equal([steps, Id(4), agents], RowIds(Folded(messages)));
+
+        foreach (var (message, row) in new[] { (1, steps), (2, steps), (3, steps), (4, Id(4)), (5, agents), (6, agents), (7, agents) })
+            Assert.Equal((row, fold), PlaceOf(message, isWorking: false));
+        foreach (var message in new[] { 0, 8 })
+            Assert.Equal((Id(message), null), PlaceOf(message, isWorking: false));
+        Assert.Null(new RemoteWorkCards(_store).BuildDetails(Guid.Empty, messages, "gone", RemoteProtocol.PlaceOfMessage, isWorking: false, null));
+
+        // My Lumi shows none of its work, only what it said next.
+        foreach (var (message, row) in new[] { (0, 0), (2, 8), (6, 8), (8, 8) })
+            Assert.Equal((Id(row), null), PlaceOf(message, isWorking: false, isCompanion: true));
+
+        // Nothing covers the agents while they are at work.
+        messages.RemoveAt(8);
+        Assert.Equal((agents, null), PlaceOf(7, isWorking: true));
+        Assert.Equal((Id(0), null), PlaceOf(7, isWorking: true, isCompanion: true));
+
+        string Id(int message) => messages[message].Id.ToString("N");
+        (string Row, string? Fold) PlaceOf(int message, bool isWorking, bool isCompanion = false)
+        {
+            var rows = Travel(new RemoteWorkCards(_store).BuildDetails(
+                Guid.Empty, messages, Id(message), RemoteProtocol.PlaceOfMessage, isWorking, null, isCompanion: isCompanion))!.Rows!;
+            return (rows[0].Id, rows.Count == 1 ? null : Assert.Single(rows[1].Cards!).Id);
+        }
+    }
+
+    [Fact]
+    public void AWorkspaceSearchInsideAnAgentLeadsToThatAgent_NotTheNextSearch()
+    {
+        var agent = Step("agent", "task", """{"description":"Check the docs","agent_type":"explore"}""");
+        var nested = Step("inner", "web_search", """{"query":"API docs"}""");
+        nested.ParentToolCallId = agent.ToolCallId;
+        List<ChatMessage> messages =
+        [
+            User("Compare them."), agent, nested,
+            Step("other", "web_search", """{"query":"release notes"}"""), Said("Done.")
+        ];
+        using var surface = new ChatViewModel(_store, TestCopilot.Shared);
+        foreach (var message in messages)
+            surface.Messages.Add(new ChatMessageViewModel(message));
+        surface.RebuildTranscript();
+
+        var activity = Assert.Single(surface.Workspace.Activity.All, row => row.Title == "API docs");
+        var place = new RemoteWorkCards(_store).BuildDetails(
+            Guid.Empty, messages, activity.MessageId.ToString("N"), RemoteProtocol.PlaceOfMessage, isWorking: false, null);
+        Assert.Equal(agent.Id.ToString("N"), place!.Rows![0].Id);
+    }
+
     /// <summary>What only the desktop used to read of a live step: the plan its query changed, and the skill it loaded.</summary>
     [Fact]
     public void APlanKeptInTheAgentsTodosAndASkillsNameReachThePhone()

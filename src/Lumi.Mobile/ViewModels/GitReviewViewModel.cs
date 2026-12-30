@@ -22,13 +22,19 @@ public interface IRemoteGitChangesSink
 /// the page has one of these. It keeps what it read, so a pane that slides away still shows it.
 /// </summary>
 /// <param name="newChatProject">A new chat has no place of its own yet, only its project's.</param>
-public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject, IRemoteGitChangesSink? sink, Action close)
+/// <param name="back">Goes back to where the page was opened from.</param>
+/// <param name="close">Closes the pane it is in.</param>
+public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject, IRemoteGitChangesSink? sink, Action back, Action close)
     : ObservableObject
 {
     private CancellationTokenSource? _request;
+    private string? _goesTo;
     private string? _scopeId;
     private string? _scope;
     private string? _listMessage;
+
+    /// <summary>The overview beneath this page also learns about a refresh, including a clean checkout.</summary>
+    internal Action<RemoteGitChanges>? ChangesRead { get; init; }
 
     /// <summary>It shows where this chat works, or where a new one in this project would.</summary>
     internal bool IsOf(Guid chat, Guid? project) => chat == chatId && project == newChatProject;
@@ -40,7 +46,7 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
 
     /// <summary>The file whose diff is open.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFileOpen), nameof(FilePath), nameof(Title), nameof(Subtitle), nameof(ShowsBackToList), nameof(ShowsList), nameof(ShowsDetail),
+    [NotifyPropertyChangedFor(nameof(IsFileOpen), nameof(FilePath), nameof(Title), nameof(Subtitle), nameof(ShowsList), nameof(ShowsDetail),
         nameof(ShowsPick), nameof(ShowsNoDiff), nameof(ShowsNote), nameof(ShowsRefresh), nameof(ShowsSteps))]
     [NotifyCanExecuteChangedFor(nameof(PreviousFileCommand), nameof(NextFileCommand))]
     private GitFileChangeViewModel? _file;
@@ -67,11 +73,6 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
     [NotifyPropertyChangedFor(nameof(ShowsList), nameof(ShowsDetail), nameof(ShowsPick))]
     private bool _isWide;
 
-    /// <summary>The page sits beside the chat, where a cross closes it. Over the chat, Back does.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsBackToList))]
-    private bool _isBeside;
-
     /// <summary>The page is still opening. The list waits until it has landed, so building it never stalls the motion.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ListedChanges), nameof(ShowsList), nameof(ShowsReading))]
@@ -86,7 +87,6 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
     public string? FilePath => File?.RelativePath;
     public bool HasDiff => !string.IsNullOrWhiteSpace(DiffText);
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
-    public bool ShowsBackToList => IsBeside && IsFileOpen;
     public bool ShowsRefresh => !IsFileOpen;
     public bool ShowsSteps => CanGoToPreviousFile() || CanGoToNextFile();
     public GitChangesViewModel? ListedChanges => IsSettling ? null : Changes;
@@ -111,6 +111,13 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
         return ReadAsync((git, token) => git.GetGitChangesAsync(chatId, newChatProject, token), Show);
     }
 
+    /// <summary>Opens the page, at one of the changes when it is given.</summary>
+    internal Task OpenAtAsync(string? path)
+    {
+        _goesTo = path;
+        return RefreshAsync();
+    }
+
     private void Show(RemoteGitChanges? answer)
     {
         if (answer is null || answer.ChatId != chatId)
@@ -119,19 +126,29 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
         _scopeId = answer.ScopeId;
         _scope = answer.ScopeLabel;
         Changes = answer.Files.Count > 0 ? List(answer) : null;
+        ChangesRead?.Invoke(answer);
         Message = _listMessage = !string.IsNullOrWhiteSpace(answer.Message) ? answer.Message
             : Changes is not null ? null
             : Strings.Get(answer.IsRepository ? "GitWorkingTreeClean" : "GitNoRepository");
         OnPropertyChanged(nameof(Subtitle));
+
+        var path = _goesTo;
+        _goesTo = null;
+        if (Changes?.FindFile(path) is { } file)
+            _ = OpenAsync(file);
     }
+
+    // A PC that doesn't tell its folder still names the checkout.
+    internal static GitChangesViewModel Summarize(RemoteGitChanges answer) =>
+        new(answer.Files.Select(Change), answer.Root ?? answer.ScopeLabel, answer.Branch, answer.UsesWorktree)
+        {
+            IsTruncated = answer.IsTruncated
+        };
 
     private GitChangesViewModel List(RemoteGitChanges answer)
     {
-        // A PC that doesn't tell its folder still names the checkout.
-        var changes = new GitChangesViewModel(answer.Files.Select(Change), answer.Root ?? answer.ScopeLabel, answer.Branch, answer.UsesWorktree)
-        {
-            FileActivated = file => _ = OpenAsync(file)
-        };
+        var changes = Summarize(answer);
+        changes.FileActivated = file => _ = OpenAsync(file);
         changes.PropertyChanged += (_, e) =>
         {
             // A filter beside an open file changes which files come before and after it.
@@ -210,13 +227,13 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
         NextFileCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>From a file to the list, and from the list to the chat.</summary>
+    /// <summary>From a file to the list, and from the list to where the page was opened from.</summary>
     [RelayCommand]
     public void Back()
     {
         if (!IsFileOpen)
         {
-            close();
+            back();
             return;
         }
 

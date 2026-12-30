@@ -1,12 +1,14 @@
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
 /// <summary>An app a tool opened: its card in the transcript and its row in the Workspace.</summary>
-public sealed partial class EmbeddedAppItem : TranscriptItem
+public sealed partial class EmbeddedAppItem : TranscriptItem, IWorkspaceApp
 {
     public EmbeddedAppItem(ChatMessage message, Action<EmbeddedAppItem> open)
         : base("app:" + message.Id)
@@ -18,7 +20,7 @@ public sealed partial class EmbeddedAppItem : TranscriptItem
     /// <summary>The tool message that opened the app and keeps it.</summary>
     public ChatMessage Message { get; }
 
-    public IRelayCommand OpenCommand { get; }
+    public ICommand OpenCommand { get; }
 
     /// <summary>The Workspace is showing this app.</summary>
     [ObservableProperty]

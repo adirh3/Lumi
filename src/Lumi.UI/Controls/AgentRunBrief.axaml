@@ -8,7 +8,7 @@
             x:DataType="ui:IAgentRunBrief">
   <StackPanel.Styles>
     <Style Selector="#RunTaskHeading TextBlock.run-kicker">
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeRunLabel}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -34,8 +34,8 @@
       <Setter Property="Padding" Value="12,10,13,11" />
     </Style>
     <Style Selector="#RunTaskCard TextBlock.run-task-preview">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeRunTask}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightRunTask}" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="5" />
@@ -43,7 +43,7 @@
     </Style>
     <Style Selector="#RunTaskHeading Button.run-link">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.RunLink}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -66,7 +66,7 @@
       </Setter>
     </Style>
     <Style Selector="#RunTaskHeading Button.run-link TextBlock">
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeRunLabel}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
@@ -86,7 +86,7 @@
                    FontSize="12" FontWeight="SemiBold"
                    Foreground="{DynamicResource Brush.DangerDefault}" />
         <SelectableTextBlock Text="{Binding ErrorText}"
-                             FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
+                             FontSize="{DynamicResource Font.SizeRunError}" LineHeight="{DynamicResource Font.LineHeightRunError}" TextWrapping="Wrap"
                              Foreground="{DynamicResource Brush.TextSecondary}" />
       </StackPanel>
     </Grid>

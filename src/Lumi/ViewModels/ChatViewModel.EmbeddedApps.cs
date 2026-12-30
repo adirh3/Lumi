@@ -31,10 +31,6 @@ public partial class ChatViewModel
     /// <summary>The chat's apps, newest first (the Workspace's "Apps &amp; canvases").</summary>
     public ObservableCollection<EmbeddedAppItem> AppItems { get; } = [];
 
-    public WorkspaceSection<EmbeddedAppItem> WorkspaceApps { get; } = new(WorkspaceCategory.Apps, 3,
-        static (item, query) => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || item.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>The app the Workspace's app page shows, or last showed.</summary>
     [ObservableProperty]
     private EmbeddedAppItem? _selectedApp;
@@ -96,7 +92,7 @@ public partial class ChatViewModel
         // An edited or regenerated turn can take the app on screen with it.
         if (SelectedApp is not null && !kept.Contains(SelectedApp.Message))
             CloseApp();
-        WorkspaceApps.SetItems(AppItems);
+        Workspace.Apps.SetItems(AppItems);
     }
 
     /// <summary>Shows an app in the Workspace, from its card, its Workspace row, or the tool that opened it.</summary>

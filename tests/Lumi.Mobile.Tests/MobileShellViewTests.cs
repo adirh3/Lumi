@@ -1145,7 +1145,7 @@ public sealed class MobileShellViewTests
             window.Content = git;
             Pump(window);
             Assert.Null(git.Content);
-            git.DataContext = new GitReviewViewModel(Guid.NewGuid(), null, null, () => { });
+            git.DataContext = new GitReviewViewModel(Guid.NewGuid(), null, null, () => { }, () => { });
             Pump(window);
             Assert.NotNull(git.FindControl<Grid>("GitPanes"));
 

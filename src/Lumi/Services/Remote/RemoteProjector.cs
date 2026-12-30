@@ -612,6 +612,8 @@ internal static class RemoteProjector
             Continuation = workCards || !chat.IsPaused ? continuation : RemoteContinuation.None,
             ContinuationDetail = continuationDetail,
             Running = isActive ? RemoteHeaderProjector.Summarize(chatVm) : null,
+            Strategy = RemoteWorkspaceProjector.PageFor(chatVm, chat)?.Header(),
+            AvailableStrategies = chatVm.AvailableStrategies(chat),
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : RemoteHeaderProjector.StoredTokens(chat),
             ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : chat.ContextTokenLimit,
             CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
@@ -1607,6 +1609,16 @@ internal static class RemoteProjector
         _ => false,
     };
 
+    /// <summary>
+    /// Where a message of My Lumi's shows (<see cref="RemoteProtocol.PlaceOfMessage"/>), given the exchange it is in. Its work
+    /// shows nowhere, so a step leads to what came next, or else to what came before.
+    /// </summary>
+    internal static RemoteActivityDetails? PlaceInCompanion(Guid chatId, string messageId, IReadOnlyList<ChatMessage> exchange) =>
+        (exchange.SkipWhile(message => message.Id.ToString("N") != messageId).FirstOrDefault(IsCompanionRow)
+            ?? exchange.LastOrDefault(IsCompanionRow)) is { } shown
+            ? new RemoteActivityDetails { ChatId = chatId, ActivityId = messageId, Rows = [new() { Id = shown.Id.ToString("N") }] }
+            : null;
+
     /// <summary>The cards in My Lumi's transcript that open a chat it started or handed work to.</summary>
     internal static List<RemoteTranscriptItem> LinkedChatCards(RemoteTranscript transcript) =>
         transcript.Turns.SelectMany(static turn => turn.Items)
@@ -2475,14 +2487,7 @@ internal static class RemoteProjector
                 || file.GetString() is not { } path || string.IsNullOrWhiteSpace(path))
                 return null;
 
-            // A download is authorized by chat/message, never by a client-supplied path.
-            return new RemoteAttachment
-            {
-                FileName = SafeFileName(path),
-                Extension = SafeExtension(path),
-                MessageId = message.Id,
-                SizeText = SizeOf(path)
-            };
+            return DeliveredFile(path, message.Id, SizeOf(path));
         }
         catch (JsonException)
         {
@@ -2490,6 +2495,15 @@ internal static class RemoteProjector
             return null;
         }
     }
+
+    // A download is authorized by chat/message, never by a client-supplied path.
+    internal static RemoteAttachment DeliveredFile(string path, Guid messageId, string? size) => new()
+    {
+        FileName = SafeFileName(path),
+        Extension = SafeExtension(path),
+        MessageId = messageId,
+        SizeText = size
+    };
 
     private static void AppendToolLike(
         RemoteTranscriptTurn turn,
@@ -3173,6 +3187,9 @@ internal static class RemoteProjector
         if (options == ChatRunOptions.None)
             return [];
 
+        if (ChatStrategies.FromOption(options) is { } strategy)
+            return [strategy.Id];
+
         if (options.HasFlag(ChatRunOptions.Research))
             return [RemoteProtocol.RunOptions.Research];
 
@@ -3350,6 +3367,8 @@ internal static class RemoteProjector
             RuntimeCanPause = transcript.Status.RuntimeCanPause,
             Continuation = transcript.Status.Continuation,
             Running = transcript.Status.Running,
+            Strategy = transcript.Status.Strategy,
+            AvailableStrategies = transcript.Status.AvailableStrategies,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
             QueuedMessages = transcript.Status.QueuedMessages,
             Approvals = transcript.Status.Approvals,
@@ -3687,6 +3706,8 @@ internal static class RemoteProjector
             Continuation = status.Continuation,
             ContinuationDetail = BoundOptional(status.ContinuationDetail, RemoteProtocol.MobileStatusTextLimit),
             Running = status.Running,
+            Strategy = status.Strategy,
+            AvailableStrategies = status.AvailableStrategies,
             SupportsQueuedSends = status.SupportsQueuedSends,
             QueuedMessages = BoundQueuedMessages(status.QueuedMessages),
             Approvals = status.Approvals,

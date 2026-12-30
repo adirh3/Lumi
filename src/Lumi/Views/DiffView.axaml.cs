@@ -1,6 +1,5 @@
 using Lumi.ViewModels;
 using StrataTheme.Controls;
-using StrataTheme.Diff;
 
 namespace Lumi.Views;
 
@@ -8,7 +7,5 @@ namespace Lumi.Views;
 public sealed class DiffView : StrataDiffView
 {
     public void SetFileChangeDiff(FileChangeItem fileChange) =>
-        SetDocument(fileChange.FilePath, () => fileChange.HasSnapshots
-            ? UnifiedDiffBuilder.BuildFromSnapshots(fileChange.OriginalContent, fileChange.CurrentContent)
-            : UnifiedDiffBuilder.BuildFromEdits(fileChange.ReadEdits(), fileChange.IsCreate));
+        SetDocument(fileChange.FilePath, fileChange.BuildDiff);
 }

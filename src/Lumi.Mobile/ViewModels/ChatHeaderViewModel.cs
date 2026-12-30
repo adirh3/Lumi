@@ -10,7 +10,7 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
-/// <summary>Tells what a chat's header opens.</summary>
+/// <summary>Tells what a chat's header and its Workspace open.</summary>
 public interface IRemoteChatDetailsSink
 {
     /// <summary>The PC sums up what runs in a chat, and tells what its header opens.</summary>
@@ -23,6 +23,18 @@ public interface IRemoteChatDetailsSink
     /// <summary>Where a new chat in a project would work. Null when it can't be read.</summary>
     Task<RemoteCheckout?> GetProjectCheckoutAsync(Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult<RemoteCheckout?>(null);
+
+    /// <summary>The PC lists a chat's Workspace.</summary>
+    bool SupportsWorkspace => false;
+
+    /// <summary>
+    /// A chat's Workspace (<see cref="RemoteChatDetails.WorkspacePart"/>), of which this device has the version
+    /// <paramref name="known"/>, or what one of its rows opens, by the <paramref name="item"/> the PC knows it as. Null when it
+    /// can't be read.
+    /// </summary>
+    Task<RemoteChatDetails?> GetWorkspaceAsync(
+        Guid chatId, string part, string? item, string? known, CancellationToken cancellationToken) =>
+        Task.FromResult<RemoteChatDetails?>(null);
 }
 
 /// <summary>
@@ -343,10 +355,12 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
 }
 
 /// <summary>Asks for what a card shows while it is open, again after a pause for as long as the answer says so.</summary>
-internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
+internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read, Func<TimeSpan>? pause = null)
 {
     private CancellationTokenSource? _open;
     private bool _isSuspended;
+
+    private TimeSpan Pause => pause?.Invoke() ?? ChatHeaderViewModel.AskAgainAfter;
 
     // A card can still be on screen after the PC has finished answering it.
     public bool IsOpen { get; private set; }
@@ -363,7 +377,7 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
                 await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
             // The delay may already have completed when the card closes, before its continuation runs.
             while (!open.IsCancellationRequested && await TryReadAsync(open.Token))
-                await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
+                await Task.Delay(Pause, open.Token);
         }
         catch (OperationCanceledException)
         {
@@ -373,6 +387,13 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
             if (ReferenceEquals(_open, open))
                 _open = null;
         }
+    }
+
+    /// <summary>What it shows may have changed: asks at once, if it is open.</summary>
+    public void AskAgain()
+    {
+        if (IsOpen)
+            Open();
     }
 
     // A read lost along with its connection is made again: the card is still open.
@@ -405,7 +426,7 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
     /// <summary>Asks no more until <see cref="Resume"/>.</summary>
     public void Suspend()
     {
-        var wasOpen = IsOpen;
+        var wasOpen = IsOpen || _isSuspended;
         Close();
         _isSuspended = wasOpen;
     }

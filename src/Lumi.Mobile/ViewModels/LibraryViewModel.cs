@@ -1212,33 +1212,39 @@ public sealed partial class LibraryViewModel : ObservableObject
     }
 
     private static readonly TimeSpan JobsArriveWithin = TimeSpan.FromSeconds(15);
-    private (string Name, Guid ChatId, long Until)? _wantedJob;
+    private (string? Id, string Name, Guid ChatId, long Until)? _wantedJob;
 
     /// <summary>
-    /// Opens the job a wake names, which is all it knows of it: the one that runs in <paramref name="chatId"/> before
-    /// another of that name. The page may only now ask for its jobs, so it is looked for again as they arrive. One that
-    /// is gone leaves the list of jobs.
+    /// Opens a Workspace job by id. Only a wake needs to match by name, preferring the job in its own chat.
+    /// The page may only now ask for its jobs, so look again as they arrive. A deleted job leaves the list open.
     /// </summary>
-    internal void OpenJob(string name, Guid chatId)
+    internal void OpenJob(string name, Guid chatId, Guid? jobId = null)
     {
         // Edits not saved yet keep the page.
         if (Scope != LibraryScope.Jobs)
             return;
 
         SearchText = "";
-        _wantedJob = (name, chatId, Environment.TickCount64 + (long)JobsArriveWithin.TotalMilliseconds);
+        _wantedJob = (jobId?.ToString(), name, chatId, Environment.TickCount64 + (long)JobsArriveWithin.TotalMilliseconds);
         OpenWantedJob();
     }
 
     private void OpenWantedJob()
     {
-        if (_wantedJob is not var (name, chatId, until))
+        if (_wantedJob is not var (id, name, chatId, until))
             return;
 
         if (Environment.TickCount64 > until)
+        {
             _wantedJob = null;
-        else if (Entries.Where(entry => entry.Section == LibrarySection.Jobs && entry.Name == name)
-                     .OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault() is { } job)
+            return;
+        }
+
+        var jobs = Entries.Where(entry => entry.IsJob);
+        var job = id is not null
+            ? jobs.FirstOrDefault(entry => entry.Identifier == id)
+            : jobs.Where(entry => entry.Name == name).OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault();
+        if (job is not null)
             OpenEntryCommand.Execute(job);
     }
 

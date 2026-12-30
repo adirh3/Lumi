@@ -983,6 +983,9 @@ internal sealed partial class RemoteCommandRouter
             if (owner.CurrentChat?.Id != chat.Id)
                 return Fail(Loc.Remote_ChatSurfaceActivationFailed, chat.Id);
 
+            if (owner.StrategyStartError(chat, runOptions, command.Get("model")) is { } startError)
+                return Fail(startError, chat.Id);
+
             if (chat.IsPaused)
                 return Fail(Loc.Get("Chat_PausedSendBlocked"), chat.Id);
 
@@ -1565,6 +1568,9 @@ internal sealed partial class RemoteCommandRouter
         if (projectSelection.IsSpecified && chatVm.IsExternalSendReserved(chat.Id))
             return Fail(Loc.Remote_ChatAlreadyStartingTurn, chat.Id);
 
+        if (chatVm.StrategyStartError(chat, runOptions, command.Get("model")) is { } startError)
+            return Fail(startError, chat.Id);
+
         if (runOptionsSpecified && (runOptions & ChatRunOptions.Research) != 0)
         {
             var effectiveModel = command.Get("model") ?? chatVm.SelectedModel;
@@ -1742,6 +1748,14 @@ internal sealed partial class RemoteCommandRouter
         isSpecified = true;
         if (string.IsNullOrWhiteSpace(raw))
             return true;
+
+        // Chat strategies are exclusive and only a user's composer can start one. Do not add them to
+        // the per-message parser shared with manage_chats.
+        if (ChatStrategies.Definitions.FirstOrDefault(item => item.Id.Equals(raw.Trim(), StringComparison.OrdinalIgnoreCase)) is { } strategy)
+        {
+            options = strategy.Activation;
+            return true;
+        }
 
         if (ChatRunOptionsParser.TryParse(
                 raw.Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),

@@ -13,8 +13,8 @@ internal sealed partial class FactoryService
     private static readonly ChatUsage WorkerUsage = new(Personal: false, ReferenceParent: false, VisibleHistoryOnly: true);
 
     public static readonly ChatStrategyDefinition Definition = new(
-        Id: "Factory", Activation: (ChatRunOptions)8,
-        ComposerOption: static selected => new("Factory", Loc.Factory_Title, Loc.Factory_Strategy, static () => StrataIcons.People, selected),
+        Id: RemoteProtocol.RunOptions.Factory, Activation: (ChatRunOptions)8,
+        ComposerOption: static selected => new(RemoteProtocol.RunOptions.Factory, Loc.Factory_Title, Loc.Factory_Strategy, static () => StrataIcons.People, selected),
         Usage: static (store, chat) => store.IsFactoryManager(chat) ? ManagerUsage : store.IsFactoryWorker(chat) ? WorkerUsage : null,
         RuntimeBlock: static capabilities => capabilities.CanPause ? null : Loc.Factory_RequiresPause,
         Create: static (store, sessions) => new FactoryService(store, sessions))

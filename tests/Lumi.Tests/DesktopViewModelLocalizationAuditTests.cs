@@ -44,8 +44,10 @@ public sealed class DesktopViewModelLocalizationAuditTests : IDisposable
     public void WorkspaceLocalizesFallbacksAndMetadataButNotUserText()
     {
         Loc.Load("he");
-        var attachments = new WorkspaceUserMessageItem(1, "", "10:42", 2, 1, null, null);
-        var content = new WorkspaceUserMessageItem(2, "  Keep this user text  ", "", 0, 0, null, null);
+        var attachments = new WorkspaceUserMessageItem(
+            new(Guid.NewGuid(), 1, null, new DateTimeOffset(2026, 1, 1, 10, 42, 0, TimeSpan.Zero), FileCount: 2, SkillCount: 1), jump: null);
+        var content = new WorkspaceUserMessageItem(
+            new(Guid.NewGuid(), 2, WorkspaceUserMessageItem.BeginningOf("  Keep this user text  "), SentAt: null), jump: null);
 
         Assert.Equal("2 קבצים מצורפים", attachments.Preview);
         Assert.Equal("10:42 · 2 קבצים · כישור אחד", attachments.MetaText);

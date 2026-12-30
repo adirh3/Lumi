@@ -3,9 +3,13 @@
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:views="using:Lumi.Views"
              xmlns:loc="using:Lumi.Localization"
+             xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Views.ChatWorkspaceView"
              x:DataType="vm:ChatViewModel"
              x:CompileBindings="True"
+             vm:WorkspaceNavigation.OpenPage="{Binding $self.OpenStrategyCommand}"
+             vm:WorkspaceNavigation.OpenChat="{Binding OpenLinkedChatCommand}"
+             vm:WorkspaceNavigation.OpenFile="{Binding OpenFilePreviewCommand}"
              IsPresenceEnabled="{Binding ShowAmbientPresence}">
 
   <UserControl.Resources>
@@ -212,8 +216,53 @@
           <Border Classes="ws-header-line" IsVisible="{Binding !IsOverview}" />
         </StackPanel>
 
-        <Panel x:Name="WorkspaceBody">
-          <views:WorkspaceOverview x:Name="WorkspaceOverview" />
+        <Panel x:Name="WorkspaceBody" ui:UIMotion.IsOff="{Binding !AreAnimationsEnabled}">
+          <views:WorkspaceOverview x:Name="WorkspaceOverview" DataContext="{Binding Workspace}">
+            <!-- Files here are on this computer: a right-click opens, shows and copies one, and each drags out. -->
+            <views:WorkspaceOverview.Styles>
+              <Style Selector="Button#WsFileRow" x:DataType="vm:FileAttachmentItem">
+                <Setter Property="views:FileDrag.FilePath" Value="{Binding FilePath}" />
+                <Setter Property="ContextMenu">
+                  <Template>
+                    <ContextMenu x:CompileBindings="False">
+                      <MenuItem Header="{loc:Str FileMenu_Open}" Command="{Binding OpenCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.OpenExternal}" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{loc:Str FileMenu_ShowInFolder}" Command="{Binding ShowInFolderCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.ShowInFolder}" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <Separator />
+                      <MenuItem Header="{loc:Str FileMenu_Copy}" Command="{Binding CopyCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Copy}" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{loc:Str FileMenu_CopyPath}" Command="{Binding CopyPathCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Links}" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{loc:Str FileMenu_CopyName}" Command="{Binding CopyNameCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Rename}" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                    </ContextMenu>
+                  </Template>
+                </Setter>
+              </Style>
+              <Style Selector="Button#WsEditRow" x:DataType="ui:IFileChange">
+                <Setter Property="views:FileDrag.FilePath" Value="{Binding FilePath}" />
+              </Style>
+              <Style Selector="Button#WsGitRow" x:DataType="vm:GitFileChangeViewModel">
+                <Setter Property="views:FileDrag.FilePath" Value="{Binding FullPath}" />
+              </Style>
+            </views:WorkspaceOverview.Styles>
+          </views:WorkspaceOverview>
           <!-- Hidden beneath a host's dialog or a full-screen viewer (ChatWorkspaceView.UpdatePageContentVisibility). -->
           <Panel x:Name="WorkspacePageContent">
             <ContentControl x:Name="WorkspacePageHost"

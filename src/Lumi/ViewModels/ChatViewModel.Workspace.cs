@@ -1,15 +1,17 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
-using Avalonia.Media;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Remote;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -35,18 +37,14 @@ public enum WorkspacePage
 }
 
 /// <summary>
-/// The chat's Workspace: one side panel that shows everything Lumi did in the chat at a glance —
-/// the plan, agents, git changes, delivered files, edits, skills, links, sources, your messages and
-/// the activity timeline — searchable in one place, each row jumping to the transcript or opening a
-/// focused page. A category bar keeps every kind one click away: it narrows the overview to that
-/// kind's full list. Aggregated from the chat so the transcript stays a clean conversation.
+/// The chat's Workspace: one side panel that shows everything Lumi did in the chat at a glance
+/// (<see cref="WorkspaceOverviewViewModel"/>), each row jumping to the transcript or opening a
+/// focused page. Aggregated here from the chat so the transcript stays a clean conversation.
 /// <para>The panel's pages and header are owned by the view (<c>WorkspacePanelController</c>), which
 /// mirrors only the open state and current page here, for the header toggle and the presence layer.</para>
 /// </summary>
 public partial class ChatViewModel
 {
-    private const int PlanPreviewSteps = 3;
-
     private readonly Dictionary<Guid, CachedAssistantLinks> _assistantLinkCache = [];
     private readonly Dictionary<Guid, WorkspaceJobItem> _workspaceJobItems = [];
 
@@ -59,50 +57,8 @@ public partial class ChatViewModel
     private static readonly string[] TurnSeedPrefixes = { "turn:tool:", "turn:question:", "turn:message:", "turn:companion:" };
     private static readonly string[] ItemSeedPrefixes = { "tool:", "subagent:", "question:", "input:", "message:error:" };
 
-    // ── Overview sections (newest first) ──
-    public WorkspaceSection<SubagentToolCallItem> WorkspaceAgents { get; } = new(WorkspaceCategory.Agents, 2,
-        static (run, q) => Contains(run.DisplayName, q) || Contains(run.Title, q) || Contains(run.ModelDisplayName, q));
-    public WorkspaceSection<WorkspaceJobItem> WorkspaceJobs { get; } = new(WorkspaceCategory.Jobs, 3,
-        static (job, q) => Contains(job.Name, q)
-            || Contains(job.Description, q)
-            || Contains(job.ScheduleText, q)
-            || Contains(job.StatusText, q)
-            || Contains(job.MetaText, q));
-    public WorkspaceSection<GitFileChangeViewModel> WorkspaceGitFiles { get; } = new(WorkspaceCategory.Changes, 3,
-        static (file, q) => Contains(file.RelativePath, q));
-    public WorkspaceSection<FileAttachmentItem> WorkspaceFiles { get; } = new(WorkspaceCategory.Files, 3,
-        static (file, q) => Contains(file.FileName, q) || Contains(file.FilePath, q));
-    public WorkspaceSection<FileChangeItem> WorkspaceEdits { get; } = new(WorkspaceCategory.Edits, 3,
-        static (change, q) => Contains(change.FileName, q) || Contains(change.FilePath, q));
-    public WorkspaceSection<SkillChipItem> WorkspaceSkills { get; } = new(WorkspaceCategory.Skills, 3,
-        static (skill, q) => Contains(skill.Name, q) || Contains(skill.Description, q));
-    public WorkspaceSection<SourceItem> WorkspaceLinks { get; } = new(WorkspaceCategory.Links, 3, MatchesSource);
-    public WorkspaceSection<SourceItem> WorkspaceSources { get; } = new(WorkspaceCategory.Sources, 3, MatchesSource);
-    public WorkspaceSection<WorkspaceUserMessageItem> WorkspaceMessages { get; } = new(WorkspaceCategory.Messages, 3,
-        static (message, q) => Contains(message.Preview, q) || Contains(message.MetaText, q) || Contains(message.NumberLabel, q));
-    public WorkspaceSection<WorkspaceActivityItem> WorkspaceActivity { get; } = new(WorkspaceCategory.Activity, 3,
-        static (activity, q) => Contains(activity.Title, q) || Contains(activity.Subtitle, q));
-
-    /// <summary>Sections holding what this chat produced. Git is the repository's state, so it is
-    /// searched with the rest but never counts as chat content (it must not auto-open the panel).</summary>
-    private IWorkspaceSection[] ChatContentSections => _chatContentSections ??=
-    [
-        WorkspaceAgents, WorkspaceJobs, WorkspaceApps, WorkspaceFiles, WorkspaceEdits, WorkspaceSkills,
-        WorkspaceLinks, WorkspaceSources, WorkspaceMessages, WorkspaceActivity,
-    ];
-
-    /// <summary>Every section the search runs over. A new section only needs to be listed here.</summary>
-    private IWorkspaceSection[] WorkspaceSections => _workspaceSections ??= [.. ChatContentSections, WorkspaceGitFiles];
-
-    private IWorkspaceSection[]? _chatContentSections;
-    private IWorkspaceSection[]? _workspaceSections;
-
-    /// <summary>True when this chat produced anything the overview lists (drives auto-open).</summary>
-    public bool HasWorkspaceContent => HasPlan || ChatContentSections.Any(static section => section.TotalCount > 0);
-
-    /// <summary>Nothing to show from this chat, the repository, the browser or the desktop.</summary>
-    public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle
-        && StrategyPage is null;
+    /// <summary>The panel's home, filled here.</summary>
+    public WorkspaceOverviewViewModel Workspace { get; }
 
     /// <summary>True when an error was recorded this chat (the presence layer answers new errors).</summary>
     [ObservableProperty] private bool _hasErrorActivities;
@@ -110,48 +66,19 @@ public partial class ChatViewModel
     /// <summary>Raised after the workspace sections change so the view can re-evaluate visibility.</summary>
     public event Action? WorkspaceContentChanged;
 
-    // ── Category bar: every kind of content one click away ──
-
-    /// <summary>The chips above the overview, in display order. A new kind of content is one chip
-    /// here plus its availability and count in <see cref="RefreshWorkspaceCategories"/>.</summary>
-    public IReadOnlyList<WorkspaceCategoryChip> WorkspaceCategories { get; } =
-    [
-        new(WorkspaceCategory.All, Loc.Workspace_All),
-        new(WorkspaceCategory.Plan, Loc.Workspace_Plan, opensPage: true),
-        new(WorkspaceCategory.Agents, Loc.Workspace_Agents),
-        new(WorkspaceCategory.Jobs, Loc.Workspace_Jobs),
-        new(WorkspaceCategory.Changes, Loc.Workspace_Changes),
-        new(WorkspaceCategory.Apps, Loc.Workspace_Apps),
-        new(WorkspaceCategory.Files, Loc.Workspace_Files),
-        new(WorkspaceCategory.Edits, Loc.Workspace_Edits),
-        new(WorkspaceCategory.Skills, Loc.Workspace_Skills),
-        new(WorkspaceCategory.Links, Loc.Workspace_Links),
-        new(WorkspaceCategory.Sources, Loc.Workspace_Sources),
-        new(WorkspaceCategory.Messages, Loc.Workspace_Messages),
-        new(WorkspaceCategory.Activity, Loc.Workspace_Activity),
-        new(WorkspaceCategory.Browser, Loc.Browser_Title, opensPage: true),
-        new(WorkspaceCategory.Desktop, Loc.Desktop_Title, opensPage: true),
-    ];
-
-    /// <summary>The kind the overview is narrowed to; <see cref="WorkspaceCategory.All"/> shows everything.</summary>
-    [ObservableProperty] private WorkspaceCategory _workspaceCategory = WorkspaceCategory.All;
-
-    partial void OnWorkspaceCategoryChanged(WorkspaceCategory value)
-    {
-        foreach (var section in WorkspaceSections)
-            section.SetFocus(value);
-
-        NotifyWorkspaceVisibilityChanged();
-    }
-
-    /// <summary>A chip click: narrow to that kind, or open its focused plan / browser / desktop page.</summary>
-    [RelayCommand]
-    private void SelectWorkspaceCategory(WorkspaceCategory category)
+    /// <summary>Opens a kind's page beside the chat.</summary>
+    private void OpenWorkspacePage(WorkspaceCategory category, GitFileChangeViewModel? file)
     {
         switch (category)
         {
-            case WorkspaceCategory.Plan:
-                OpenWorkspacePlan();
+            case WorkspaceCategory.Plan when HasPlan:
+                PlanShowRequested?.Invoke();
+                break;
+            case WorkspaceCategory.Agents:
+                ShowSubagentIndex();
+                break;
+            case WorkspaceCategory.Changes:
+                RequestGitChanges(file?.FullPath);
                 break;
             case WorkspaceCategory.Browser:
                 RequestShowBrowser();
@@ -159,98 +86,19 @@ public partial class ChatViewModel
             case WorkspaceCategory.Desktop:
                 RequestShowDesktop();
                 break;
-            default:
-                WorkspaceCategory = category == WorkspaceCategory ? WorkspaceCategory.All : category;
-                break;
         }
     }
-
-    private void RefreshWorkspaceCategories()
-    {
-        // A kind that emptied (a cleared or rebuilt chat) hands the overview back to everything.
-        if (WorkspaceCategory != WorkspaceCategory.All && !IsWorkspaceCategoryAvailable(WorkspaceCategory))
-        {
-            WorkspaceCategory = WorkspaceCategory.All; // re-enters through NotifyWorkspaceVisibilityChanged
-            return;
-        }
-
-        foreach (var chip in WorkspaceCategories)
-        {
-            chip.IsAvailable = IsWorkspaceCategoryAvailable(chip.Category);
-            chip.IsSelected = chip.Category == WorkspaceCategory;
-            chip.CountLabel = SectionFor(chip.Category)?.CountLabel;
-            chip.IsLive = (chip.Category == WorkspaceCategory.Agents && HasRunningSubagents)
-                || (chip.Category == WorkspaceCategory.Jobs && HasRunningAttachedJobs);
-        }
-    }
-
-    private bool HasRunningAttachedJobs => _workspaceJobItems.Values.Any(static job => job.IsRunning);
-
-    private bool IsWorkspaceCategoryAvailable(WorkspaceCategory category) => category switch
-    {
-        WorkspaceCategory.All => true,
-        WorkspaceCategory.Plan => HasPlan,
-        WorkspaceCategory.Changes => HasWorkspaceGit,
-        WorkspaceCategory.Browser => ShowBrowserToggle,
-        WorkspaceCategory.Desktop => ShowDesktopToggle,
-        _ => SectionFor(category)?.TotalCount > 0,
-    };
-
-    private IWorkspaceSection? SectionFor(WorkspaceCategory category)
-        => Array.Find(WorkspaceSections, section => section.Category == category);
 
     // ── Plan at a glance ──
-    [ObservableProperty] private string _planTitle = "";
-    [ObservableProperty] private string? _planSummaryText;
-    [ObservableProperty] private string? _planProgressLabel;
-    [ObservableProperty] private double _planProgress;
-    [ObservableProperty] private bool _hasPlanProgress;
-    public ObservableCollection<WorkspacePlanStep> PlanSteps { get; } = [];
-    public bool HasPlanSteps => PlanSteps.Count > 0;
-
-    /// <summary>A plan written as prose (no bullets) previews its first line instead.</summary>
-    public bool HasPlanSummaryText => !HasPlanSteps && !string.IsNullOrWhiteSpace(PlanSummaryText);
-
-    public bool ShowWorkspacePlan => HasPlan
-        && WorkspaceCategory == WorkspaceCategory.All
-        && (!HasWorkspaceSearch || Contains(PlanContent, WorkspaceSearchText.Trim()));
-
-    private void RefreshWorkspacePlan()
-    {
-        var summary = WorkspacePlanSummary.Parse(HasPlan ? PlanContent : null);
-        PlanTitle = summary.Title ?? Loc.Plan_Title;
-        PlanSummaryText = summary.Summary;
-        HasPlanProgress = summary.HasTasks;
-        PlanProgress = summary.HasTasks ? summary.CompletedCount * 100d / summary.TaskCount : 0;
-        PlanProgressLabel = summary.HasTasks
-            ? string.Format(Loc.Culture, Loc.Workspace_PlanProgress, summary.CompletedCount, summary.TaskCount)
-            : null;
-
-        PlanSteps.Clear();
-        foreach (var step in summary.UpcomingSteps(PlanPreviewSteps))
-            PlanSteps.Add(step);
-
-        OnPropertyChanged(nameof(HasPlanSteps));
-        OnPropertyChanged(nameof(HasPlanSummaryText));
-        NotifyWorkspaceVisibilityChanged();
-    }
+    private void RefreshWorkspacePlan() => Workspace.SetPlan(HasPlan ? PlanContent ?? "" : null);
 
     partial void OnHasPlanChanged(bool value) => RefreshWorkspacePlan();
 
     // ── Git changes at a glance ──
-    /// <summary>Summary of the repository's working-tree changes (branch, totals, kinds).</summary>
-    [ObservableProperty] private GitChangesViewModel? _workspaceGit;
-
-    partial void OnWorkspaceGitChanged(GitChangesViewModel? value) => OnPropertyChanged(nameof(GitLocalChoiceDescription));
-
-    public bool HasWorkspaceGit => IsCodingProject && WorkspaceGit is not null;
-    public bool ShowWorkspaceGit => HasWorkspaceGit && WorkspaceGitFiles.IsShown;
-
-    /// <summary>
-    /// The changes as git last reported them. A refresh empties the live list until git answers, so what
-    /// shows them (the Workspace, the git pill) and the changes page they open use these.
-    /// </summary>
-    private IReadOnlyList<GitFileChangeViewModel> _settledGitFiles = [];
+    /// <summary>The last settled changes. A refresh empties the live list until git answers.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GitLocalChoiceDescription), nameof(ShowCheckoutChanges))]
+    private GitChangesViewModel? _workspaceGit;
 
     private void OnGitChangedFilesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -262,37 +110,22 @@ public partial class ChatViewModel
 
     private void RefreshWorkspaceGit()
     {
-        var files = GitChangedFiles.ToList();
-        _settledGitFiles = files;
-        WorkspaceGitFiles.SetItems(files);
-        WorkspaceGit = files.Count == 0
+        WorkspaceGit = GitChangedFiles.Count == 0
             ? null
-            : new GitChangesViewModel(files.Select(static file => file.Change), ResolveGitRootPath(), GitBranch, IsWorktreeMode);
-        NotifyWorkspaceVisibilityChanged();
+            : new GitChangesViewModel(GitChangedFiles.Select(static file => file.Change), ResolveGitRootPath(), GitBranch, IsWorktreeMode);
+        ShowWorkspaceGit();
     }
+
+    private void ShowWorkspaceGit() => Workspace.SetGit(IsCodingProject ? WorkspaceGit : null);
 
     private string ResolveGitRootPath()
         => GitService.FindRepoRoot(GetEffectiveWorkingDirectory()) ?? GetEffectiveWorkingDirectory();
-
-    // ── Agents at a glance ──
-    /// <summary>Shows the runs in index order: running agents lead, then newest first.</summary>
-    private void RefreshWorkspaceAgents(IReadOnlyList<SubagentToolCallItem> ordered)
-    {
-        // Runs update many times a second while agents stream; only a first/last run can change what
-        // the rest of the workspace shows. The category bar still follows the count and live dot.
-        var hadAgents = WorkspaceAgents.TotalCount > 0;
-        WorkspaceAgents.SetItems(ordered);
-        if (hadAgents != (WorkspaceAgents.TotalCount > 0) || HasWorkspaceSearch)
-            NotifyWorkspaceVisibilityChanged();
-        else
-            RefreshWorkspaceCategories();
-    }
 
     // ── Jobs attached to this chat ──
     /// <summary>Refreshes the Workspace's list of background jobs attached to the current chat.</summary>
     internal void RefreshWorkspaceJobs(bool notify = true)
     {
-        var hadJobs = WorkspaceJobs.TotalCount > 0;
+        var hadJobs = Workspace.Jobs.TotalCount > 0;
         var chatId = CurrentChat?.Id;
         var ordered = new List<WorkspaceJobItem>();
         var kept = new HashSet<Guid>();
@@ -335,53 +168,13 @@ public partial class ChatViewModel
         foreach (var staleId in _workspaceJobItems.Keys.Where(id => !kept.Contains(id)).ToList())
             _workspaceJobItems.Remove(staleId);
 
-        WorkspaceJobs.SetItems(ordered);
+        Workspace.Jobs.SetItems(ordered);
         if (!notify)
             return;
 
-        NotifyWorkspaceVisibilityChanged();
-        if (hadJobs != (WorkspaceJobs.TotalCount > 0))
+        Workspace.Refresh();
+        if (hadJobs != (Workspace.Jobs.TotalCount > 0))
             WorkspaceContentChanged?.Invoke();
-    }
-
-    // ── Search ──
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasWorkspaceSearch))]
-    private string _workspaceSearchText = "";
-
-    public bool HasWorkspaceSearch => !string.IsNullOrWhiteSpace(WorkspaceSearchText);
-
-    /// <summary>True when a search is active but nothing in the workspace matches it.</summary>
-    [ObservableProperty] private bool _workspaceSearchHasNoMatches;
-
-    partial void OnWorkspaceSearchTextChanged(string value) => ApplyWorkspaceSearch();
-
-    [RelayCommand]
-    private void ClearWorkspaceSearch() => WorkspaceSearchText = "";
-
-    private void ApplyWorkspaceSearch()
-    {
-        foreach (var section in WorkspaceSections)
-            section.SetQuery(WorkspaceSearchText);
-
-        NotifyWorkspaceVisibilityChanged();
-    }
-
-    private void NotifyWorkspaceVisibilityChanged()
-    {
-        RefreshWorkspaceCategories();
-
-        WorkspaceSearchHasNoMatches = HasWorkspaceSearch
-            && !ShowWorkspacePlan
-            && !ShowWorkspaceGit
-            && !ChatContentSections.Any(static section => section.IsShown);
-
-        OnPropertyChanged(nameof(HasWorkspaceContent));
-        OnPropertyChanged(nameof(ShowWorkspaceEmptyState));
-        OnPropertyChanged(nameof(ShowWorkspacePlan));
-        OnPropertyChanged(nameof(HasWorkspaceGit));
-        OnPropertyChanged(nameof(ShowWorkspaceGit));
-        OnPropertyChanged(nameof(ShowCheckoutChanges));
     }
 
     // ── Panel state (mirrored from the view) ──
@@ -421,29 +214,6 @@ public partial class ChatViewModel
 
         _dataStore.Data.Settings.WorkspacePanelOpen = open;
         _dataStore.Save();
-    }
-
-    // ── Overview → pages ──
-    [RelayCommand]
-    private void OpenWorkspacePlan()
-    {
-        if (HasPlan)
-            PlanShowRequested?.Invoke();
-    }
-
-    [RelayCommand]
-    private void OpenWorkspaceAgents() => ShowSubagentIndex();
-
-    [RelayCommand]
-    private void OpenWorkspaceGitFile(GitFileChangeViewModel? file) => RequestGitChanges(file?.FullPath);
-
-    private void InitializeWorkspace()
-    {
-        GitChangedFiles.CollectionChanged += OnGitChangedFilesChanged;
-        foreach (var section in WorkspaceSections)
-            section.ShowAllRequested = category => WorkspaceCategory = category;
-
-        RefreshWorkspacePlan();
     }
 
     /// <summary>
@@ -491,15 +261,15 @@ public partial class ChatViewModel
 
         BuildActivitySeedIndex();
 
-        var inQuietJobRun = false;
+        ChatRunRecord? backgroundTurn = null;
         for (var i = 0; i < Messages.Count; i++)
         {
             var messageVm = Messages[i];
             var message = messageVm.Message;
             // A job run that found nothing new is not shown, so nothing it did is listed either.
             if (string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
-                inQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
-            if (inQuietJobRun)
+                backgroundTurn = message.Run;
+            if (ChatRunVisibility.IsQuiet(backgroundTurn))
                 continue;
 
             TryAppendUserMessage(userMessages, messageVm);
@@ -511,11 +281,17 @@ public partial class ChatViewModel
                     && File.Exists(filePath)
                     && seenFiles.Add(filePath))
                 {
-                    deliverables.Add(new FileAttachmentItem(filePath, isPreviewable: true));
+                    deliverables.Add(new FileAttachmentItem(filePath, isPreviewable: true)
+                    {
+                        PreviewCommand = OpenFilePreviewCommand,
+                        MessageId = message.Id,
+                    });
                 }
             }
 
-            TryAppendActivity(activities, i);
+            // An inbox update can have a visible answer without showing the steps that led to it.
+            if (!ChatRunVisibility.IsHidden(backgroundTurn, message))
+                TryAppendActivity(activities, i);
 
             if (string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase))
             {
@@ -544,16 +320,16 @@ public partial class ChatViewModel
         activities.Reverse();
         userMessages.Reverse();
 
-        WorkspaceFiles.SetItems(deliverables);
-        WorkspaceEdits.SetItems(CollectChangedFiles());
-        WorkspaceSkills.SetItems(CollectSkills());
-        WorkspaceLinks.SetItems(links);
-        WorkspaceSources.SetItems(sources);
-        WorkspaceMessages.SetItems(userMessages);
-        WorkspaceActivity.SetItems(activities);
+        Workspace.Files.SetItems(deliverables);
+        Workspace.Edits.SetItems(CollectChangedFiles());
+        Workspace.Skills.SetItems(CollectSkills());
+        Workspace.Links.SetItems(links);
+        Workspace.Sources.SetItems(sources);
+        Workspace.Messages.SetItems(userMessages);
+        Workspace.Activity.SetItems(activities);
         HasErrorActivities = activities.Any(static activity => activity.Kind == WorkspaceActivityKind.Error);
 
-        NotifyWorkspaceVisibilityChanged();
+        Workspace.Refresh();
         WorkspaceContentChanged?.Invoke();
     }
 
@@ -567,15 +343,15 @@ public partial class ChatViewModel
         if (!IsWorkspaceUserMessage(message))
             return;
 
-        userMessages.Add(new WorkspaceUserMessageItem(
-            userMessages.Count + 1,
-            message.Content,
-            message.TimestampText,
-            message.Message.Attachments.Count,
-            message.Message.ActiveSkills.Count,
-            ResolveMessageTurn(message.Message.Id),
-            RaiseWorkspaceJump,
-            TranscriptRailMarks.SenderLabel(message.Author)));
+        userMessages.Add(ToWorkspaceRow(message.Message, userMessages.Count + 1, ResolveMessageTurn(message.Message.Id)));
+    }
+
+    private WorkspaceUserMessageItem ToWorkspaceRow(ChatMessage message, int number, string? target)
+    {
+        var (text, files) = RemoteUserMessageContent.Parse(message.Content, message.Author);
+        var count = files.Count == 0 ? message.Attachments.Count : RemoteAttachmentFiles.Enumerate(message, files).Count();
+        return new(new RemoteWorkspaceMessage(message.Id, number, WorkspaceUserMessageItem.BeginningOf(text),
+            message.Timestamp, count, message.ActiveSkills.Count, message.Author), JumpTo(target));
     }
 
     private string? ResolveMessageTurn(Guid messageId)
@@ -682,7 +458,12 @@ public partial class ChatViewModel
         if (string.IsNullOrWhiteSpace(title) || IsDuplicateActivity(activities, kind, title))
             return;
 
-        activities.Add(new WorkspaceActivityItem(kind, title, ResolveActivityTurn(index), RaiseWorkspaceJump));
+        var step = ResolveActivityStep(index);
+        activities.Add(new WorkspaceActivityItem(
+            Messages[index].Message.Id, kind, title, JumpTo(step is null ? null : StoredJumpTarget(step.Id, ActivitySeed(step))))
+        {
+            ParentToolCallId = Messages[index].Message.ParentToolCallId
+        });
     }
 
     private static string FirstMeaningfulLine(string? text)
@@ -707,19 +488,16 @@ public partial class ChatViewModel
             && string.Equals(last.Title, title, StringComparison.Ordinal);
     }
 
-    private void RaiseWorkspaceJump(string? turnStableId)
-    {
-        if (!string.IsNullOrEmpty(turnStableId))
-            WorkspaceJumpToTurnRequested?.Invoke(turnStableId);
-    }
+    private Action? JumpTo(string? target)
+        => target is null ? null : () => WorkspaceJumpToTurnRequested?.Invoke(target);
 
     /// <summary>
-    /// Finds the transcript turn an activity row should scroll to. For tool calls that render an item
-    /// (e.g. web_search) this is the turn that hosts it; for label-only intents we fall forward to the
-    /// next tool action's turn — the place that intent corresponds to. Returns null when unresolved.
+    /// Finds the step an activity row should scroll to. For tool calls that render an item
+    /// (e.g. web_search) this is the call itself; for label-only intents we fall forward to the
+    /// next tool action — the place that intent corresponds to. Returns null when unresolved.
     /// Resolution is an O(1) lookup against the seed index built by <see cref="BuildActivitySeedIndex"/>.
     /// </summary>
-    private string? ResolveActivityTurn(int messageIndex)
+    private ChatMessage? ResolveActivityStep(int messageIndex)
     {
         for (var i = messageIndex; i < Messages.Count; i++)
         {
@@ -729,9 +507,8 @@ public partial class ChatViewModel
 
             // Questions render under a `question:{QuestionId}` stable id, so seed with QuestionId
             // first; regular tool calls fall back to ToolCallId, then the message id.
-            var seed = ActivitySeed(message);
-            if (_activitySeedToTurnId.ContainsKey(seed))
-                return StoredJumpTarget(message.Id, seed);
+            if (_activitySeedToTurnId.ContainsKey(ActivitySeed(message)))
+                return message;
         }
 
         return null;
@@ -943,154 +720,8 @@ public partial class ChatViewModel
         return -1;
     }
 
-    private static bool MatchesSource(SourceItem source, string query)
-        => Contains(source.Title, query) || Contains(source.Domain, query) || Contains(source.Url, query);
-
-    private static bool Contains(string? haystack, string needle)
-        => !string.IsNullOrEmpty(haystack) && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
-
     private readonly record struct AssistantLink(string Title, string Url);
     private sealed record CachedAssistantLinks(string Content, SourceItem[] Links);
-}
-
-/// <summary>A single user prompt indexed in the Workspace so long chats can jump between asks.</summary>
-public partial class WorkspaceUserMessageItem : ObservableObject
-{
-    private readonly Action<string?>? _jumpAction;
-
-    public int Number { get; }
-    public string NumberLabel { get; }
-    public string Preview { get; }
-    public string MetaText { get; }
-    public string? TargetTurnStableId { get; }
-    public bool CanJump => !string.IsNullOrEmpty(TargetTurnStableId);
-
-    public WorkspaceUserMessageItem(
-        int number,
-        string content,
-        string timestampText,
-        int attachmentCount,
-        int skillCount,
-        string? targetTurnStableId,
-        Action<string?>? jumpAction,
-        string? senderLabel = null)
-    {
-        Number = number;
-        NumberLabel = $"#{number}";
-        Preview = BuildPreview(content, attachmentCount);
-        MetaText = BuildMetaText(timestampText, attachmentCount, skillCount, senderLabel);
-        TargetTurnStableId = targetTurnStableId;
-        _jumpAction = jumpAction;
-    }
-
-    private static string BuildPreview(string content, int attachmentCount)
-    {
-        var preview = CollapseWhitespace(content);
-        if (!string.IsNullOrEmpty(preview))
-            return preview.Length > 150 ? preview[..150] + "…" : preview;
-
-        return attachmentCount > 0
-            ? attachmentCount == 1
-                ? Loc.Workspace_OneAttachedFile
-                : Loc.Get(nameof(Loc.Workspace_AttachedFiles), attachmentCount)
-            : Loc.Workspace_EmptyMessage;
-    }
-
-    private static string BuildMetaText(string timestampText, int attachmentCount, int skillCount, string? senderLabel)
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(timestampText))
-            parts.Add(timestampText);
-        if (senderLabel is not null)
-            parts.Add(senderLabel);
-        if (attachmentCount > 0)
-            parts.Add(attachmentCount == 1 ? Loc.Workspace_OneFile : Loc.Get(nameof(Loc.Workspace_FileCount), attachmentCount));
-        if (skillCount > 0)
-            parts.Add(skillCount == 1 ? Loc.Workspace_OneSkill : Loc.Get(nameof(Loc.Workspace_SkillCount), skillCount));
-
-        return parts.Count > 0 ? string.Join(" · ", parts) : Loc.Workspace_UserMessage;
-    }
-
-    private static string CollapseWhitespace(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return "";
-
-        var parts = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(' ', parts);
-    }
-
-    [RelayCommand]
-    private void Jump()
-    {
-        if (CanJump)
-            _jumpAction?.Invoke(TargetTurnStableId);
-    }
-}
-
-/// <summary>What kind of step an activity timeline row represents.</summary>
-public enum WorkspaceActivityKind
-{
-    Intent,
-    Search,
-    Subagent,
-    Question,
-    Error,
-}
-
-/// <summary>
-/// A single row in the Workspace activity timeline — a meaningful step Lumi took this chat
-/// (stated an intent, ran a web search, delegated to a subagent, asked the user, or hit an error).
-/// Every row can jump to the matching point in the transcript.
-/// </summary>
-public partial class WorkspaceActivityItem : ObservableObject
-{
-    private readonly Action<string?>? _jumpAction;
-
-    public WorkspaceActivityKind Kind { get; }
-    public string Title { get; }
-    public string Subtitle { get; }
-    public string? TargetTurnStableId { get; }
-
-    /// <summary>Per-kind glyph. Icon and tile colors are applied in XAML via theme-token style
-    /// classes (see WorkspaceOverview.axaml) so they track live theme switches; semantic color
-    /// (accent / warning / danger) is reserved for the kinds that carry real meaning, so the
-    /// timeline stays calm and professional rather than a rainbow of tiles.</summary>
-    public Geometry KindGeometry => _kindGeometry ??= WorkspaceIconMap.For(Kind);
-
-    private Geometry? _kindGeometry;
-
-    public bool IsIntent => Kind == WorkspaceActivityKind.Intent;
-    public bool IsQuestion => Kind == WorkspaceActivityKind.Question;
-    public bool IsError => Kind == WorkspaceActivityKind.Error;
-
-    public bool CanJump => !string.IsNullOrEmpty(TargetTurnStableId);
-
-    public WorkspaceActivityItem(WorkspaceActivityKind kind, string title, string? targetTurnStableId, Action<string?>? jumpAction)
-    {
-        Kind = kind;
-        Title = title.Trim();
-        Subtitle = KindLabel(kind);
-        TargetTurnStableId = targetTurnStableId;
-        _jumpAction = jumpAction;
-    }
-
-    private static string KindLabel(WorkspaceActivityKind kind) => kind switch
-    {
-        WorkspaceActivityKind.Intent => Loc.Workspace_ActivityIntent,
-        WorkspaceActivityKind.Search => Loc.Workspace_ActivitySearch,
-        WorkspaceActivityKind.Subagent => Loc.Workspace_ActivitySubagent,
-        WorkspaceActivityKind.Question => Loc.Workspace_ActivityQuestion,
-        WorkspaceActivityKind.Error => Loc.Workspace_ActivityError,
-        _ => "",
-    };
-
-    [RelayCommand]
-    private void Jump()
-    {
-        if (CanJump)
-            _jumpAction?.Invoke(TargetTurnStableId);
-    }
 }
 
 /// <summary>
@@ -1098,7 +729,7 @@ public partial class WorkspaceActivityItem : ObservableObject
 /// state at a glance and jump straight to it on the Jobs page. Updated in place on the UI thread
 /// whenever jobs change so existing visual rows stay stable.
 /// </summary>
-public sealed class WorkspaceJobItem : ObservableObject
+public sealed class WorkspaceJobItem : ObservableObject, IWorkspaceJob
 {
     public WorkspaceJobItem(Action<Guid> open)
     {
@@ -1116,7 +747,7 @@ public sealed class WorkspaceJobItem : ObservableObject
     public bool IsFailed { get; private set; }
     public bool IsPaused { get; private set; }
     public bool IsActiveTile => IsRunning || (IsEnabled && !IsFailed);
-    public IRelayCommand OpenCommand { get; }
+    public ICommand OpenCommand { get; }
 
     internal DateTimeOffset? NextRunAt { get; private set; }
 

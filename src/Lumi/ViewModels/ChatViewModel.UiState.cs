@@ -107,7 +107,7 @@ public partial class ChatViewModel
     partial void OnIsCodingProjectChanged(bool value)
     {
         NotifyCheckoutChanged();
-        NotifyWorkspaceVisibilityChanged();
+        ShowWorkspaceGit();
     }
     [ObservableProperty] private string? _gitBranch;
     [ObservableProperty] private int _gitChangedFileCount;
@@ -152,7 +152,7 @@ public partial class ChatViewModel
     public bool IsWorktreePending => IsWorktreeMode && string.IsNullOrEmpty(WorktreePath);
 
     /// <summary>What changed shows beside the checkout, unless the chat's worktree starts clean.</summary>
-    public bool ShowCheckoutChanges => HasWorkspaceGit && !IsWorktreePending;
+    public bool ShowCheckoutChanges => IsCodingProject && WorkspaceGit is not null && !IsWorktreePending;
 
     /// <summary>"Local" or "Worktree": where the chat's files are.</summary>
     public string GitCheckoutModeLabel => HeaderWords.Checkout(IsWorktreeMode);
@@ -176,7 +176,7 @@ public partial class ChatViewModel
     /// The Local choice in a new chat's git card: the folder as it is, changes included. Counted from the
     /// settled summary, so an open card doesn't blink while git refreshes.
     /// </summary>
-    public string GitLocalChoiceDescription => WorkspaceGitFiles.TotalCount switch
+    public string GitLocalChoiceDescription => (WorkspaceGit?.AllFiles.Count ?? 0) switch
     {
         0 => Loc.Git_LocalChoice,
         1 => string.Format(Loc.Culture, Loc.Git_LocalChoiceChanges, Loc.Git_OneChange),
@@ -1419,6 +1419,7 @@ public partial class ChatViewModel
         }
         RefreshPermissionRequests(showInTranscript: false);
         NotifyPermissionPropertiesChanged();
+        Workspace.Chat = value;
         RefreshWorkspaceJobs();
         OnPropertyChanged(nameof(IsAwaitingInput));
         _launchpadBaseline = null;
@@ -1488,7 +1489,7 @@ public partial class ChatViewModel
     partial void OnHasUsedBrowserChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowBrowserToggle));
-        NotifyWorkspaceVisibilityChanged();
+        Workspace.HasBrowser = value;
     }
 
     partial void OnGitChangedFileCountChanged(int value)
@@ -2526,11 +2527,11 @@ public partial class ChatViewModel
     /// </summary>
     private void RequestGitChanges(string? openFilePath)
     {
-        if (_settledGitFiles.Count == 0)
+        if (WorkspaceGit is not { } git)
             return;
 
         GitChangesShowRequested?.Invoke(new GitChangesViewModel(
-            _settledGitFiles.Select(static f => f.Change),
+            git.AllFiles.Select(static f => f.Change),
             ResolveGitRootPath(),
             GitBranch,
             IsWorktreeMode)

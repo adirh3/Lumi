@@ -114,10 +114,7 @@ internal static class TranscriptRailMarks
     }
 
     /// <summary>Which chat sent a message, for its preview; null for the user's own.</summary>
-    internal static string? SenderLabel(string? author)
-        => Lumi.Remote.Protocol.RemoteChatSender.TitleOf(author) is not { } title ? null
-            : title.Length > 0 ? Loc.Get(nameof(Loc.Chat_SentFrom), title)
-            : Loc.Chat_SentFromAnotherChat;
+    internal static string? SenderLabel(string? author) => Lumi.UI.MessageWords.SentFrom(author);
 
     /// <summary>An item that shows one of the user's own messages: a user message, or one of the user's bubbles in My Lumi.</summary>
     internal static bool IsUserMessage(TranscriptItem item)

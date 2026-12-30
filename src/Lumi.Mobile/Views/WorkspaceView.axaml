@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:lvm="using:Lumi.ViewModels"
+             xmlns:shared="using:Lumi.Views"
+             xmlns:ui="using:Lumi.UI"
+             x:Class="Lumi.Mobile.Views.WorkspaceView"
+             lvm:WorkspaceNavigation.OpenPage="{Binding OpenStrategyCommand}"
+             lvm:WorkspaceNavigation.OpenChat="{Binding OpenChatCommand}"
+             lvm:WorkspaceNavigation.OpenFile="{Binding OpenFileCommand}"
+             FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
+             x:DataType="vm:ChatWorkspaceViewModel">
+  <!-- The chat's Workspace: the desktop's own overview, under the header the pages it leads to have. -->
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
+  </UserControl.Styles>
+
+  <DockPanel>
+    <Grid x:Name="WorkspaceHeader" DockPanel.Dock="Top" Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+      <Button x:Name="WorkspaceBackButton" Classes="chat-header-action floating-action pane-back"
+              Margin="{DynamicResource Margin.WorkspaceBack}"
+              Command="{Binding BackCommand}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+        <PathIcon Width="24" Height="24" Data="{DynamicResource Mobile.Icon.Back}" />
+      </Button>
+      <Button x:Name="WorkspaceReturnButton" Classes="subtle ws-header-button pane-return"
+              Margin="{DynamicResource Margin.WorkspaceBack}"
+              Command="{Binding BackCommand}" ToolTip.Tip="{ui:Str Workspace_Back}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+        <PathIcon Data="{x:Static lvm:WorkspaceIcons.Back}" />
+      </Button>
+      <Border Grid.Column="1" Classes="ws-header-tile" IsVisible="{Binding IsOverview}">
+        <PathIcon Data="{x:Static lvm:WorkspaceIcons.Workspace}" />
+      </Border>
+      <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
+        <TextBlock x:Name="WorkspaceTitle" Classes="ws-header-title" Text="{Binding Title}" />
+        <TextBlock Classes="ws-header-subtitle" Text="{Binding Page?.Status}"
+                   IsVisible="{Binding Page?.Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      </StackPanel>
+      <ContentControl Grid.Column="3" IsVisible="{Binding !IsOverview}"
+                      Content="{Binding Page}" ContentTemplate="{Binding Page?.HeaderActionsTemplate}" />
+      <Button x:Name="WorkspaceCloseButton" Grid.Column="4" Classes="subtle ws-header-button pane-close"
+              Command="{Binding CloseCommand}"
+              ToolTip.Tip="{ui:Str Workspace_Close}" AutomationProperties.Name="{ui:Str Workspace_Close}">
+        <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
+      </Button>
+    </Grid>
+    <Border DockPanel.Dock="Top" Classes="ws-header-line" IsVisible="{Binding !IsOverview}" />
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Truncation}" Margin="16,6" TextWrapping="Wrap"
+               Foreground="{DynamicResource Brush.TextTertiary}" IsVisible="{Binding Truncation, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <Panel>
+      <ContentControl x:Name="WorkspaceContent" Content="{Binding Overview}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ContentControl.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="IsOverview" />
+            <Binding Path="IsRead" />
+          </MultiBinding>
+        </ContentControl.IsVisible>
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="lvm:WorkspaceOverviewViewModel">
+            <shared:WorkspaceOverview x:Name="WorkspaceOverview"
+                                      Classes.touch="{Binding $parent[views:WorkspaceView].((vm:ChatWorkspaceViewModel)DataContext).IsTouch}" />
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+      <ContentControl x:Name="WorkspaceStrategy" Content="{Binding Page}" ContentTemplate="{Binding Page?.PageTemplate}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="{Binding IsRead}" />
+      <ProgressBar x:Name="WorkspaceProgress" VerticalAlignment="Top" Height="2" MinHeight="0" IsIndeterminate="True"
+                   IsVisible="{Binding IsReading}" />
+      <TextBlock x:Name="WorkspaceNote" Text="{Binding Note}" MaxWidth="360" Margin="28,24"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                 Foreground="{DynamicResource Brush.TextSecondary}"
+                 IsVisible="{Binding Note, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </Panel>
+  </DockPanel>
+</UserControl>

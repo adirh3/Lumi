@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Mobile.Features;
 using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
@@ -23,6 +24,32 @@ namespace Lumi.Mobile.Tests;
 
 public sealed class MobileLocalizationTests
 {
+    [Theory]
+    [InlineData("en", "Paused", "2 working")]
+    [InlineData("he", "מושהית", "2 עובדים")]
+    public async Task FactoryUsesTheReadersLanguageForStatesButNotTheGoalOrWorkers(string language, string paused, string working)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var cultures = new CultureScope();
+            ChatSessionStrings.Load(language);
+            var page = new MobileFactoryPage(Guid.NewGuid(), (_, _) => Task.FromResult<string?>(null));
+            var face = new ChatBadge("A", 120);
+            var header = new RemoteStrategyHeader(RemoteProtocol.RunOptions.Factory, page.Key, 0, false, [], IsPaused: true);
+            page.Show(header, new(header, "1.2",
+                new(true, true, null, [new(Guid.NewGuid(), face, "Albums", "Paused", null)]),
+                new("Find family photos", true, [], [], []), false));
+            Assert.Equal(paused, page.Summary);
+            Assert.Equal(paused, page.Status);
+            Assert.Equal(paused, Assert.Single(page.Workers).Activity);
+            page.Show(header with { IsPaused = false, WorkingCount = 2, WorkingFaces = [face, new("B", 210)] }, null);
+            Assert.Equal(working, page.Summary);
+            Assert.Equal("Find family photos", page.Goal);
+            Assert.Equal("Albums", page.Workers[0].Title);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("en", "Devices", "Can’t find a computer?", FlowDirection.LeftToRight)]
     [InlineData("he", "מכשירים", "המחשב לא מופיע?", FlowDirection.RightToLeft)]

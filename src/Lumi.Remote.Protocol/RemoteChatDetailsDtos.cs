@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Lumi.Remote.Protocol;
 
 /// <summary>
-/// What a chat's header opens, one part at a time and only while it is open (<see cref="RemoteProtocol.Routes.ChatDetails"/>).
-/// These are facts: each app puts them in its own words.
+/// What a chat's header and its Workspace open, one part at a time and only while it is open
+/// (<see cref="RemoteProtocol.Routes.ChatDetails"/>). These are facts: each app puts them in its own words.
 /// </summary>
 public sealed class RemoteChatDetails
 {
@@ -12,6 +12,10 @@ public sealed class RemoteChatDetails
     public const string ContextPart = "context";
     public const string RunningPart = "running";
     public const string CheckoutPart = "checkout";
+    public const string WorkspacePart = "workspace";
+    public const string StrategyPart = "strategy";
+    public const string EditPart = "edit";
+    public const string SkillPart = "skill";
 
     public Guid ChatId { get; set; }
 
@@ -25,6 +29,13 @@ public sealed class RemoteChatDetails
     public string? RunningNotice { get; set; }
 
     public RemoteCheckout? Checkout { get; set; }
+
+    public RemoteWorkspace? Workspace { get; set; }
+    public RemoteStrategyPage? Strategy { get; set; }
+
+    /// <summary>What changed in one of the Workspace's edits, and the instructions of one of its skills.</summary>
+    public RemoteFileDiff? Edit { get; set; }
+    public string? Skill { get; set; }
 }
 
 /// <summary>When a chat started, how long it is and how many files it holds.</summary>

@@ -19,6 +19,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using StrataTheme.Controls;
+using StrataTheme.Diff;
 using TaskPreview = Lumi.Remote.Protocol.TaskPreview;
 
 namespace Lumi.ViewModels;
@@ -294,11 +295,13 @@ public partial class SkillChipItem : ISkillChip
 {
     private readonly Action? _openAction;
 
+    internal SkillReference Skill { get; }
     public string Name { get; }
     public string Description { get; }
 
     public SkillChipItem(SkillReference skill, Action? openAction)
     {
+        Skill = skill;
         Name = skill.Name;
         Description = Loc.GetBuiltInDescription(skill.Name, skill.Description);
         _openAction = openAction;
@@ -1266,6 +1269,9 @@ public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent, IAgen
     /// <summary>The tool call that launched this run, used to gather the messages it produced.</summary>
     internal string? ToolCallId { get; set; }
 
+    /// <summary>The message of that call.</summary>
+    internal Guid MessageId { get; init; }
+
     /// <summary>
     /// The run's finalized assistant/reasoning log, in the order the agent produced it. Lives on the
     /// tool payload rather than in the chat, so the run island synthesizes messages from it.
@@ -2221,7 +2227,7 @@ public partial class TurnSummaryItem : TranscriptItem, IWorkSummary
 
 // ── File attachment display item ─────────────────────
 
-public partial class FileAttachmentItem : ObservableObject, IDraftFile
+public partial class FileAttachmentItem : ObservableObject, IDraftFile, IWorkspaceFile
 {
     private readonly Action<string>? _removeAction;
 
@@ -2235,6 +2241,13 @@ public partial class FileAttachmentItem : ObservableObject, IDraftFile
     [ObservableProperty] private bool _isEdited;
     Avalonia.Media.IImage? IFileChip.IconImage => IconImage;
     ICommand IDraftFile.RemoveCommand => RemoveCommand;
+    ICommand IWorkspaceFile.OpenCommand => OpenCommand;
+
+    /// <summary>Reads it in the Workspace, for its row there.</summary>
+    public ICommand? PreviewCommand { get; init; }
+
+    /// <summary>The message that delivered it, by which another device gets it. Set for its row in the Workspace.</summary>
+    internal Guid MessageId { get; init; }
 
     /// <param name="resolveIconLater">
     /// Shows the file at once and its icon a moment later, for a batch of files listed together.
@@ -2526,6 +2539,11 @@ public partial class FileChangeItem : ObservableObject, IFileChange
 
     internal static int CountLines(string? text)
         => string.IsNullOrEmpty(text) ? 0 : text.AsSpan().Count('\n') + 1;
+
+    /// <summary>What its diff shows. Call off the UI thread, as <see cref="ReadEdits"/>.</summary>
+    internal DiffDocument BuildDiff() => HasSnapshots
+        ? UnifiedDiffBuilder.BuildFromSnapshots(OriginalContent, CurrentContent)
+        : UnifiedDiffBuilder.BuildFromEdits(ReadEdits(), IsCreate);
 
     [RelayCommand]
     private void ShowDiff() => _showDiffAction?.Invoke(this);

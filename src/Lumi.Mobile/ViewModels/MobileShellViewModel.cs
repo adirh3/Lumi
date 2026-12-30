@@ -453,6 +453,9 @@ public sealed partial class MobileShellViewModel :
                 OnPropertyChanged(nameof(ChatHeaderMark));
                 OnPropertyChanged(nameof(HasChatHeaderMark));
             }
+            if (e.PropertyName is nameof(MobileChatViewModel.HasBrowser)
+                or nameof(MobileChatViewModel.CanOpenWorkspace))
+                NotifyHeaderRoomChanged();
             if (e.PropertyName is nameof(MobileChatViewModel.IsRunSettingsSheetOpen))
             {
                 OnPropertyChanged(nameof(CanPinOpenChat));
@@ -597,11 +600,11 @@ public sealed partial class MobileShellViewModel :
                 ReturnToLatestCommand.Execute(null);
         });
         Chat.LinkedChatOpenRequested += (chatId, title) => _post(() => OpenChatFromNotification(chatId, title));
-        Chat.JobRequested += name => _post(() =>
+        Chat.JobRequested += (name, id) => _post(() =>
         {
             var chatId = Chat.ChatId;
             SelectPlace(MobilePlace.Jobs);
-            Library.OpenJob(name, chatId);
+            Library.OpenJob(name, chatId, id);
         });
         Chat.ChatActivitySubmissionFailed += _failedChatId =>
             _post(() =>
@@ -961,7 +964,20 @@ public sealed partial class MobileShellViewModel :
     /// <summary>The open chat's identity in its title pill: agent glyph or project initial on its hue.</summary>
     public ChatMark ChatHeaderMark => Chat.Header.HeaderMark ?? ChatMark.Empty;
 
-    public bool HasChatHeaderMark => !ReferenceEquals(ChatHeaderMark, ChatMark.Empty);
+    public bool HasChatHeaderMark => !IsHeaderTight && !ReferenceEquals(ChatHeaderMark, ChatMark.Empty);
+
+    /// <summary>The title opens the chat's details. My Lumi's opens its card, as in a messaging app, with no chevron.</summary>
+    public bool HasChatHeaderChevron => !IsHeaderTight && !Chat.IsCompanion;
+
+    /// <summary>Beside the Workspace's button, a narrow phone's title has room only for its words, and any phone's beside the browser's too.</summary>
+    private bool IsHeaderTight => IsPhoneLayout && Chat.CanOpenWorkspace && (Chat.HasBrowser || Layout.Width < NarrowPhoneWidth);
+    private const double NarrowPhoneWidth = 380;
+
+    private void NotifyHeaderRoomChanged()
+    {
+        OnPropertyChanged(nameof(HasChatHeaderMark));
+        OnPropertyChanged(nameof(HasChatHeaderChevron));
+    }
 
     /// <summary>
     /// New chat is the top right of the chat's title bar in every layout, balancing the back or sidebar
@@ -2051,7 +2067,7 @@ public sealed partial class MobileShellViewModel :
             if (replacesPanel)
                 CloseSidePanels();
             if (replacesPreview)
-                Chat.CloseFilePreviewCommand.Execute(null);
+                Chat.CloseWorkspaceCommand.Execute(null);
         }
 
         IsDrawerOpen = false;
@@ -2236,7 +2252,7 @@ public sealed partial class MobileShellViewModel :
         IsLaunchpadSurfaceOpen ||
         _pageHistory.Count > 0 ||
         (Page == MobilePage.Library && Library.HasOpenSurface) ||
-        (Page == MobilePage.Chat && (Chat.HasOpenSheet || Chat.HasSidePanelOpen || Chat.HasPreview)) ||
+        (Page == MobilePage.Chat && (Chat.HasOpenSheet || Chat.HasSidePanelOpen || Chat.CanLeavePane)) ||
         HasPageOverlay ||
         IsReadingChatOverHome;
 
@@ -2249,6 +2265,8 @@ public sealed partial class MobileShellViewModel :
         IsMyLumiSetupOpen = false;
         IsProjectPickerOpen = false;
         CloseLaunchpadSheets();
+        // First, so what the chat's pane shows goes with it at once instead of closing over the page.
+        OnPropertyChanged(nameof(IsChatPage));
         // A preview belongs to the chat it was opened from; another page leaves it behind.
         if (value != MobilePage.Chat)
         {
@@ -2256,9 +2274,14 @@ public sealed partial class MobileShellViewModel :
             // The page covers the composer: a recording finishes, and its words land in their draft.
             Chat.FinishVoiceForLeaving();
         }
+        // A Workspace the user keeps open is the chat's too, and is there again with it.
+        if (Chat.Workspace is { } workspace)
+        {
+            workspace.SetVisible(value == MobilePage.Chat);
+            OnFilePreviewChanged();
+        }
         var previousPage = _lastObservedPage;
         _lastObservedPage = value;
-        OnPropertyChanged(nameof(IsChatPage));
         OnPropertyChanged(nameof(IsLibraryPage));
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsSearchPage));
@@ -2322,11 +2345,13 @@ public sealed partial class MobileShellViewModel :
             IsDrawerOpen = false;
 
         OnPropertyChanged(nameof(IsPhoneLayout));
+        NotifyHeaderRoomChanged();
         OnPropertyChanged(nameof(IsTwoPane));
         OnPropertyChanged(nameof(IsSinglePane));
         OnPropertyChanged(nameof(IsThreePane));
         OnPropertyChanged(nameof(ListPaneWidth));
         Chat.UseSidePanels = CanShowSidePanels;
+        Chat.HasWorkspacePlace = IsDesktopHub && newValue.CanShowTwoPanes;
         ReconcileSidebarWithSidePanel();
         NotifyFilePreviewLayoutChanged();
         SyncChatHiddenByPreview();
@@ -2718,7 +2743,7 @@ public sealed partial class MobileShellViewModel :
     {
         // The microphone closes with the app, and what was said still lands in its draft.
         Chat.FinishVoiceInBackground();
-        Chat.Header.SetAppActive(false);
+        Chat.SetAppActive(false);
         SaveResumeState();
         YieldReadAhead();
         StoreChatList();
@@ -2775,7 +2800,7 @@ public sealed partial class MobileShellViewModel :
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         var wasInBackground = !_isApplicationActive;
         _isApplicationActive = true;
-        Chat.Header.SetAppActive(true);
+        Chat.SetAppActive(true);
         if (wasInBackground)
             Chat.LiveBrowser?.ResumeAfterPicker();
         NotifyWebAppUpdateSafetyChanged();
@@ -3952,6 +3977,11 @@ public sealed partial class MobileShellViewModel :
             cancelActive: true);
     }
 
+    /// <summary>Reads the chat's newest page as it stands now. Every earlier one can be reached from it.</summary>
+    internal Task ReadNewestPageAsync() => !Chat.IsLatestWindow ? ReturnToLatestAsync()
+        : IsConnected ? RefreshTranscriptAsync()
+        : Task.CompletedTask;
+
     private Task RequestTranscriptRefreshAsync(
         int? beforeMessageIndex,
         TranscriptRefreshKind kind,
@@ -5096,14 +5126,22 @@ public sealed partial class MobileShellViewModel :
         return await Client.GetSourcesAsync(chatId, messageId, linked.Token);
     }
 
-    /// <summary>A quote's source is not in view. Ask for its row once, not the contents of each closed fold.</summary>
-    internal async Task<string> RowOfMessageAsync(string messageId)
+    /// <summary>
+    /// The row that shows a message not in view, such as the card of the step it is, and the fold that covers it. Asks for its
+    /// place once, not for the contents of each closed fold.
+    /// </summary>
+    internal async Task<(string Row, string? Fold)> PlaceOfMessageAsync(string messageId)
     {
-        if (IsConnected && Client.SupportsWorkCards
-            && (await GetActivityDetailsAsync(Chat.ChatId, messageId, messageId))?.Rows
-                is [{ Cards: [{ Kind: RemoteProtocol.WorkCardKinds.Fold } fold] }])
-            return fold.Id;
-        return messageId;
+        if (!IsConnected || !Client.SupportsWorkCards)
+            return (messageId, null);
+        if (!Client.SupportsWorkspace)
+            return (messageId, FoldOf((await GetActivityDetailsAsync(Chat.ChatId, messageId, messageId))?.Rows?.FirstOrDefault()));
+
+        var place = (await GetActivityDetailsAsync(Chat.ChatId, messageId, RemoteProtocol.PlaceOfMessage))?.Rows;
+        return (place?.FirstOrDefault()?.Id ?? messageId, FoldOf(place?.ElementAtOrDefault(1)));
+
+        static string? FoldOf(RemoteTranscriptItem? row) =>
+            row is { Cards: [{ Kind: RemoteProtocol.WorkCardKinds.Fold } fold] } ? fold.Id : null;
     }
 
     public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
@@ -5130,6 +5168,9 @@ public sealed partial class MobileShellViewModel :
         if (DesignPreviewDiff is { } preview)
             return preview(source);
 #endif
+        if (source.EditId is { } edit)
+            return (await GetWorkspaceAsync(chatId, RemoteChatDetails.EditPart, edit, known: null, cancellationToken))?.Edit;
+
         using var request = CreateConnectionRequest();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
         return await Client.GetFileDiffAsync(chatId, source.CardId, source.StepId, source.Place, linked.Token);
@@ -5142,6 +5183,8 @@ public sealed partial class MobileShellViewModel :
         Connect.Approval.UseCode();
         SaveResumeState();
         Chat.CloseLiveBrowser();
+        // What is open asks its PC for nothing any more.
+        Chat.SetAppActive(false);
         Client.StreamFrameReceived -= OnFrameReceived;
         Client.StateChanged -= OnClientStateChanged;
         YieldReadAhead();

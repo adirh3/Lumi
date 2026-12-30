@@ -23,6 +23,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Copilot;
+using Lumi.Features.Factory;
 using Lumi.Localization;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Services;
@@ -644,8 +645,10 @@ public sealed class RemoteEndToEndTests
             {
                 viewer.Main.IsSidebarCollapsed = hidden;
                 own.Add(await AtRestAsync(local));
-                viewer.Main.ChatVM.OpenFilePreview(file);
+                Click(Part<Button>(local, "WorkspaceToggleButton"));
                 await WaitAsync(() => ShapeOf(local).Panel is not null, "this computer's Workspace");
+                own.Add(await AtRestAsync(local));
+                viewer.Main.ChatVM.OpenFilePreview(file);
                 own.Add(await AtRestAsync(local));
                 Click(Part<Button>(local, "WorkspaceCloseButton"));
                 await WaitAsync(() => ShapeOf(local).Panel is null, "the Workspace to close");
@@ -659,7 +662,7 @@ public sealed class RemoteEndToEndTests
             await WaitAsync(() => shell.Chat.ChatId == chat.Id && !shell.Chat.IsLoading, "its chat");
 
             // This window's list is hidden, so its own is too, and the rail has what the list and the header had.
-            await AssertShapesAsync(own[2], own[3]);
+            await AssertShapesAsync(own[3], own[4], own[5]);
             var rail = Part<StackPanel>(remote, "SidebarRail");
             Assert.DoesNotContain(remote.GetVisualDescendants().OfType<Button>(), b =>
                 b is { Name: "HeaderListButton" or "HeaderNewChatButton", IsEffectivelyVisible: true });
@@ -679,12 +682,24 @@ public sealed class RemoteEndToEndTests
 
             Click(Part<Button>(remote, "SidebarToggleButton"));
             Assert.False(viewer.Main.IsSidebarCollapsed);
-            await AssertShapesAsync(own[0], own[1]);
+            await AssertShapesAsync(own[0], own[1], own[2]);
             Assert.False(rail.IsEffectivelyVisible);
             Click(Part<Button>(remote, "DrawerCollapseButton"));
             Assert.True(viewer.Main.IsSidebarCollapsed);
 
-            async Task AssertShapesAsync((Rect, Rect?) alone, (Rect, Rect?) besideFile)
+            // It leaves with the chat, and is back with it, at once.
+            Click(Part<Button>(remote, "WorkspaceToggleButton"));
+            await AtRestAsync(remote);
+            shell.SelectPlace(MobilePlace.Jobs);
+            Assert.False(Part<Panel>(remote, "FilePreviewHost").IsVisible);
+            shell.SelectPlace(MobilePlace.Chats);
+            Assert.True(Part<Panel>(remote, "FilePreviewHost").IsVisible && !shell.IsFilePreviewMoving);
+
+            // Opened there, the Workspace is open here too.
+            await hub.LocalCommand.ExecuteAsync(null);
+            Assert.Equal(own[4], await AtRestAsync(local));
+
+            async Task AssertShapesAsync((Rect, Rect?) alone, (Rect, Rect?) besideWorkspace, (Rect, Rect?) besideFile)
             {
                 Assert.Equal(alone, await AtRestAsync(remote));
                 shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
@@ -698,8 +713,21 @@ public sealed class RemoteEndToEndTests
                 Assert.Equal(("Shapes", "1 of 2 done"),
                     (Part<TextBlock>(remote, "ChatPageTitle").Text, Part<TextBlock>(remote, "ChatPageSubtitle").Text));
                 Assert.DoesNotContain(remote.GetVisualDescendants().OfType<StrataBottomSheet>(), sheet => sheet.IsOpen);
+
+                // Back from it is the Workspace, which only its button closes for good.
+                Click(Part<Button>(remote, "ChatPageReturnButton"));
+                Assert.Equal(besideWorkspace, await AtRestAsync(remote));
+                Assert.False(viewer.DataStore.Data.Settings.WorkspacePanelOpen);
+                Click(Part<Button>(remote, "WorkspaceCloseButton"));
+                Assert.Equal(alone, await AtRestAsync(remote));
+                Click(Part<Button>(remote, "WorkspaceToggleButton"));
+                Assert.Equal(besideWorkspace, await AtRestAsync(remote));
+                Assert.True(viewer.DataStore.Data.Settings.WorkspacePanelOpen);
+                shell.Chat.OpenPlanCommand.Execute(null);
+                Assert.Equal(besideFile, await AtRestAsync(remote));
                 Click(Part<Button>(remote, "ChatPageCloseButton"));
                 Assert.Equal(alone, await AtRestAsync(remote));
+                Assert.False(viewer.DataStore.Data.Settings.WorkspacePanelOpen);
             }
         }
         finally
@@ -1693,6 +1721,190 @@ public sealed class RemoteEndToEndTests
             Button? Quote() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "ReplyQuote" && b.IsEffectivelyVisible);
             StrataChatMessage? Target() => window.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault(message =>
                 message.DataContext is AssistantItemViewModel answer && answer.Id == source.Id.ToString("N") && message.Classes.Contains("reply-flash"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    /// <summary>
+    /// A row of the Workspace leads anywhere in the chat: far back, to a message in a turn that wasn't drawn yet, which lands
+    /// where any jump does, or to a step behind a closed line; and from an old page on to a later one.
+    /// </summary>
+    [Fact]
+    public Task AWorkspaceRowLeadsAnywhereInItsChat() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Research" };
+        for (var i = 1; i <= 40; i++)
+        {
+            chat.Messages.Add(new() { Role = "user", Content = $"Question {i}" });
+            chat.Messages.Add(new() { Role = "assistant", Content = "I'll look it up.", IsProgress = true });
+            chat.Messages.Add(new()
+            {
+                Role = "tool", ToolCallId = $"search-{i}", ToolName = "web_search", ToolStatus = "Completed", Content = $$"""{"query":"topic {{i}}"}"""
+            });
+            chat.Messages.Add(new() { Role = "assistant", Content = string.Join("\n\n", Enumerable.Repeat($"What there is to know about topic {i}.", 6)) });
+        }
+        chat.MessageCount = chat.Messages.Count;
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var window = new Window { Width = 1300, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the other computer");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.Turns.Count > 0 && shell.Chat.CanOpenWorkspace, "its chat");
+            shell.Chat.ToggleWorkspaceCommand.Execute(null);
+            await WaitAsync(() => shell.Chat.Workspace is { IsRead: true } && !shell.IsFilePreviewMoving, "its Workspace");
+            Assert.True(shell.Chat.HasEarlierMessages);
+            var rows = shell.Chat.Workspace!.Overview;
+            var transcript = window.GetVisualDescendants().OfType<StrataChatShell>().First(part => part.IsEffectivelyVisible);
+
+            await LeadsToQuestionAsync(20);
+            var step = chat.Messages[4 * 4 + 2].Id;
+            Click(rows.Activity.All.Single(row => row.MessageId == step));
+            await WaitAsync(() => Below(step) is >= 0 and < 200 || shell.Chat.ErrorText is not null, "the step");
+            Assert.Null(shell.Chat.ErrorText);
+            Assert.False(shell.Chat.IsLatestWindow);
+            await LeadsToQuestionAsync(35);
+            Assert.NotNull(shell.Chat.Workspace);
+
+            async Task LeadsToQuestionAsync(int index)
+            {
+                var question = chat.Messages[index * 4].Id;
+                Click(rows.Messages.All.Single(row => row.Message.Id == question));
+                await WaitAsync(() => Below(question) is { } gap && Math.Abs(gap - transcript.ReadingLineGap) < 1 || shell.Chat.ErrorText is not null, $"question {index}");
+                Assert.Null(shell.Chat.ErrorText);
+            }
+
+            // How far what shows a message lies below what covers the top of the transcript.
+            double? Below(Guid messageId) => window.GetVisualDescendants().OfType<Control>().FirstOrDefault(part =>
+                    part.IsEffectivelyVisible && part.DataContext is TranscriptItemViewModel item && item.Id == messageId.ToString("N")) is { } shown
+                ? shown.TranslatePoint(default, window)!.Value.Y - transcript.GetUnobscuredTranscriptBounds(shown, window)!.Value.Top : null;
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static void Click(WorkspaceJumpRow row) => Dispatcher.UIThread.Post(() => row.JumpCommand.Execute(null), DispatcherPriority.Input);
+    });
+
+    [Fact]
+    public Task AnotherComputersFactoryOpensBesideTheChatAndStaysWithTheTeam() => RunAsync(async viewer =>
+    {
+        var manager = new Chat { Title = "Studio" };
+        var worker = new Chat { Title = "Matching", ParentChatId = manager.Id };
+        await using var host = CreateRig(data => data.Chats.AddRange([manager, worker]), null);
+        host.DataStore.SetFactory(manager, new FactoryState("Find any photo")
+        {
+            WorkerIds = [worker.Id],
+            Deliveries = [new("D1", "Albums", null, "delivered", "Found them", null)]
+        });
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var window = new Window { Width = 1300, Height = 820, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the other computer");
+            shell.OpenLinkedChat(manager.Id);
+            await WaitAsync(() => Find<FactoryView>() is not null && !shell.IsFilePreviewMoving, "the shared Factory page");
+            Assert.False(shell.Chat.KeepsWorkspace);
+            // Dismissing a team's page must not change the preference for ordinary chats.
+            shell.Chat.KeepsWorkspace = true;
+            Assert.Null(Find<Button>("HeaderFactoryButton"));
+            Assert.Null(Find<Button>("FactoryManagerButton"));
+            var page = Assert.IsAssignableFrom<FactoryPage>(Find<FactoryView>()!.DataContext);
+            var delivery = Assert.Single(page.Deliveries);
+            delivery.ToggleCommand.Execute(null);
+            var row = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.IsEffectivelyVisible && button.DataContext is FactoryWorker && button.Classes.Contains("worker"));
+            Click(row);
+            await WaitAsync(() => shell.Chat.ChatId == worker.Id && shell.Chat.Workspace is { IsRead: true, Page: not null }
+                && !shell.IsFilePreviewMoving && Find<Button>("FactoryManagerButton") is not null,
+                "the worker and the link back to its manager");
+            Assert.Same(page, Find<FactoryView>()!.DataContext);
+            Assert.True(delivery.ShowsText);
+            Click(Find<Button>("WorkspaceReturnButton")!);
+            await WaitAsync(() => shell.Chat.Workspace is { Page: null, IsRead: true } or { Note: not null }, "the overview");
+            Assert.Null(shell.Chat.Workspace!.Note);
+            Assert.Same(page, shell.Chat.Workspace.Overview.StrategyPage);
+            window.UpdateLayout();
+            Assert.NotNull(Find<Button>("WsFactoryCard"));
+            Click(Find<Button>("WsFactoryCard")!);
+            await WaitAsync(() => Find<FactoryView>() is not null, "the page again");
+            Click(Find<Button>("WorkspaceCloseButton")!);
+            await WaitAsync(() => Find<Button>("HeaderFactoryButton") is not null, "the header action");
+            Assert.True(shell.Chat.KeepsWorkspace);
+            shell.OpenLinkedChat(manager.Id);
+            await WaitAsync(() => shell.Chat.ChatId == manager.Id && shell.Chat.StrategyPage is not null, "the manager");
+            Assert.Null(shell.Chat.Workspace);
+            Click(Find<Button>("HeaderFactoryButton")!);
+            await WaitAsync(() => Find<FactoryView>() is not null, "the page after reopening");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        T? Find<T>(string? name = null) where T : Control => window.GetVisualDescendants().OfType<T>()
+            .FirstOrDefault(control => control.IsEffectivelyVisible && (name is null || control.Name == name));
+        static void Click(Button button) => new ButtonAutomationPeer(button).Invoke();
+    });
+
+    /// <summary>
+    /// A window too narrow for both shows the chat, and the Workspace over it as a phone does. Back leads out of it, it follows
+    /// along though the chat beneath hears of nothing, and what is new in it still leads to its place there.
+    /// </summary>
+    [Fact]
+    public Task ANarrowWindowsWorkspaceIsAPageOverTheChat() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Research", MessageCount = 1, Messages = { new() { Role = "user", Content = "Look into it." } } };
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        Assert.True(await host.Main.OpenChatByIdAsync(chat.Id));
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var there = shell.Chat;
+        var window = new Window { Width = 1300, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the other computer");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => there.Turns.Count > 0 && there.CanOpenWorkspace, "its chat");
+            there.ToggleWorkspaceCommand.Execute(null);
+            await WaitAsync(() => there.Workspace is { IsRead: true } && !shell.IsFilePreviewMoving, "its Workspace");
+
+            window.Width = 600;
+            await WaitAsync(() => there.Workspace is null, "the chat alone");
+            there.ToggleWorkspaceCommand.Execute(null);
+            Assert.True(shell.IsFilePreviewCoveringChat);
+            there.LeavePaneCommand.Execute(null);
+            Assert.False(there.HasPreview);
+
+            var asked = new ChatMessage { Role = "user", Content = "And this." };
+            host.Main.ChatVM.IsBusy = true;
+            there.ToggleWorkspaceCommand.Execute(null);
+            var overview = there.Workspace!.Overview;
+            chat.Messages.Add(asked);
+            host.Main.ChatVM.Messages.Add(new ChatMessageViewModel(asked));
+            host.Main.ChatVM.PlanContent = "# What is next\n\n- [ ] Read";
+            host.Main.ChatVM.RebuildWorkspacePanel();
+            await WaitAsync(() => overview is { Messages.TotalCount: 2, PlanTitle: "What is next" }, "what is new");
+            Dispatcher.UIThread.Post(
+                () => overview.Messages.All.Single(row => row.Message.Id == asked.Id).JumpCommand.Execute(null), DispatcherPriority.Input);
+            await WaitAsync(() => there.ErrorText is not null || window.GetVisualDescendants().OfType<StrataChatMessage>().Any(message =>
+                message.IsEffectivelyVisible && message.DataContext is TranscriptItemViewModel item && item.Id == asked.Id.ToString("N")), "its place");
+            Assert.Null(there.ErrorText);
+            Assert.False(there.HasPreview);
+
+            // With room again, it is where the user keeps it.
+            window.Width = 1300;
+            await WaitAsync(() => there.Workspace is not null, "the Workspace beside the chat");
         }
         finally
         {
@@ -3129,6 +3341,403 @@ public sealed class RemoteEndToEndTests
             data.Projects.Add(project);
             data.Chats.AddRange([chat, other]);
         });
+    }
+
+    [Fact]
+    public async Task ARemoteStrategyStartsOnceOnTheAcceptedMessageAndNeverReachesTheProviderAsARunMode()
+    {
+        var recorder = new AcpAgentTests.Recorder(new AgentCapabilities { CanPause = true, HasRunOptions = true });
+        var agent = new AgentRuntime("fixture", "Fixture", recorder);
+        var chat = new Chat { Title = "Studio", AgentRuntimeId = agent.Id, LastModelUsed = agent.Selection() };
+        await RunAsync(async rig =>
+        {
+            await PairAsync(rig);
+            var client = rig.Client;
+            var strategy = FactoryService.Definition.Id;
+            Task<RemoteCommandResult> Configure(params string[] options) => client.SendCommandAsync(
+                new RemoteCommand(RemoteProtocol.Actions.ConfigureChat).With("chatId", chat.Id.ToString()).WithList("runOptions", options), default);
+            Assert.False((await Configure(strategy, "Parallel")).Ok);
+            Assert.True((await Configure(strategy)).Ok);
+            Assert.Null(rig.DataStore.GetFactory(chat));
+            Assert.Equal([strategy], (await client.GetTranscriptAsync(chat.Id, default))!.Status.RunOptions);
+
+            var prompt = RemoteUserMessageContent.BuildPrompt("Organize the photos",
+                [new() { FileName = "photo.jpg", Path = Path.Combine(TestProfile.Root, "opaque.jpg") }]);
+            var send = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { RequestId = Guid.NewGuid().ToString("N") }
+                .With("chatId", chat.Id.ToString()).With("message", prompt).With("runOptions", strategy);
+            var result = await client.SendCommandAsync(send, default);
+            Assert.True(result.Ok, result.Error);
+            await WaitAsync(() => recorder.Configuration is not null, "the configured session");
+            Assert.Equal("Organize the photos", rig.DataStore.GetFactory(chat)!.Goal);
+            Assert.Equal(ChatRunOptions.None, chat.DraftRunOptions);
+            var message = Assert.Single(chat.Messages, message => message.Role == "user");
+            Assert.Equal(ChatRunOptions.None, message.RunOptions);
+            Assert.Equal(prompt, message.Content);
+            Assert.Contains(recorder.Configuration!.Tools.Definitions!, tool => tool.Name == FactoryTools.Delivery);
+            Assert.True((await client.SendCommandAsync(send, default)).Ok);
+            Assert.Single(chat.Messages, message => message.Role == "user");
+            Assert.False((await Configure(strategy)).Ok);
+        }, data => data.Chats.Add(chat), agent: agent);
+    }
+
+    [Fact]
+    public Task AFactoryOnAnotherDeviceFollowsTheTeamAndOpensOnlyItsOwnDeliveries() => RunAsync(async rig =>
+    {
+        var manager = new Chat { Title = "Photo Studio", Messages = [new() { Role = "user", Content = "Organize the photos" }] };
+        var worker = new Chat { Title = "Matching", ParentChatId = manager.Id };
+        var other = new Chat { Title = "On this computer" };
+        rig.DataStore.Data.Chats.AddRange([manager, worker, other]);
+        var path = Path.Combine(TestProfile.Root, $"album-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(path, "The album");
+        rig.DataStore.SetFactory(manager, new FactoryState("Find any photo")
+        {
+            WorkerIds = [worker.Id],
+            WorkItems = [new("W1", "Group copies", "Private instructions", worker.Id, "done", "D1", null, null, null)],
+            Deliveries = [new("D1", "Albums", null, "delivered", "Grouped the photos", [path])],
+            Decisions = [new("K1", "Keep originals", null, "constraint", manager.Id, null)]
+        });
+        Assert.True(await rig.Main.OpenChatByIdAsync(other.Id));
+        await PairAsync(rig);
+        rig.Shell.OpenLinkedChat(manager.Id);
+        var phone = rig.Shell.Chat;
+        await WaitAsync(() => phone.StrategyPage is not null && !phone.IsLoading, "the team's header");
+        Assert.Null(phone.Workspace);
+        phone.ToggleWorkspaceCommand.Execute(null);
+        await WaitAsync(() => phone.Workspace is { IsRead: true, Page: FactoryPage }, "the team's page");
+        var page = Assert.IsAssignableFrom<FactoryPage>(phone.Workspace!.Page);
+        Assert.Equal(manager.Id, page.Key);
+        Assert.Equal(worker.Id, Assert.Single(page.Workers).Id);
+        Assert.Equal("Keep originals", Assert.Single(page.Decisions).Title);
+        var delivery = Assert.Single(page.Deliveries);
+        Assert.Equal(worker.Id, Assert.Single(delivery.Work).Owner);
+        delivery.ToggleCommand.Execute(null);
+        var file = Assert.IsType<RemoteAttachment>(Assert.Single(delivery.Files).Source);
+        Assert.Null(file.MessageId);
+        Assert.Equal(Path.GetFileName(path), file.FileName);
+        Assert.Empty(file.Path);
+        var download = await rig.Shell.DownloadPreviewFileAsync(manager.Id, file, default);
+        Assert.True(download.Path is not null, download.Error);
+        try
+        {
+            Assert.Equal("The album", await File.ReadAllTextAsync(download.Path));
+        }
+        finally
+        {
+            File.Delete(download.Path);
+        }
+
+        var first = await ReadAsync(null);
+        var json = JsonSerializer.Serialize(first, RemoteJsonContext.Default.RemoteStrategyPage);
+        Assert.DoesNotContain("Private instructions", json);
+        Assert.DoesNotContain(JsonSerializer.Serialize(path), json);
+        Assert.True(await ReadAsync(first.Version) is { Team: null, Plan: null });
+        worker.IsSessionActive = true;
+        Assert.True(await ReadAsync(first.Version) is { Team.ShowPauseControl: true, Plan: null });
+
+        phone.OpenParticipantCommand.Execute(worker.Id);
+        await WaitAsync(() => phone.ChatId == worker.Id && !phone.IsLoading && phone.StrategyPage is not null, "the worker");
+        phone.ToggleWorkspaceCommand.Execute(null);
+        await WaitAsync(() => phone.Workspace is { IsRead: true }, "the same page in the worker's chat");
+        Assert.Same(page, phone.Workspace!.Page);
+        Assert.True(Assert.Single(page.Deliveries).ShowsFiles);
+        Assert.False(phone.OpenParticipantCommand.CanExecute(worker.Id));
+        Assert.True(phone.OpenParticipantCommand.CanExecute(manager.Id));
+        Assert.Null(await page.SetPausedAsync(true));
+        Assert.True(manager.IsPaused && worker.IsPaused);
+        worker.IsSessionActive = false;
+        Assert.Null(await page.SetPausedAsync(false));
+        Assert.False(manager.IsPaused || worker.IsPaused);
+        Assert.Equal(other.Id, rig.Main.ActiveChatId);
+        Assert.Null((await rig.Shell.DownloadPreviewFileAsync(other.Id, file, default)).Path);
+
+        async Task<RemoteStrategyPage> ReadAsync(string? known) => (await rig.Client.GetWorkspaceAsync(
+            manager.Id, RemoteChatDetails.StrategyPart, null, known, default))!.Strategy!;
+    });
+
+    /// <summary>
+    /// Both apps fill the same overview, each with its own rows, so what another device lists has to read as it does on the
+    /// PC, with what is only in storage. Only what changed travels again, and a row opens what it opens there.
+    /// </summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public async Task AChatsWorkspaceReadsTheSameOnAnotherDevice(string language)
+    {
+        using var repository = new RemoteGitChangesTests.Repository();
+        await repository.Git("init");
+        await repository.Git("checkout", "-b", "trunk");
+        File.WriteAllText(repository.File("notes.md"), "one\n");
+        await repository.Git("add", ".");
+        await repository.Git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture");
+        File.WriteAllText(repository.File("notes.md"), "one\ntwo\n");
+        File.WriteAllText(repository.File("new.md"), "# New\n");
+        using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-workspace-{Guid.NewGuid():N}.db"));
+        var project = new Project { Name = "Work", WorkingDirectory = repository.Path };
+        var at = DateTimeOffset.Now.AddHours(-1);
+        var agent = Step("agent", "task", new { description = "Look for races", prompt = "List them.", agent_type = "code-review", model = "gpt-6-luna" });
+        var lateSearch = Step("late", "web_search", new { query = "API docs" });
+        lateSearch.ParentToolCallId = agent.ToolCallId;
+        var chat = new Chat
+        {
+            Title = "Watched", ProjectId = project.Id, UpdatedAt = DateTimeOffset.Now, PlanContent = "# Ship it\n\n- [x] Write\n- [ ] Review",
+            Messages =
+            [
+                new()
+                {
+                    Role = "user", Content = "Read\nthe notes", Timestamp = at, Attachments = [repository.File("notes.md")],
+                    ActiveSkills = [new() { Name = "Word", Description = "Writes documents" }]
+                },
+                Step("intent", "report_intent", new { intent = "Reading the notes" }),
+                Step("search", "web_search", new { query = "release notes" }),
+                Step("create", "create", new { path = repository.File("new.md"), file_text = "# New\n" }),
+                Step("file", "announce_file", new { filePath = repository.File("new.md") }),
+                agent,
+                new()
+                {
+                    Role = "assistant", Content = "See [the guide](https://example.com/guide).", Timestamp = at,
+                    Sources = [new() { Title = "Release notes", Url = "https://docs.example.com/notes", Snippet = "How" }]
+                },
+                new()
+                {
+                    Role = "user", Author = "Lumi Mobile", Timestamp = at,
+                    Content = RemoteUserMessageContent.BuildPrompt("Go on", [new() { Path = repository.File("notes.md"), FileName = "notes.md" }])
+                },
+                lateSearch,
+                Step("edit", "edit", new { path = repository.File("notes.md"), old_str = "one", new_str = "one\ntwo" }),
+                new() { Role = "assistant", Content = "Done.", Timestamp = at },
+                new() { Role = "error", Content = "It broke.", Timestamp = at }
+            ]
+        };
+        var other = new Chat { Title = "On the PC", UpdatedAt = DateTimeOffset.Now };
+        var paused = new BackgroundJob { ChatId = chat.Id, Name = "Nightly check", Description = "Paused copy", IsEnabled = false };
+        await RunAsync(async rig =>
+        {
+            Loc.Load(language);
+            Lumi.Mobile.Localization.ChatSessionStrings.Load(language);
+            try
+            {
+                await rig.DataStore.SaveChatAsync(chat);
+                Assert.True(rig.DataStore.TryReleaseChatMessages(chat));
+                Assert.True(await rig.Main.OpenChatByIdAsync(other.Id));
+                await PairAsync(rig);
+                await WaitAsync(() => rig.Shell.ChatList.FindChat(chat.Id) is not null, "the chat list to arrive");
+                rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+                var phone = rig.Shell.Chat;
+                await WaitAsync(() => rig.Shell.IsConnected && phone.ChatId == chat.Id && phone.Turns.Count > 0, "the chat to open on the phone");
+
+                phone.ToggleWorkspaceCommand.Execute(null);
+                var shown = phone.Workspace!.Overview;
+                await WaitAsync(() => shown is { HasGit: true, Edits.TotalCount: 2 }, "its Workspace");
+                Assert.Equal(other.Id, rig.Main.ActiveChatId);
+                Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+                var own = rig.Main.ChatVM.Workspace;
+                await WaitAsync(() => own is { HasGit: true, Edits.TotalCount: 2 }, "the PC's own");
+                Assert.Equal(
+                    [
+                        WorkspaceCategory.All, WorkspaceCategory.Plan, WorkspaceCategory.Agents, WorkspaceCategory.Jobs, WorkspaceCategory.Changes,
+                        WorkspaceCategory.Files, WorkspaceCategory.Edits, WorkspaceCategory.Skills, WorkspaceCategory.Links,
+                        WorkspaceCategory.Sources, WorkspaceCategory.Messages, WorkspaceCategory.Activity
+                    ],
+                    own.Categories.Where(chip => chip.IsAvailable).Select(chip => chip.Category));
+                Assert.Equal(Read(own), Read(shown));
+
+                var listed = await ListAsync(known: null);
+                // The search belongs to the earlier run, not the edit in the exchange that was current when it ran.
+                Assert.Equal(agent.Id, Assert.Single(listed.Activity!, row => row.Title == "API docs").MessageId);
+                Assert.Equal(("Go on", 1), (listed.Messages![0].Text, listed.Messages[0].FileCount));
+                var again = await ListAsync(listed.Version);
+                Assert.Equal(listed.Version, again.Version);
+                Assert.All(Lists(again), Assert.Null);
+                var versions = listed.Version.Split('.');
+                versions[0] = "older";
+                Assert.Equal([true, .. Enumerable.Repeat(false, 10)], Lists(await ListAsync(string.Join('.', versions))).Select(list => list is not null));
+
+                shown.Edits.All.Single(edit => edit.FileName == "notes.md").ShowDiffCommand!.Execute(null);
+                await WaitAsync(() => phone.FilePreview?.Diff is not null, "what it changed there");
+                Assert.Contains("+two", phone.FilePreview!.Diff!.UnifiedDiff);
+                Assert.Single(shown.Skills.All).OpenCommand!.Execute(null);
+                await WaitAsync(() => phone.Page?.Text is not null, "the skill");
+                Assert.Contains("Ask for a title first.", phone.Page!.Text);
+                foreach (var part in new[] { RemoteChatDetails.EditPart, RemoteChatDetails.SkillPart })
+                    Assert.True(await rig.Client.GetWorkspaceAsync(chat.Id, part, "gone", null, CancellationToken.None) is { Edit: null, Skill: null });
+
+                phone.LeavePaneCommand.Execute(null);
+                shown.Jobs.All.Single(job => job.Description == paused.Description).OpenCommand.Execute(null);
+                await WaitAsync(() => rig.Shell.Library.ViewedEntry is not null, "the paused job to open");
+                Assert.Equal(paused.Id.ToString(), rig.Shell.Library.ViewedEntry!.Identifier);
+            }
+            finally
+            {
+                Loc.Load("en");
+                Lumi.Mobile.Localization.ChatSessionStrings.Load("en");
+            }
+
+            async Task<RemoteWorkspace> ListAsync(string? known) => (await rig.Client.GetWorkspaceAsync(
+                chat.Id, RemoteChatDetails.WorkspacePart, null, known, CancellationToken.None))!.Workspace!;
+        }, seed: data =>
+        {
+            data.Projects.Add(project);
+            data.Chats.AddRange([chat, other]);
+            data.Skills.Add(new Skill { Name = "Word", Description = "Writes documents", Content = "Ask for a title first." });
+            data.BackgroundJobs.Add(new BackgroundJob
+            {
+                ChatId = chat.Id, Name = "Nightly check", Description = "Looks for news", ScheduleType = BackgroundJobScheduleTypes.Daily,
+                DailyTime = "09:00", NextRunAt = DateTimeOffset.Now.AddHours(18), LastRunStatus = "Completed"
+            });
+            data.BackgroundJobs.Add(paused);
+        }, chatStore: store);
+
+        ChatMessage Step(string id, string tool, object arguments) => new()
+        {
+            Role = "tool", ToolCallId = id, ToolName = tool, Content = JsonSerializer.Serialize(arguments), ToolStatus = "Completed",
+            Timestamp = at, ToolStartedAt = at, ToolDurationMs = 1500
+        };
+
+        static object?[] Lists(RemoteWorkspace workspace) =>
+        [
+            workspace.Plan, workspace.Agents, workspace.Jobs, workspace.Git, workspace.Files, workspace.Edits, workspace.Skills,
+            workspace.Links, workspace.Sources, workspace.Messages, workspace.Activity
+        ];
+
+        static List<string> Read(WorkspaceOverviewViewModel overview) =>
+        [
+            $"{overview.PlanTitle} | {overview.PlanProgressLabel} | {string.Join(", ", overview.PlanSteps.Select(step => step.Text))}",
+            .. overview.Categories.Where(chip => chip.IsAvailable).Select(chip => $"{chip.Category} | {chip.CountLabel} | {chip.IsLive}"),
+            overview.AgentsSummary ?? "",
+            .. overview.Agents.All.Select(run =>
+                $"{run.Initial}{run.AccentIndex} | {run.DisplayName} | {run.Title} | {run.ModelDisplayName} | {run.Status} {run.StatusText} | {run.DurationMs}"),
+            .. overview.Jobs.All.Select(job => $"{job.Name} | {job.Description} | {job.MetaText} | {job.IsRunning} {job.IsFailed} {job.IsActiveTile}"),
+            $"{overview.Git!.BranchLabel} | {overview.Git.TotalFilesLabel} | {overview.Git.TotalAddedLabel} {overview.Git.TotalRemovedLabel} | {overview.Git.KindBreakdownLabel}",
+            .. overview.GitFiles.All.Select(file => $"{file.RelativePath} | {file.KindIcon} | {file.AddedCell} {file.RemovedCell}"),
+            .. overview.Files.All.Select(file => $"{file.FileName} | {file.FileSize} | {file.IsEdited}"),
+            .. overview.Edits.All.Select(edit => $"{edit.FileName} | {edit.ActionLabel} {edit.IsCreate} | {edit.StatsAdded} {(edit.HasRemovals ? edit.StatsRemoved : "")}"),
+            .. overview.Skills.All.Select(skill => $"{skill.Name} | {skill.Description}"),
+            .. overview.Links.All.Concat(overview.Sources.All).Select(source => $"{source.Title} | {source.Domain} | {source.Url} | {source.InitialLetter}"),
+            .. overview.Messages.All.Select(message => $"{message.NumberLabel} | {message.Preview} | {message.MetaText} | {message.CanJump}"),
+            .. overview.Activity.All.Select(step => $"{step.Kind} | {step.Title} | {step.Subtitle} | {step.CanJump}")
+        ];
+    }
+
+    [Fact]
+    public Task AWorkspaceNeverShowsAnotherCheckoutWhenTheWorktreeIsGone() => RunAsync(async rig =>
+    {
+        using var repo = new RemoteGitChangesTests.Repository();
+        await repo.Git("init");
+        File.WriteAllText(repo.File("only-in-main.txt"), "local\n");
+        var project = new Project { Name = "Work", WorkingDirectory = repo.Path };
+        var chat = new Chat { Title = "Linked", ProjectId = project.Id, WorktreePath = repo.File("gone") };
+        rig.DataStore.Data.Projects.Add(project);
+        rig.DataStore.Data.Chats.Add(chat);
+        await PairAsync(rig);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        await WaitAsync(() => rig.Main.ChatVM.Workspace.HasGit, "the PC's local checkout to be listed");
+
+        var details = await rig.Client.GetWorkspaceAsync(chat.Id, RemoteChatDetails.WorkspacePart, null, null, CancellationToken.None);
+        Assert.True(details?.Workspace?.Git is { IsRepository: false, Root: null, Files.Count: 0 });
+    });
+
+    [Fact]
+    public Task AWorkspaceOpensTheDiffOfAUnicodePath() => RunAsync(async rig =>
+    {
+        using var repo = new RemoteGitChangesTests.Repository();
+        await repo.Git("init");
+        await repo.Git("config", "core.quotepath", "true");
+        const string name = "新 file.txt";
+        File.WriteAllText(repo.File(name), "staged\n");
+        await repo.Git("add", name);
+        File.AppendAllText(repo.File(name), "new contents\n");
+        var project = new Project { Name = "Work", WorkingDirectory = repo.Path };
+        var chat = new Chat { Title = "Changes", ProjectId = project.Id };
+        rig.DataStore.Data.Projects.Add(project);
+        rig.DataStore.Data.Chats.Add(chat);
+        await PairAsync(rig);
+        var phone = rig.Shell.Chat;
+        rig.Shell.OpenLinkedChat(chat.Id);
+        await WaitAsync(() => phone.ChatId == chat.Id && phone.CanOpenWorkspace, "the chat");
+        phone.ToggleWorkspaceCommand.Execute(null);
+        await WaitAsync(() => phone.Workspace?.Overview.HasGit == true, "the changes");
+        var overview = phone.Workspace!.Overview;
+        var file = Assert.Single(overview.GitFiles.All);
+        Assert.Equal(name, file.RelativePath);
+        Assert.Equal(2, file.LinesAdded);
+        overview.OpenGitCommand.Execute(file);
+        await WaitAsync(() => phone.GitReview?.HasDiff == true, "the selected file's diff");
+        Assert.Contains("+new contents", phone.GitReview!.DiffText);
+        phone.GitReview.BackCommand.Execute(null);
+        await repo.Git("add", name);
+        await repo.Git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "clean");
+        await phone.GitReview.RefreshAsync();
+        Assert.True(phone.GitReview.ShowsNothing);
+        phone.GitReview.BackCommand.Execute(null);
+        Assert.Null(phone.GitReview);
+        Assert.Same(overview, phone.Workspace?.Overview);
+        Assert.False(overview.HasGit);
+    });
+
+    [Fact]
+    public Task AWorkspaceWithLongLinksStillLoadsAndKeepsWholeDestinations() => RunAsync(async rig =>
+    {
+        var query = new string('x', 2048);
+        var sources = Enumerable.Range(1, RemoteProtocol.WorkspaceRowLimit).Select(i => new SearchSource
+            { Title = $"Document {i}", Url = $"https://example.com/{i}?q={query}" }).ToList();
+        var chat = new Chat { Title = "Research" };
+        chat.Messages.Add(new() { Role = "user", Content = "Find the documents." });
+        chat.Messages.Add(new()
+        {
+            Role = "assistant", Content = string.Join("\n\n", sources.Select(source => $"[{source.Title}]({source.Url})")),
+            Sources = sources
+        });
+        rig.DataStore.Data.Chats.Add(chat);
+        await PairAsync(rig);
+        var listed = await Read(null);
+        Assert.InRange(listed.RowLimit, 1, sources.Count - 1);
+        Assert.Equal(listed.RowLimit + 1, listed.Links!.Count);
+        Assert.Equal(listed.RowLimit + 1, listed.Sources!.Count);
+        Assert.All(listed.Links!.Concat(listed.Sources!), source => Assert.EndsWith(query, source.Url));
+        Assert.Single(listed.Messages!);
+        var again = await Read(listed.Version);
+        Assert.Null(again.Links);
+        Assert.Null(again.Sources);
+
+        async Task<RemoteWorkspace> Read(string? known)
+        {
+            var details = await rig.Client.GetWorkspaceAsync(chat.Id, RemoteChatDetails.WorkspacePart, null, known, CancellationToken.None);
+            Assert.NotNull(details);
+            Assert.True(JsonSerializer.SerializeToUtf8Bytes(details, RemoteJsonContext.Default.RemoteChatDetails).Length <= RemoteProtocol.MaxChatDetailsJsonBytes);
+            return Assert.IsType<RemoteWorkspace>(details.Workspace);
+        }
+    });
+
+    /// <summary>
+    /// A device doesn't wait for what takes the PC long to read, such as the older part of a long chat no window shows. The PC
+    /// reads on after it answered, and has it for the next time.
+    /// </summary>
+    [Fact]
+    public async Task WhatTakesLongToReadIsThereTheNextTimeAWorkspaceIsAskedFor()
+    {
+        using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-workspace-{Guid.NewGuid():N}.db"));
+        var chat = new Chat { Title = "Long" };
+        foreach (var question in new[] { "First", "Second", "Third" })
+            chat.Messages.AddRange([new() { Role = "user", Content = question }, new() { Role = "assistant", Content = "Done." }]);
+        await RunAsync(async rig =>
+        {
+            await rig.DataStore.SaveChatAsync(chat);
+            Assert.True(rig.DataStore.TryReleaseChatMessages(chat));
+            await PairAsync(rig);
+            // It was open before, and let go of its older part since.
+            var surface = await rig.Main.AcquireChatSurfaceAsync(chat);
+            await WaitAsync(() => surface.Workspace.Messages.TotalCount == 3, "all of the chat");
+            surface.ReleaseIdleHistory();
+            rig.Main.ReleaseChatSurface(surface);
+
+            var storage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = store.Writer.Enqueue(chat.Id, (_, _) => storage.Task.Wait());
+            var answer = await rig.Client.GetWorkspaceAsync(chat.Id, RemoteChatDetails.WorkspacePart, null, null, CancellationToken.None);
+            Assert.True(answer?.Workspace is { IsLive: true, Messages.Count: 1 });
+            storage.SetResult();
+            await held;
+            await WaitAsync(() => surface.Workspace.Messages.TotalCount == 3, "its older part");
+        }, seed: data => data.Chats.Add(chat), chatStore: store);
     }
 
     /// <summary>

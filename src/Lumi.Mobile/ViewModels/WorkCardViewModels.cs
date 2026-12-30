@@ -43,7 +43,13 @@ public sealed record WorkSource(WorkReader ReadAsync, Action? OpenWorkChanged = 
 }
 
 /// <summary>Where the PC finds what changed in a file: the step that edited it, or its place among the files a turn changed.</summary>
-public sealed record FileDiffSource(string FileName, string CardId, string? StepId, int Place);
+public sealed record FileDiffSource(string FileName, string CardId, string? StepId, int Place)
+{
+    /// <summary>In place of those, one of the Workspace's edits (<see cref="RemoteFileChange.Id"/>).</summary>
+    public string? EditId { get; init; }
+
+    internal static FileDiffSource OfEdit(RemoteFileChange edit) => new(edit.FileName, "", null, 0) { EditId = edit.Id };
+}
 
 /// <summary>
 /// A card of Lumi's work, as the PC made it (<see cref="RemoteWorkCard"/>). The templates that draw it are the
@@ -804,7 +810,7 @@ public sealed partial class PlanStepsViewModel : WorkStepViewModel, IPlan
 /// An agent Lumi gave part of the work, as its line shows it. What it was asked and what it answered is read when that is
 /// opened, and again once it ended.
 /// </summary>
-public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAgentRunBrief
+public sealed partial class AgentRunViewModel : ObservableObject, IRunningAgent, IAgentRunBrief
 {
     private readonly WorkSource? _source;
     private readonly string _cardId;
@@ -823,8 +829,14 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAg
     [ObservableProperty] private double _durationMs;
     [ObservableProperty] private DateTimeOffset? _startedAt;
 
+    /// <summary>What it is doing right now and how far it got, which only the Workspace tells.</summary>
+    [ObservableProperty] private string? _latestActivityText;
+    [ObservableProperty] private double _progressValue = -1;
+
     /// <summary>The model it runs on, and "2 steps · Started 10:03". They come with what it was asked.</summary>
-    [ObservableProperty] private string? _modelName;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModelDisplayName))]
+    private string? _modelName;
     [ObservableProperty] private string? _facts;
 
     [ObservableProperty]
@@ -852,6 +864,7 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAg
 
     public string Id { get; }
     public ICommand? OpenRunCommand { get; }
+    public string? ModelDisplayName => ModelName;
 
     public bool HasError => Status == StrataAiToolCallStatus.Failed && !string.IsNullOrWhiteSpace(Answer);
     public string? ErrorText => Answer;
@@ -877,6 +890,8 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAg
         StatusText = run.StatusText;
         DurationMs = run.DurationMs ?? 0;
         StartedAt = run.StartedAt;
+        LatestActivityText = run.Activity;
+        ProgressValue = run.Progress ?? -1;
         ModelName = run.Model ?? ModelName;
         Facts = run.Facts ?? Facts;
         ReadIfOpen();
@@ -1179,6 +1194,8 @@ public sealed class FileChangeViewModel(RemoteFileChange change, ICommand? showD
         _ => TranscriptIcons.Edit
     };
 
+    public bool IsCreate => change.Operation == "Created";
+    public string ActionLabel => UIText.Lookup(IsCreate ? "FileChange_Created" : "FileChange_Modified");
     public string StatsAdded => $"+{change.LinesAdded}";
     public string StatsRemoved => $"\u2212{change.LinesRemoved}";
     public bool HasRemovals => change.LinesRemoved > 0;

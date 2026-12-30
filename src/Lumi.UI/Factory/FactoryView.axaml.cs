@@ -3,16 +3,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using Lumi.ViewModels;
 
 namespace Lumi.Features.Factory;
 
-/// <summary>The Workspace's Factory page (<see cref="FactoryViewModel"/>), beside one of the Factory's chats.</summary>
+/// <summary>The team's shared Workspace page, beside a participant or covering its chat.</summary>
 public partial class FactoryView : UserControl
 {
-    public static readonly StyledProperty<ChatViewModel?> ChatProperty =
-        AvaloniaProperty.Register<FactoryView, ChatViewModel?>(nameof(Chat));
-
     private const double TwoColumnWidth = 860;
 
     // The step a worker is on changes without its chat saying so.
@@ -30,18 +26,14 @@ public partial class FactoryView : UserControl
         };
     }
 
-    /// <summary>The chat the page is beside, which opens the chats and files the user clicks.</summary>
-    public ChatViewModel? Chat
-    {
-        get => GetValue(ChatProperty);
-        set => SetValue(ChatProperty, value);
-    }
-
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        RefreshTeam();
-        _steps.Start();
+        if (DataContext is FactoryPage { RefreshActivity: not null })
+        {
+            RefreshTeam();
+            _steps.Start();
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -50,5 +42,5 @@ public partial class FactoryView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void RefreshTeam() => (DataContext as FactoryViewModel)?.RefreshTeam();
+    private void RefreshTeam() => (DataContext as FactoryPage)?.RefreshActivity?.Invoke();
 }

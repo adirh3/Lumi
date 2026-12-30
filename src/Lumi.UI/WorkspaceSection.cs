@@ -1,14 +1,11 @@
-using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
-using System.Linq;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Lumi.Localization;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -43,6 +40,9 @@ public interface IWorkspaceSection : INotifyPropertyChanged
     bool IsShown { get; }
     bool IsFocused { get; }
     bool HasMore { get; }
+
+    /// <summary>Something in it is at work right now.</summary>
+    bool IsLive { get; }
     string CountLabel { get; }
     string ShowAllLabel { get; }
     IRelayCommand ShowAllCommand { get; }
@@ -60,22 +60,29 @@ public interface IWorkspaceSection : INotifyPropertyChanged
 public sealed partial class WorkspaceSection<T> : ObservableObject, IWorkspaceSection where T : class
 {
     private readonly Func<T, string, bool> _matches;
+    private readonly Func<T, bool>? _isLive;
+    private bool _isCut;
     private IReadOnlyList<T> _all = [];
     private IReadOnlyList<T> _matching = [];
     private string _query = "";
     private WorkspaceCategory _focus = WorkspaceCategory.All;
 
-    public WorkspaceSection(WorkspaceCategory category, int previewLimit, Func<T, string, bool> matches)
+    /// <param name="isLive">An item is at work right now. Null for a kind that never is.</param>
+    public WorkspaceSection(WorkspaceCategory category, int previewLimit, Func<T, string, bool> matches, Func<T, bool>? isLive = null)
     {
         Category = category;
         PreviewLimit = Math.Max(1, previewLimit);
         _matches = matches;
+        _isLive = isLive;
     }
 
     public WorkspaceCategory Category { get; }
 
     /// <summary>How many rows the overview previews beside the other kinds.</summary>
     public int PreviewLimit { get; }
+
+    /// <summary>Everything the chat has of this kind.</summary>
+    public IReadOnlyList<T> All => _all;
 
     /// <summary>The rows the overview renders right now.</summary>
     public ObservableCollection<T> Items { get; } = [];
@@ -99,18 +106,23 @@ public sealed partial class WorkspaceSection<T> : ObservableObject, IWorkspaceSe
     /// <summary>Rows beyond the preview, one "Show all" away.</summary>
     public bool HasMore => !ShowsEveryRow && _matching.Count > PreviewLimit;
 
-    public string CountLabel => MatchCount.ToString(CultureInfo.CurrentCulture);
+    public bool IsLive => _isLive is not null && _all.Any(_isLive);
 
-    public string ShowAllLabel => string.Format(Loc.Culture, Loc.Workspace_ShowAll, MatchCount);
+    /// <summary>"12", or "200+" of a kind that only came in part.</summary>
+    public string CountLabel => MatchCount.ToString(CultureInfo.CurrentCulture) + (_isCut && _query.Length == 0 ? "+" : "");
+
+    public string ShowAllLabel => UIText.Format("Workspace_ShowAll", CountLabel);
 
     /// <summary>Asks the overview to narrow to this kind; wired by the owning view-model.</summary>
     public Action<WorkspaceCategory>? ShowAllRequested { get; set; }
 
     private bool ShowsEveryRow => IsFocused || _query.Length > 0;
 
-    public void SetItems(IEnumerable<T> items)
+    /// <param name="isCut">The chat has more of them than these.</param>
+    public void SetItems(IEnumerable<T> items, bool isCut = false)
     {
         _all = items as IReadOnlyList<T> ?? items.ToList();
+        _isCut = isCut;
         Refresh();
     }
 
@@ -151,6 +163,7 @@ public sealed partial class WorkspaceSection<T> : ObservableObject, IWorkspaceSe
         OnPropertyChanged(nameof(IsShown));
         OnPropertyChanged(nameof(IsFocused));
         OnPropertyChanged(nameof(HasMore));
+        OnPropertyChanged(nameof(IsLive));
         OnPropertyChanged(nameof(CountLabel));
         OnPropertyChanged(nameof(ShowAllLabel));
     }
@@ -197,7 +210,7 @@ public sealed partial class WorkspaceCategoryChip : ObservableObject
 
     [ObservableProperty] private bool _isSelected;
 
-    /// <summary>Work in this kind is running right now (agents).</summary>
+    /// <summary>Work in this kind is running right now (agents, jobs).</summary>
     [ObservableProperty] private bool _isLive;
 
     [ObservableProperty]

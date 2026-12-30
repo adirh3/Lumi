@@ -2011,9 +2011,8 @@
                                TextTrimming="CharacterEllipsis" />
                   </Grid>
                 </StackPanel>
-                <!-- My Lumi's header is a messaging app's: its face and name open its card, with no chevron. -->
                 <PathIcon x:Name="HeaderControlsIcon" Grid.Column="2" Classes="chat-header-chevron"
-                          IsVisible="{Binding !Chat.IsCompanion}"
+                          IsVisible="{Binding HasChatHeaderChevron}"
                           Data="{DynamicResource Mobile.Icon.ChevronDown}" />
               </Grid>
           </Button>
@@ -2023,6 +2022,18 @@
                     IsVisible="{Binding Chat.HasBrowser}" Command="{Binding Chat.OpenLiveBrowserCommand}"
                     AutomationProperties.Name="{loc:Str LiveBrowserTitle}">
               <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.Globe}" />
+            </Button>
+
+            <!-- Everything Lumi did in this chat. -->
+            <Button x:Name="WorkspaceButton" Classes="chat-header-action floating-action" Margin="0,0,6,0"
+                    IsVisible="{Binding Chat.CanOpenWorkspace}" Command="{Binding Chat.ToggleWorkspaceCommand}"
+                    AutomationProperties.Name="{Binding Chat.WorkspaceLabel}">
+              <Panel>
+                <PathIcon Width="26" Height="26" Foreground="{DynamicResource Brush.AccentText}"
+                          Data="{x:Static shared:WorkspaceIcons.Workspace}" IsVisible="{Binding !Chat.ShowHeaderStrategy}" />
+                <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.People}"
+                                   IsVisible="{Binding Chat.ShowHeaderStrategy}" />
+              </Panel>
             </Button>
 
             <Button x:Name="NewChatButton" Classes="chat-header-action new-conversation floating-action"
@@ -2713,6 +2724,7 @@
                                 <sc:StrataLineIcon Classes="strategy-icon" IsVisible="{Binding IsAutopilot}" Data="{x:Static sc:StrataIcons.Bolt}" />
                                 <sc:StrataLineIcon Classes="strategy-icon" IsVisible="{Binding IsParallel}" Data="{x:Static sc:StrataIcons.Branch}" />
                                 <sc:StrataLineIcon Classes="strategy-icon" IsVisible="{Binding IsResearch}" Data="{x:Static sc:StrataIcons.Search}" />
+                                <sc:StrataLineIcon Classes="strategy-icon" IsVisible="{Binding IsChatStrategy}" Data="{x:Static sc:StrataIcons.People}" />
                               </Panel>
                             </Border>
                             <TextBlock Classes="context-chip-name" Text="{Binding Label}" />
@@ -3347,6 +3359,7 @@
                           <sc:StrataLineIcon IsVisible="{Binding IsAutopilot}" Data="{x:Static sc:StrataIcons.Bolt}" />
                           <sc:StrataLineIcon IsVisible="{Binding IsParallel}" Data="{x:Static sc:StrataIcons.Branch}" />
                           <sc:StrataLineIcon IsVisible="{Binding IsResearch}" Data="{x:Static sc:StrataIcons.Search}" />
+                          <sc:StrataLineIcon IsVisible="{Binding IsChatStrategy}" Data="{x:Static sc:StrataIcons.People}" />
                           <sc:StrataLineIcon IsVisible="{Binding IsNone}" Data="{x:Static sc:StrataIcons.Cross}" />
                         </Panel>
                       </Border>

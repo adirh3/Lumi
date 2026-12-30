@@ -128,9 +128,18 @@ public sealed class RemoteAgentRun
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? StartedAt { get; set; }
 
-    /// <summary>The model it runs on, and its size and start ("2 steps · Started 10:03"). Only with a run that is read whole.</summary>
+    /// <summary>
+    /// The message that gave it the work, what it is doing right now and how far it got, in percent. Only in a chat's
+    /// <see cref="RemoteWorkspace"/>, whose agents need not be among the rows a phone has.
+    /// </summary>
+    public Guid? MessageId { get; set; }
+    public string? Activity { get; set; }
+    public double? Progress { get; set; }
+
+    /// <summary>The model it runs on. Only in a Workspace, or with a run that is read whole.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Model { get; set; }
+    /// <summary>Its size and start ("2 steps · Started 10:03"). Only with a run that is read whole.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Facts { get; set; }
 }

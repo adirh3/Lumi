@@ -435,7 +435,7 @@ public partial class ChatViewModel
             runs.Count > 0 ? runs[0] : null,
             runs.Count > 0 ? runs[^1] : null);
         if (signature == _subagentIndexSignature
-            && !HasWorkspaceSearch
+            && !Workspace.HasSearch
             && (SelectedSubagentRun is null || runs.Contains(SelectedSubagentRun)))
         {
             return;
@@ -449,7 +449,7 @@ public partial class ChatViewModel
             OnPropertyChanged(nameof(WorkspaceToggleToolTip));
         }
         _orderedSubagentRuns = OrderSubagentRuns(runs);
-        RefreshWorkspaceAgents(_orderedSubagentRuns);
+        Workspace.SetAgents(_orderedSubagentRuns, SubagentRunsSummary);
         RefreshHeaderRunningAgents(_orderedSubagentRuns);
 
         if (SelectedSubagentRun is { } selected && !runs.Contains(selected))

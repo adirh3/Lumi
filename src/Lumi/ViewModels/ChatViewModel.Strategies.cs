@@ -10,6 +10,16 @@ using ChatMessage = Lumi.Models.ChatMessage;
 
 namespace Lumi.ViewModels;
 
+/// <summary>Where a person's Pause, Resume and Cancel commands go when they control more than a single session.</summary>
+internal interface IChatPauseTarget : INotifyPropertyChanged
+{
+    bool NeedsResume { get; }
+    string InterruptedTitle { get; }
+    string InterruptedDescription { get; }
+    Task<string?> SetPausedAsync(bool paused);
+    Task<string?> CancelPausedAsync();
+}
+
 /// <summary>Applies an optional chat configuration to the existing session, composer and workspace.</summary>
 public partial class ChatViewModel
 {
@@ -18,12 +28,30 @@ public partial class ChatViewModel
     [ObservableProperty] private ChatWorkspacePage? _strategyPage;
     private IChatPauseTarget? _pauseTarget;
 
+    partial void OnStrategyPageChanged(ChatWorkspacePage? value) => Workspace.StrategyPage = value;
+
     private ChatConfiguration? ConfigurationFor(Chat? chat) => Strategies?.Configuration(chat);
 
-    private string? ActivationError(ChatStrategyDefinition strategy) =>
-        Strategies is null || IsEditingMessage || Strategies.For(CurrentChat) is { } active && active != strategy
+    private string? ActivationError(ChatStrategyDefinition strategy) => ActivationError(strategy, CurrentChat);
+
+    private string? ActivationError(ChatStrategyDefinition strategy, Chat? chat) =>
+        Strategies is null || IsEditingMessage && chat == CurrentChat || Strategies.For(chat) is { } active && active != strategy
             ? Loc.Get("AgentRuntime_Incompatible")
-        : Strategies[strategy].StartError(CurrentChat);
+        : Strategies[strategy].StartError(chat);
+
+    internal List<string>? AvailableStrategies(Chat chat)
+    {
+        List<string>? available = null;
+        foreach (var strategy in ChatStrategies.Definitions)
+            if (ActivationError(strategy, chat) is null)
+                (available ??= []).Add(strategy.Id);
+        return available;
+    }
+
+    internal string? StrategyStartError(Chat chat, ChatRunOptions options, string? model) =>
+        ChatStrategies.FromOption(options) is { } strategy
+            ? ActivationError(strategy, chat) ?? RuntimeBlockReason(chat, model ?? ResolveSelectedModelForChat(chat), options)
+            : null;
 
     internal void OnChatConfigurationChanged(Chat chat)
     {

@@ -33,6 +33,27 @@ public sealed partial class MobileShellViewModel : IRemoteChatDetailsSink
         return await Client.GetChatDetailsAsync(chatId, part, refresh, openTasks, linked.Token);
     }
 
+    public bool SupportsWorkspace => Client.SupportsWorkspace;
+
+#if DEBUG
+    /// <summary>DEBUG only: the design preview's Workspace and what its rows open, by part, as there is no PC behind it.</summary>
+    internal Func<string, RemoteChatDetails>? DesignPreviewWorkspace { get; set; }
+#endif
+
+    public async Task<RemoteChatDetails?> GetWorkspaceAsync(
+        Guid chatId, string part, string? item, string? known, CancellationToken cancellationToken)
+    {
+#if DEBUG
+        if (DesignPreviewWorkspace is { } preview)
+            return preview(part);
+#endif
+        if (!IsConnected)
+            return null;
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetWorkspaceAsync(chatId, part, item, known, linked.Token);
+    }
+
     public async Task<RemoteCheckout?> GetProjectCheckoutAsync(Guid projectId, CancellationToken cancellationToken)
     {
         if (!IsConnected)

@@ -152,10 +152,11 @@
                 Background="{DynamicResource Brush.Canvas}" />
 
         <!--
-          A file Lumi made, or the chat's Git changes, in a pane of its own. Over the chat on one pane; beside
-          it on two, where it takes the chat list's place and the chat moves to the leading side. In a desktop's
-          window the list stays, as beside the window's own Workspace. The view places the host and plays its
-          motion (MobileShellView.FilePreview), and keeps showing what closes until the pane is gone.
+          The chat's Workspace, and the pages that open from it or from the chat, such as a file Lumi made, in a pane
+          of its own. Over the chat on one pane; beside it on two, where it takes the chat list's place and the chat
+          moves to the leading side. In a desktop's window the list stays, as beside the window's own Workspace. The
+          view places the host and plays its motion (MobileShellView.FilePreview), and keeps showing what closes until
+          the pane is gone.
         -->
         <Panel x:Name="FilePreviewHost" Grid.Column="4" IsVisible="False" ClipToBounds="True">
           <Border x:Name="FilePreviewFrame" HorizontalAlignment="Left">
@@ -163,10 +164,11 @@
                  the chat's neighbour, one gap away. -->
             <layout:Island x:Name="FilePreviewSurface" Classes="file-preview-surface">
               <Panel>
+                <views:WorkspaceView x:Name="WorkspacePane" DataContext="{x:Null}" IsVisible="False" />
                 <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
                 <views:GitChangesView x:Name="GitChangesPane" DataContext="{x:Null}" IsVisible="False" />
                 <Panel x:Name="LiveBrowserHost" IsVisible="False" />
-                <!-- A desktop window's page for the plan or an agent. A phone never builds one. -->
+                <!-- The plan, an agent or a skill, where it has no sheet over the chat. -->
                 <Panel x:Name="ChatPageHost" IsVisible="False" />
               </Panel>
             </layout:Island>

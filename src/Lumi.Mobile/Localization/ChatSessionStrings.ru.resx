@@ -97,7 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Эта беседа будет удалена с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Новый подчат</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Переместить на верхний уровень</value></data>
-  <data name="SentFromAnotherChat" xml:space="preserve"><value>Из другого чата</value></data>
+  <data name="Chat_SentFromAnotherChat" xml:space="preserve"><value>Из другого чата</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Подчат для {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Эта беседа и её подчат будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Эта беседа и её подчаты ({0}) будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
@@ -1230,6 +1230,72 @@
   <data name="Subagent_ShowFullTask" xml:space="preserve"><value>Показать полную задачу</value></data>
   <data name="Workspace_PlanProgress" xml:space="preserve"><value>{0} из {1} выполнено</value></data>
   <data name="Workspace_Agents" xml:space="preserve"><value>Агенты</value></data>
+  <data name="Jobs_StatePaused" xml:space="preserve"><value>Приостановлен</value></data>
+  <data name="Subagent_StatusInterrupted" xml:space="preserve"><value>Прервано</value></data>
+  <data name="Factory_Title" xml:space="preserve"><value>Factory</value></data>
+  <data name="Factory_Strategy" xml:space="preserve"><value>Достичь большой цели с командой чатов</value></data>
+  <data name="Factory_RequiresPause" xml:space="preserve"><value>Для работы в Factory выберите модель, которая поддерживает паузу.</value></data>
+  <data name="Factory_Unavailable" xml:space="preserve"><value>Factory запускается в отдельном чате. Откройте новый чат или используйте основной чат, который ещё не управляет Factory.</value></data>
+  <data name="Factory_Goal" xml:space="preserve"><value>Цель</value></data>
+  <data name="Factory_Manager" xml:space="preserve"><value>Руководитель</value></data>
+  <data name="Factory_Workers" xml:space="preserve"><value>Исполнители</value></data>
+  <data name="Factory_Deliveries" xml:space="preserve"><value>Результаты</value></data>
+  <data name="Factory_Decisions" xml:space="preserve"><value>Решения</value></data>
+  <data name="Factory_OtherWork" xml:space="preserve"><value>Другая работа</value></data>
+  <data name="Factory_NoDeliveries" xml:space="preserve"><value>Что вы получите, шаг за шагом. Заполняется по ходу разговора.</value></data>
+  <data name="Factory_NothingRunning" xml:space="preserve"><value>Пока ничего не запущено</value></data>
+  <data name="Factory_Interrupted" xml:space="preserve"><value>Работа прервана</value></data>
+  <data name="Factory_InterruptedDescription" xml:space="preserve"><value>Возобновите работу, и исполнители продолжат с того места, где остановились.</value></data>
+  <data name="Factory_DeliveredCount" xml:space="preserve"><value>Передано: {0} из {1}</value></data>
+  <data name="Factory_WorkProgress" xml:space="preserve"><value>{0} из {1}</value></data>
+  <data name="Factory_DoneCount" xml:space="preserve"><value>Готово: {0}</value></data>
+  <data name="Factory_Blocked" xml:space="preserve"><value>Заблокировано</value></data>
+  <data name="Factory_WorkingCount" xml:space="preserve"><value>Работают: {0}</value></data>
+  <data name="Workspace_Title" xml:space="preserve"><value>Рабочее пространство</value></data>
+  <data name="Workspace_Close" xml:space="preserve"><value>Закрыть рабочую область</value></data>
+  <data name="Workspace_EmptyTitle" xml:space="preserve"><value>Ничего еще нет</value></data>
+  <data name="Workspace_EmptyBody" xml:space="preserve"><value>Здесь собираются планы, агенты, файлы, изменения, ссылки и активность из этого чата, когда Lumi работает.</value></data>
+  <data name="Workspace_SearchPlaceholder" xml:space="preserve"><value>Поиск всего в этом чате…</value></data>
+  <data name="Workspace_ClearSearch" xml:space="preserve"><value>Сбросить поиск</value></data>
+  <data name="Workspace_NoMatchesTitle" xml:space="preserve"><value>Нет совпадений</value></data>
+  <data name="Workspace_NoMatchesBody" xml:space="preserve"><value>Попробуйте другой поисковый запрос.</value></data>
+  <data name="Workspace_ShowAll" xml:space="preserve"><value>Показать все {0}</value></data>
+  <data name="Workspace_All" xml:space="preserve"><value>Все</value></data>
+  <data name="Workspace_Plan" xml:space="preserve"><value>План</value></data>
+  <data name="Workspace_OpenPlan" xml:space="preserve"><value>Открыть полный план</value></data>
+  <data name="Plan_Title" xml:space="preserve"><value>План</value></data>
+  <data name="Workspace_OpenAgents" xml:space="preserve"><value>Просмотреть всех агентов в этом чате</value></data>
+  <data name="Workspace_Jobs" xml:space="preserve"><value>Задания</value></data>
+  <data name="Workspace_Changes" xml:space="preserve"><value>Изменения</value></data>
+  <data name="Workspace_OpenGitChanges" xml:space="preserve"><value>Просмотреть все изменения</value></data>
+  <data name="Workspace_Apps" xml:space="preserve"><value>Приложения и холсты</value></data>
+  <data name="Workspace_Files" xml:space="preserve"><value>Файлы</value></data>
+  <data name="Workspace_Edits" xml:space="preserve"><value>Изменения</value></data>
+  <data name="Workspace_Skills" xml:space="preserve"><value>Навыки</value></data>
+  <data name="Workspace_Skill" xml:space="preserve"><value>Навык</value></data>
+  <data name="Workspace_OpenSkill" xml:space="preserve"><value>Открыть навык</value></data>
+  <data name="Workspace_Links" xml:space="preserve"><value>Ссылки</value></data>
+  <data name="Workspace_Sources" xml:space="preserve"><value>Источники</value></data>
+  <data name="Workspace_Messages" xml:space="preserve"><value>Сообщения</value></data>
+  <data name="Workspace_JumpToMessage" xml:space="preserve"><value>Перейти к этому сообщению</value></data>
+  <data name="Workspace_Activity" xml:space="preserve"><value>Деятельность</value></data>
+  <data name="Workspace_JumpToStep" xml:space="preserve"><value>Перейти к этой точке в чате</value></data>
+  <data name="Workspace_ActivityIntent" xml:space="preserve"><value>Намерение</value></data>
+  <data name="Workspace_ActivitySearch" xml:space="preserve"><value>Поиск в интернете</value></data>
+  <data name="Workspace_ActivitySubagent" xml:space="preserve"><value>Подагент</value></data>
+  <data name="Workspace_ActivityQuestion" xml:space="preserve"><value>Вопрос</value></data>
+  <data name="Workspace_ActivityError" xml:space="preserve"><value>Ошибка</value></data>
+  <data name="Workspace_OneAttachedFile" xml:space="preserve"><value>1 прикрепленный файл</value></data>
+  <data name="Workspace_AttachedFiles" xml:space="preserve"><value>{0} прикрепленных файлов</value></data>
+  <data name="Workspace_EmptyMessage" xml:space="preserve"><value>Пустое сообщение</value></data>
+  <data name="Workspace_OneFile" xml:space="preserve"><value>1 файл</value></data>
+  <data name="Workspace_FileCount" xml:space="preserve"><value>{0} файлов</value></data>
+  <data name="Workspace_OneSkill" xml:space="preserve"><value>1 навык</value></data>
+  <data name="Workspace_SkillCount" xml:space="preserve"><value>{0} навыков</value></data>
+  <data name="Workspace_UserMessage" xml:space="preserve"><value>Сообщение пользователя</value></data>
+  <data name="Browser_Title" xml:space="preserve"><value>Браузер</value></data>
+  <data name="Desktop_Title" xml:space="preserve"><value>Рабочий стол</value></data>
+  <data name="Chat_SentFrom" xml:space="preserve"><value>Из {0}</value></data>
   <data name="UpdatingChat" xml:space="preserve"><value>Обновление чата...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы прочитать его размышления.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>Предыдущие шаги</value></data>

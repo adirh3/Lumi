@@ -38,14 +38,13 @@
   <Grid RowDefinitions="Auto,Auto,*">
     <StackPanel>
       <Grid x:Name="GitHeader" Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
-        <!-- Over the chat, the way back that every page of the phone has; beside it, the desktop's, from a file to the list. -->
-        <Button x:Name="GitBackButton" Classes="chat-header-action floating-action"
-                Margin="{DynamicResource Margin.WorkspaceBack}" IsVisible="{Binding !IsBeside}"
+        <Button x:Name="GitBackButton" Classes="chat-header-action floating-action pane-back"
+                Margin="{DynamicResource Margin.WorkspaceBack}"
                 Command="{Binding BackCommand}" AutomationProperties.Name="{ui:Str Workspace_Back}">
           <PathIcon Width="24" Height="24" Data="{DynamicResource Mobile.Icon.Back}" />
         </Button>
-        <Button x:Name="GitBackToListButton" Classes="subtle ws-header-button"
-                Margin="{DynamicResource Margin.WorkspaceBack}" IsVisible="{Binding ShowsBackToList}"
+        <Button x:Name="GitBackToListButton" Classes="subtle ws-header-button pane-return" Classes.to-list="{Binding IsFileOpen}"
+                Margin="{DynamicResource Margin.WorkspaceBack}"
                 Command="{Binding BackCommand}"
                 ToolTip.Tip="{ui:Str Workspace_Back}" AutomationProperties.Name="{ui:Str Workspace_Back}">
           <PathIcon Data="{x:Static lvm:WorkspaceIcons.Back}" />
@@ -75,8 +74,8 @@
             <PathIcon Data="{x:Static lvm:WorkspaceIcons.ChevronDown}" />
           </Button>
         </StackPanel>
-        <Button x:Name="GitCloseButton" Grid.Column="4" Classes="subtle ws-header-button" Margin="2,0,0,0"
-                IsVisible="{Binding IsBeside}" Command="{Binding CloseCommand}"
+        <Button x:Name="GitCloseButton" Grid.Column="4" Classes="subtle ws-header-button pane-close" Margin="2,0,0,0"
+                Command="{Binding CloseCommand}"
                 ToolTip.Tip="{loc:Str CloseGitChanges}" AutomationProperties.Name="{loc:Str CloseGitChanges}">
           <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
         </Button>

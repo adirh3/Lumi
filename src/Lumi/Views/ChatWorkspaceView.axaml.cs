@@ -312,9 +312,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
         if (_workspace.Page != WorkspacePage.Overview)
             _workspace.GoBack();
-        else if (DataContext is ChatViewModel { WorkspaceCategory: not WorkspaceCategory.All } viewModel)
-            viewModel.WorkspaceCategory = WorkspaceCategory.All;
-        else
+        else if (DataContext is not ChatViewModel viewModel || !viewModel.Workspace.ShowEverything())
             return;
 
         e.Handled = true;

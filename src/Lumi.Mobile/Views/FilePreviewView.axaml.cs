@@ -23,7 +23,7 @@ namespace Lumi.Mobile.Views;
 /// </summary>
 public partial class FilePreviewView : UserControl
 {
-    /// <summary>Beside the chat the pane closes with ✕ at its corner; over it, Back leads to the chat.</summary>
+    /// <summary>The chat stays in view beside the file, so what is quoted from it lands there.</summary>
     public static readonly StyledProperty<bool> IsBesideChatProperty =
         AvaloniaProperty.Register<FilePreviewView, bool>(nameof(IsBesideChat));
 
@@ -92,7 +92,7 @@ public partial class FilePreviewView : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == ActsInHeaderProperty))
+        if (_initialized && change.Property == ActsInHeaderProperty)
             ApplyChrome();
     }
 
@@ -187,8 +187,6 @@ public partial class FilePreviewView : UserControl
 
     private void ApplyChrome()
     {
-        this.FindControl<Button>("PreviewBackButton")!.IsVisible = !IsBesideChat;
-        this.FindControl<Button>("PreviewCloseButton")!.IsVisible = IsBesideChat;
         this.FindControl<Panel>("PreviewHeaderActions")!.IsVisible = ActsInHeader;
         this.FindControl<Panel>("PreviewFloatingActions")!.IsVisible = !ActsInHeader;
         ApplyNativePreviewClearance();
@@ -220,9 +218,15 @@ public partial class FilePreviewView : UserControl
     private MobileShellViewModel? FindShell() =>
         this.FindAncestorOfType<MobileShellView>()?.DataContext as MobileShellViewModel;
 
+    private void OnBackClick(object? sender, RoutedEventArgs e)
+    {
+        FindShell()?.Chat.LeavePaneCommand.Execute(null);
+        e.Handled = true;
+    }
+
     private void OnCloseClick(object? sender, RoutedEventArgs e)
     {
-        FindShell()?.Chat.CloseFilePreviewCommand.Execute(null);
+        FindShell()?.Chat.CloseWorkspaceCommand.Execute(null);
         e.Handled = true;
     }
 

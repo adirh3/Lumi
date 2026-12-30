@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.UI;
@@ -8,25 +9,40 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
-/// The chat's plan, or what one agent did, on a page of its own beside the chat in a desktop window. A page keeps what it
-/// shows until its pane is gone.
+/// The chat's plan, what one agent did, or a skill's instructions, on a page of its own: in a desktop window, and wherever the
+/// Workspace led to it. A page keeps what it shows until its pane is gone.
 /// </summary>
-public sealed partial class ChatPageViewModel(ICommand close) : ObservableObject
+/// <param name="kind">The plan, the agents or the skills.</param>
+public sealed partial class ChatPageViewModel(WorkspaceCategory kind, ICommand back, ICommand close) : ObservableObject
 {
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string? _subtitle;
-    [ObservableProperty] private string? _plan;
+
+    /// <summary>The plan, or the instructions.</summary>
+    [ObservableProperty] private string? _text;
     [ObservableProperty] private AgentRunViewModel? _run;
 
-    public ICommand CloseCommand { get; } = close;
+    /// <summary>In place of the instructions: that they are on their way, or didn't come.</summary>
+    [ObservableProperty] private string? _note;
+
+    internal WorkspaceCategory Kind => kind;
+    public Geometry Icon => WorkspaceIconMap.For(kind);
+    public ICommand BackCommand => back;
+    public ICommand CloseCommand => close;
 
     internal ChatPageViewModel Show(string? plan)
     {
         var summary = WorkspacePlanSummary.Parse(plan);
         Title = summary.Title ?? Strings.Get("Plan");
         Subtitle = summary.HasTasks ? UIText.Format("Workspace_PlanProgress", summary.CompletedCount, summary.TaskCount) : null;
-        Plan = Strings.LocalizeMobileTruncation(plan);
+        Text = Strings.LocalizeMobileTruncation(plan);
         return this;
+    }
+
+    internal void ShowSkill(string? instructions)
+    {
+        Text = Strings.LocalizeMobileTruncation(instructions);
+        Note = instructions is null ? Strings.Get("LibraryFullDetailsFailed") : null;
     }
 
     internal ChatPageViewModel Show(AgentRunViewModel run)
@@ -46,7 +62,7 @@ public sealed class PlanCardViewModel(ICommand open) : TranscriptItemViewModel("
 }
 
 // The chat's plan and what an agent did: a sheet over the chat on a phone, a panel beside it where two panes fit, and in a
-// desktop window a page where a file opens, as in the window's own Workspace.
+// desktop window, or once the Workspace is open, a page where a file opens.
 public sealed partial class MobileChatViewModel
 {
     [ObservableProperty] private string? _planContent;
@@ -72,7 +88,7 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
     private bool _useSidePanels;
 
-    /// <summary>In a desktop window, the one of the two that is open.</summary>
+    /// <summary>The one of the two, or the skill, that is open where a file opens.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPreview))]
     private ChatPageViewModel? _page;
@@ -82,16 +98,16 @@ public sealed partial class MobileChatViewModel
     /// <summary>A supporting panel is open beside the chat.</summary>
     public bool HasSidePanelOpen => UseSidePanels && (IsPlanSheetOpen || IsAgentSheetOpen);
 
-    /// <summary>The plan's and the agent's sheets, which a desktop window never opens.</summary>
+    /// <summary>The plan's and the agent's sheets, for one that has no page.</summary>
     public bool IsPlanSheetOpen
     {
-        get => IsPlanOpen && !ShowsLikePc;
+        get => IsPlanOpen && Page is null;
         set => IsPlanOpen = value;
     }
 
     public bool IsAgentSheetOpen
     {
-        get => IsAgentOpen && !ShowsLikePc;
+        get => IsAgentOpen && Page is null;
         set => IsAgentOpen = value;
     }
 
@@ -108,34 +124,49 @@ public sealed partial class MobileChatViewModel
         // A plan that disappears must not leave an empty sheet hanging over the conversation.
         if (!HasPlan)
             IsPlanOpen = false;
-        else if (Page is { Run: null } page)
+        else if (Page is { Kind: WorkspaceCategory.Plan } page)
             page.Show(value);
     }
 
     partial void OnIsPlanOpenChanged(bool value)
     {
         if (value)
-            OpenPage(() => new ChatPageViewModel(CloseFilePreviewCommand).Show(PlanContent), other: () => IsAgentOpen = false);
-        else if (Page is { Run: null })
+            OpenPage(() => NewPage(WorkspaceCategory.Plan).Show(PlanContent), other: () => IsAgentOpen = false);
+        else if (Page is { Kind: WorkspaceCategory.Plan })
             Page = null;
     }
 
     partial void OnIsAgentOpenChanged(bool value)
     {
         if (value)
-            OpenPage(() => SelectedAgent is { } run ? new ChatPageViewModel(CloseFilePreviewCommand).Show(run) : null, other: () => IsPlanOpen = false);
+            OpenPage(() => SelectedAgent is { } run ? NewPage(WorkspaceCategory.Agents).Show(run) : null, other: () => IsPlanOpen = false);
         else
         {
             SelectedAgent?.SetOpen(false);
-            if (Page is { Run: not null })
+            if (Page is { Kind: WorkspaceCategory.Agents })
                 Page = null;
         }
     }
 
     partial void OnSelectedAgentChanged(AgentRunViewModel? value)
     {
-        if (value is not null && Page is { Run: not null } page)
+        if (value is not null && Page is { Kind: WorkspaceCategory.Agents } page)
             page.Show(value);
+    }
+
+    private ChatPageViewModel NewPage(WorkspaceCategory kind) => new(kind, LeavePaneCommand, CloseWorkspaceCommand);
+
+    /// <summary>Opens a skill's page. Its instructions are read by who asked for it.</summary>
+    internal ChatPageViewModel OpenSkillPage(string name)
+    {
+        var page = NewPage(WorkspaceCategory.Skills);
+        page.Title = name;
+        page.Subtitle = UIText.Lookup("Workspace_Skill");
+        page.Note = Strings.Get("LoadingDetails");
+        Page = page;
+        IsPlanOpen = IsAgentOpen = false;
+        ClosePane();
+        return page;
     }
 
     /// <summary>
@@ -144,7 +175,7 @@ public sealed partial class MobileChatViewModel
     /// </summary>
     private void OpenPage(Func<ChatPageViewModel?> page, Action other)
     {
-        if (ShowsLikePc)
+        if (ShowsLikePc || Workspace is not null)
             Page = page();
         else if (!UseSidePanels)
             return;
@@ -153,11 +184,12 @@ public sealed partial class MobileChatViewModel
         ClosePane();
     }
 
-    /// <summary>What opens in the pane takes the place of the plan or the agent beside the chat.</summary>
+    /// <summary>What opens in the pane takes the place of a page there, and of the plan or the agent beside the chat.</summary>
     private void LeavePages()
     {
-        if (UseSidePanels || ShowsLikePc)
+        if (UseSidePanels || Page is not null)
             IsPlanOpen = IsAgentOpen = false;
+        Page = null;
     }
 
     private void OpenAgent(AgentRunViewModel agent)

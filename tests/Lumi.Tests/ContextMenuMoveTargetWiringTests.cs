@@ -218,7 +218,7 @@ public sealed class ContextMenuMoveTargetWiringTests
             Assert.Same(targetChat, pauseItem.CommandParameter);
             Assert.Same(targetChat, resumeItem.CommandParameter);
 
-            var workspaceEnabledRow = main.ChatVM.WorkspaceJobs.Items.Single(item => item.JobId == enabledJob.Id);
+            var workspaceEnabledRow = main.ChatVM.Workspace.Jobs.Items.Cast<WorkspaceJobItem>().Single(item => item.JobId == enabledJob.Id);
             Assert.True(workspaceEnabledRow.IsEnabled);
 
             // Pausing disables only this chat's enabled jobs and refreshes Workspace in place.

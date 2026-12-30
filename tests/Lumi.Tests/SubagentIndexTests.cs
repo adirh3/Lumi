@@ -50,6 +50,21 @@ public sealed class SubagentIndexTests
     }
 
     [Fact]
+    public void TheWorkspacesHeadingOpensTheIndex_AlsoOnceNarrowedToAgents()
+    {
+        Loc.Load("en");
+        using var vm = CreateViewModel(Agent("a1", "Completed", "First"));
+        var opened = 0;
+        vm.SubagentRunShowRequested += () => opened++;
+        vm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Agents);
+
+        Assert.True(vm.Workspace.ShowAgentsHeading);
+        vm.Workspace.OpenAgentsCommand.Execute(null);
+
+        Assert.Equal((1, WorkspaceCategory.Agents), (opened, vm.Workspace.Category));
+    }
+
+    [Fact]
     public void Index_FiltersUnverifiedRunsAsStoppedButKeepsTheSummaryNeutral()
     {
         Loc.Load("en");

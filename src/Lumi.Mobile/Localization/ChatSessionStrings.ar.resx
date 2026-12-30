@@ -239,7 +239,7 @@
   <data name="MoveToTopLevel" xml:space="preserve">
     <value>نقل إلى المستوى الأعلى</value>
   </data>
-  <data name="SentFromAnotherChat" xml:space="preserve"><value>من محادثة أخرى</value></data>
+  <data name="Chat_SentFromAnotherChat" xml:space="preserve"><value>من محادثة أخرى</value></data>
   <data name="SubChatOf" xml:space="preserve">
     <value>محادثة فرعية من {0}</value>
   </data>
@@ -2424,6 +2424,72 @@
   <data name="Subagent_ShowFullTask" xml:space="preserve"><value>إظهار المهمة كاملة</value></data>
   <data name="Workspace_PlanProgress" xml:space="preserve"><value>اكتمل {0} من {1}</value></data>
   <data name="Workspace_Agents" xml:space="preserve"><value>الوكلاء</value></data>
+  <data name="Jobs_StatePaused" xml:space="preserve"><value>متوقفة مؤقتًا</value></data>
+  <data name="Subagent_StatusInterrupted" xml:space="preserve"><value>انقطع</value></data>
+  <data name="Factory_Title" xml:space="preserve"><value>Factory</value></data>
+  <data name="Factory_Strategy" xml:space="preserve"><value>حقّق هدفًا كبيرًا مع فريق من المحادثات</value></data>
+  <data name="Factory_RequiresPause" xml:space="preserve"><value>لاستخدام Factory، اختر نموذجًا يدعم الإيقاف المؤقت.</value></data>
+  <data name="Factory_Unavailable" xml:space="preserve"><value>يبدأ Factory في محادثة خاصة به. افتح محادثة جديدة، أو استخدم محادثة رئيسية لا تدير Factory بعد.</value></data>
+  <data name="Factory_Goal" xml:space="preserve"><value>الهدف</value></data>
+  <data name="Factory_Manager" xml:space="preserve"><value>المدير</value></data>
+  <data name="Factory_Workers" xml:space="preserve"><value>العاملون</value></data>
+  <data name="Factory_Deliveries" xml:space="preserve"><value>التسليمات</value></data>
+  <data name="Factory_Decisions" xml:space="preserve"><value>القرارات</value></data>
+  <data name="Factory_OtherWork" xml:space="preserve"><value>أعمال أخرى</value></data>
+  <data name="Factory_NoDeliveries" xml:space="preserve"><value>ما ستحصل عليه، خطوة بخطوة. يكتمل بينما نتحدث.</value></data>
+  <data name="Factory_NothingRunning" xml:space="preserve"><value>لا شيء يعمل بعد</value></data>
+  <data name="Factory_Interrupted" xml:space="preserve"><value>انقطع العمل</value></data>
+  <data name="Factory_InterruptedDescription" xml:space="preserve"><value>استأنف ليُكمل العاملون من حيث توقفوا.</value></data>
+  <data name="Factory_DeliveredCount" xml:space="preserve"><value>تم تسليم {0} من {1}</value></data>
+  <data name="Factory_WorkProgress" xml:space="preserve"><value>{0} من {1}</value></data>
+  <data name="Factory_DoneCount" xml:space="preserve"><value>اكتمل {0}</value></data>
+  <data name="Factory_Blocked" xml:space="preserve"><value>متوقف</value></data>
+  <data name="Factory_WorkingCount" xml:space="preserve"><value>يعمل الآن: {0}</value></data>
+  <data name="Workspace_Title" xml:space="preserve"><value>مساحة العمل</value></data>
+  <data name="Workspace_Close" xml:space="preserve"><value>إغلاق مساحة العمل</value></data>
+  <data name="Workspace_EmptyTitle" xml:space="preserve"><value>لا شيء هنا بعد</value></data>
+  <data name="Workspace_EmptyBody" xml:space="preserve"><value>تجتمع هنا خطط هذه المحادثة ووكلاؤها وملفاتها وتغييراتها وروابطها ونشاطها أثناء عمل Lumi.</value></data>
+  <data name="Workspace_SearchPlaceholder" xml:space="preserve"><value>البحث في كل شيء بهذه المحادثة…</value></data>
+  <data name="Workspace_ClearSearch" xml:space="preserve"><value>مسح البحث</value></data>
+  <data name="Workspace_NoMatchesTitle" xml:space="preserve"><value>لا نتائج مطابقة</value></data>
+  <data name="Workspace_NoMatchesBody" xml:space="preserve"><value>جرّب عبارة بحث مختلفة.</value></data>
+  <data name="Workspace_ShowAll" xml:space="preserve"><value>إظهار كل {0}</value></data>
+  <data name="Workspace_All" xml:space="preserve"><value>الكل</value></data>
+  <data name="Workspace_Plan" xml:space="preserve"><value>الخطة</value></data>
+  <data name="Workspace_OpenPlan" xml:space="preserve"><value>فتح الخطة كاملة</value></data>
+  <data name="Plan_Title" xml:space="preserve"><value>الخطة</value></data>
+  <data name="Workspace_OpenAgents" xml:space="preserve"><value>رؤية كل وكلاء هذه المحادثة</value></data>
+  <data name="Workspace_Jobs" xml:space="preserve"><value>المهام</value></data>
+  <data name="Workspace_Changes" xml:space="preserve"><value>التغييرات</value></data>
+  <data name="Workspace_OpenGitChanges" xml:space="preserve"><value>مراجعة كل التغييرات</value></data>
+  <data name="Workspace_Apps" xml:space="preserve"><value>التطبيقات واللوحات</value></data>
+  <data name="Workspace_Files" xml:space="preserve"><value>الملفات</value></data>
+  <data name="Workspace_Edits" xml:space="preserve"><value>التعديلات</value></data>
+  <data name="Workspace_Skills" xml:space="preserve"><value>المهارات</value></data>
+  <data name="Workspace_Skill" xml:space="preserve"><value>المهارة</value></data>
+  <data name="Workspace_OpenSkill" xml:space="preserve"><value>فتح المهارة</value></data>
+  <data name="Workspace_Links" xml:space="preserve"><value>الروابط</value></data>
+  <data name="Workspace_Sources" xml:space="preserve"><value>المصادر</value></data>
+  <data name="Workspace_Messages" xml:space="preserve"><value>الرسائل</value></data>
+  <data name="Workspace_JumpToMessage" xml:space="preserve"><value>الانتقال إلى هذه الرسالة</value></data>
+  <data name="Workspace_Activity" xml:space="preserve"><value>النشاط</value></data>
+  <data name="Workspace_JumpToStep" xml:space="preserve"><value>الانتقال إلى هذه النقطة في المحادثة</value></data>
+  <data name="Workspace_ActivityIntent" xml:space="preserve"><value>القصد</value></data>
+  <data name="Workspace_ActivitySearch" xml:space="preserve"><value>بحث الويب</value></data>
+  <data name="Workspace_ActivitySubagent" xml:space="preserve"><value>وكيل فرعي</value></data>
+  <data name="Workspace_ActivityQuestion" xml:space="preserve"><value>سؤال</value></data>
+  <data name="Workspace_ActivityError" xml:space="preserve"><value>خطأ</value></data>
+  <data name="Workspace_OneAttachedFile" xml:space="preserve"><value>ملف مرفق 1</value></data>
+  <data name="Workspace_AttachedFiles" xml:space="preserve"><value>{0} من الملفات المرفقة</value></data>
+  <data name="Workspace_EmptyMessage" xml:space="preserve"><value>رسالة فارغة</value></data>
+  <data name="Workspace_OneFile" xml:space="preserve"><value>ملف 1</value></data>
+  <data name="Workspace_FileCount" xml:space="preserve"><value>{0} من الملفات</value></data>
+  <data name="Workspace_OneSkill" xml:space="preserve"><value>مهارة 1</value></data>
+  <data name="Workspace_SkillCount" xml:space="preserve"><value>{0} من المهارات</value></data>
+  <data name="Workspace_UserMessage" xml:space="preserve"><value>رسالة المستخدم</value></data>
+  <data name="Browser_Title" xml:space="preserve"><value>المتصفح</value></data>
+  <data name="Desktop_Title" xml:space="preserve"><value>سطح المكتب</value></data>
+  <data name="Chat_SentFrom" xml:space="preserve"><value>من {0}</value></data>
   <data name="UpdatingChat" xml:space="preserve"><value>جارٍ تحديث هذه المحادثة...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>حدّث Lumi على جهاز الكمبيوتر لقراءة ما فكّر فيه.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>الخطوات السابقة</value></data>

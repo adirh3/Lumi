@@ -607,16 +607,17 @@ internal sealed class WorkspacePanelController : IDisposable
                 else if (RestsOnStrategy)
                     ShowStrategyPage();
                 break;
-            case nameof(ChatViewModel.PlanContent) when _planMarkdown is not null:
-                _planMarkdown.Markdown = _vm.PlanContent;
+            case nameof(ChatViewModel.PlanContent) or nameof(ChatViewModel.HasPlan):
+                if (_planMarkdown is not null)
+                    _planMarkdown.Markdown = _vm.PlanContent;
+                if (_page == WorkspacePage.Plan)
+                    RefreshHeader();
                 break;
             case nameof(ChatViewModel.SkillPreviewContent) when _skillMarkdown is not null:
                 _skillMarkdown.Markdown = _vm.SkillPreviewContent;
                 break;
             case nameof(ChatViewModel.SelectedSubagentRun) or nameof(ChatViewModel.SubagentRunsSummary)
                 when _page == WorkspacePage.Agents:
-            case nameof(ChatViewModel.PlanTitle) or nameof(ChatViewModel.PlanProgressLabel)
-                when _page == WorkspacePage.Plan:
             case nameof(ChatViewModel.SkillPreviewTitle) when _page == WorkspacePage.Skill:
             case nameof(ChatViewModel.SelectedApp) when _page == WorkspacePage.App:
                 RefreshHeader();
@@ -931,7 +932,7 @@ internal sealed class WorkspacePanelController : IDisposable
         var (title, subtitle) = _page switch
         {
             WorkspacePage.Strategy => (_vm.StrategyPage?.Title, (string?)null),
-            WorkspacePage.Plan => (_vm.PlanTitle, _vm.PlanProgressLabel),
+            WorkspacePage.Plan => (_vm.Workspace.PlanTitle, _vm.Workspace.PlanProgressLabel),
             WorkspacePage.Agents => _vm.SelectedSubagentRun is { } run
                 ? (run.DisplayName, (string?)Loc.Workspace_Agents)
                 : (Loc.Workspace_Agents, _vm.SubagentRunsSummary),
@@ -1157,7 +1158,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private bool ResolvePreferenceVisible()
         => _vm.StrategyPage is null
            && (_dataStore.Data.Settings.WorkspacePanelOpen
-               ?? (_vm.HasWorkspaceContent && _host.Bounds.Width >= AutoOpenMinHostWidth));
+               ?? (_vm.Workspace.HasContent && _host.Bounds.Width >= AutoOpenMinHostWidth));
 
     private bool WantsOpen()
         => _page != WorkspacePage.Overview || _transientOpen || ResolvePreferenceVisible();

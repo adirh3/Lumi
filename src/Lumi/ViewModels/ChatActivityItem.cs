@@ -12,8 +12,6 @@ using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public record ChatBadge(string Letter, int Hue);
-
 public sealed record ChatActivityLine(string Text, string? Author = null, ChatBadge? Face = null, string? IconKey = null)
 {
     public string NamedText => Author is null ? Text : $"{Author}: {Text}";

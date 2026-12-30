@@ -82,7 +82,7 @@ public partial class ChatViewModel : IChatFacts, INewChatCheckout, IRunningWork
     /// </summary>
     // The whole chat, including history that is only in storage.
     public string HeaderDetailsText => CurrentChat is { } chat
-        ? HeaderWords.Details(chat.CreatedAt, CountChatMessages(chat), WorkspaceFiles.TotalCount, DateTimeOffset.Now)
+        ? HeaderWords.Details(chat.CreatedAt, CountChatMessages(chat), Workspace.Files.TotalCount, DateTimeOffset.Now)
         : "";
 
     internal int CountChatMessages(Chat chat)

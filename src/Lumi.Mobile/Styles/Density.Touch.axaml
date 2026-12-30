@@ -278,6 +278,46 @@
   <x:Double x:Key="Size.GitClear">44</x:Double>
   <x:Double x:Key="Size.GitTool">48</x:Double>
 
+  <!-- The Workspace at a glance: its rows are Strata's controls, so a finger finds those already. -->
+  <x:Double x:Key="Font.SizeOverviewRow">16</x:Double>
+  <x:Double x:Key="Font.SizeOverviewLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeOverviewAction">14.5</x:Double>
+  <x:Double x:Key="Font.SizeOverviewSmall">13</x:Double>
+  <x:Double x:Key="Size.OverviewSearch">48</x:Double>
+  <x:Double x:Key="Size.OverviewClear">44</x:Double>
+  <x:Double x:Key="Size.OverviewChip">40</x:Double>
+  <CornerRadius x:Key="Radius.OverviewChip">20</CornerRadius>
+  <Thickness x:Key="Padding.OverviewChip">13,0,14,0</Thickness>
+  <x:Double x:Key="Size.OverviewChipGlyph">18</x:Double>
+  <x:Double x:Key="Space.Overview">20</x:Double>
+  <Thickness x:Key="Padding.OverviewCard">14</Thickness>
+  <x:Double x:Key="Size.OverviewGlyph">18</x:Double>
+  <x:Double x:Key="Size.OverviewCount">20</x:Double>
+  <x:Double x:Key="Size.OverviewTile">40</x:Double>
+  <CornerRadius x:Key="Radius.OverviewTile">12</CornerRadius>
+  <x:Double x:Key="Size.OverviewTileGlyph">22</x:Double>
+  <x:Double x:Key="Size.OverviewFile">40</x:Double>
+  <x:Double x:Key="Size.OverviewFileIcon">24</x:Double>
+  <x:Double x:Key="Size.OverviewSource">36</x:Double>
+  <x:Double x:Key="Size.OverviewBadge">28</x:Double>
+
+  <x:Double x:Key="Font.SizeFactoryLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeFactoryRow">16</x:Double>
+  <x:Double x:Key="Font.LineHeightFactoryRow">23</x:Double>
+  <x:Double x:Key="Font.SizeFactoryDelivery">17</x:Double>
+  <x:Double x:Key="Font.LineHeightFactoryDelivery">25</x:Double>
+  <x:Double x:Key="Font.SizeFactoryFile">15</x:Double>
+  <x:Double x:Key="Size.FactoryRow">48</x:Double>
+  <x:Double x:Key="Size.FactoryLink">48</x:Double>
+
+  <!-- An agent's page. -->
+  <x:Double x:Key="Font.SizeRunLabel">13</x:Double>
+  <x:Double x:Key="Font.SizeRunTask">15</x:Double>
+  <x:Double x:Key="Font.LineHeightRunTask">22</x:Double>
+  <x:Double x:Key="Font.SizeRunError">15</x:Double>
+  <x:Double x:Key="Font.LineHeightRunError">22</x:Double>
+  <Thickness x:Key="Padding.RunLink">12,14</Thickness>
+
   <!-- The bars on the composer: buttons a finger finds, drawn smaller than that. -->
   <x:Double x:Key="Font.SizeBarTitle">14.5</x:Double>
   <x:Double x:Key="Font.SizeBarNotice">14.5</x:Double>

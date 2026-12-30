@@ -240,6 +240,9 @@ public sealed class RemoteChatStatus
     /// <summary>What still runs in the chat. Null when nothing does.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteRunningSummary? Running { get; set; }
+    public RemoteStrategyHeader? Strategy { get; set; }
+    /// <summary>Which chat strategies the host offers here, in addition to the per-message run modes.</summary>
+    public List<string>? AvailableStrategies { get; set; }
     /// <summary>Whether this host accepts the mobile queue action.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupportsQueuedSends { get; set; }
@@ -504,6 +507,8 @@ public sealed class RemoteFileChange
     public string Operation { get; set; } = "Modified";
     public int LinesAdded { get; set; }
     public int LinesRemoved { get; set; }
+    /// <summary>What the PC finds it by among a Workspace's edits, since two files can read the same. Null anywhere else.</summary>
+    public string? Id { get; set; }
 }
 
 public sealed class RemoteActivityDetails
@@ -519,7 +524,10 @@ public sealed class RemoteActivityDetails
     public List<RemoteWorkStep>? Steps { get; set; }
     /// <summary>What opened reasoning says.</summary>
     public string? Text { get; set; }
-    /// <summary>The rows an opened fold covers, or the one of a card that was asked for by its own id.</summary>
+    /// <summary>
+    /// The rows an opened fold covers, or the one of a card that was asked for by its own id. For
+    /// <see cref="RemoteProtocol.PlaceOfMessage"/>, the row that shows the message and then the fold that covers it, if one does.
+    /// </summary>
     public List<RemoteTranscriptItem>? Rows { get; set; }
     /// <summary>
     /// The row <see cref="Rows"/> go on from: the last one the phone said it has of the fold, which only ever grows. Null
@@ -552,6 +560,11 @@ public sealed class RemoteAttachment
     public string? Extension { get; set; }
     /// <summary>The stored source message for a downloadable file; otherwise null.</summary>
     public Guid? MessageId { get; set; }
+    /// <summary>A file offered by the chat's current Workspace page rather than by a message.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? WorkspaceFileId { get; set; }
+    [JsonIgnore]
+    public Guid? DownloadId => MessageId ?? WorkspaceFileId;
     /// <summary>Position of a file in a user message's attachments. Null for announced files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachmentIndex { get; set; }

@@ -125,9 +125,11 @@ internal sealed class ChatStrategies : IDisposable
         return _configurations.TryGetValue(chat, out var current) ? current : _configurations.GetValue(chat, this[definition].Configure);
     }
 
-    public void Activate(ChatStrategyDefinition definition, Chat chat, string prompt)
+    public void Activate(ChatStrategyDefinition definition, Chat chat, string prompt, string? author)
     {
-        this[definition].Start(chat, prompt);
+        // File instructions travel to the model, not into the goal the user sees.
+        var (text, files) = RemoteUserMessageContent.Parse(prompt, author);
+        this[definition].Start(chat, text.Length == 0 ? string.Join(", ", files.Select(static file => file.FileName)) : text);
         Refresh(chat);
     }
 

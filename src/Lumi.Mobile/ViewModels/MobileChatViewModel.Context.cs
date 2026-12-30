@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Features;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
@@ -77,6 +78,8 @@ public sealed partial class ContextOption : ObservableObject
 
     public bool IsResearch => IsStrategy && string.Equals(Name, RemoteProtocol.RunOptions.Research, StringComparison.Ordinal);
 
+    public bool IsChatStrategy => IsStrategy && Name == MobileStrategies.Id;
+
     /// <summary>
     /// The chosen agent or project wears the sheet's selection band, as a single choice does; skills,
     /// connectors, and strategies show only their check so the list stays calm.
@@ -132,6 +135,21 @@ public sealed partial class MobileChatViewModel
 
     public bool CanUseResearch => !_useByokOnly && !IsModelByok(Model);
 
+    private bool _offersChatStrategy;
+    private bool CanStartStrategy => SupportsRunOptions && !IsComposerEditing && !IsCompanion
+        && _sink is IRemoteChatDetailsSink { SupportsWorkspace: true } && (!HasChat || _offersChatStrategy);
+
+    private void SetAvailableStrategies(List<string>? ids)
+    {
+        var offered = ids?.Contains(MobileStrategies.Id) == true;
+        if (_offersChatStrategy == offered)
+            return;
+        _offersChatStrategy = offered;
+        OnPropertyChanged(nameof(ComposerRunOptions));
+        if (IsContextPickerOpen && ContextPickerKind == ContextPickerKind.Strategy)
+            RefreshContextOptions();
+    }
+
     public IReadOnlyList<StrataComposerDraftOption> ComposerRunOptions
     {
         get
@@ -141,7 +159,7 @@ public sealed partial class MobileChatViewModel
 
             var canUseResearch = CanUseResearch;
             var researchSelected = RunOptions.Any(static badge => badge.IsResearch);
-            return
+            List<StrataComposerDraftOption> options =
             [
                 new(RemoteProtocol.RunOptions.Autopilot, Strings.Get("Autopilot"), Strings.Get("AutopilotDetail"),
                     static () => StrataIcons.Bolt, RunOptions.Any(static badge => badge.IsAutopilot)),
@@ -151,6 +169,10 @@ public sealed partial class MobileChatViewModel
                     Strings.Get(canUseResearch ? "ResearchDetail" : "ResearchRequiresCopilot"),
                     static () => StrataIcons.Search, researchSelected, IsEnabled: canUseResearch || researchSelected),
             ];
+            var selected = RunOptions.Any(static badge => badge.IsChatStrategy);
+            if (CanStartStrategy || selected)
+                options.Add(MobileStrategies.Option(selected));
+            return options;
         }
     }
 
@@ -238,13 +260,14 @@ public sealed partial class MobileChatViewModel
                 OnPropertyChanged(nameof(SupportsRunOptions));
                 OnPropertyChanged(nameof(CanUseResearch));
                 break;
-            case nameof(CanUseResearch) or nameof(SupportsRunOptions):
+            case nameof(CanUseResearch) or nameof(SupportsRunOptions) or nameof(IsComposerEditing) or nameof(HasChat):
                 OnPropertyChanged(nameof(ComposerRunOptions));
                 if (IsContextPickerOpen && ContextPickerKind == ContextPickerKind.Strategy)
                     RefreshContextOptions();
                 break;
         }
         NotifyComposer(e.PropertyName);
+        NotifyWorkspace(e.PropertyName);
     }
 
     private void OnRunOptionsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -333,7 +356,7 @@ public sealed partial class MobileChatViewModel
         ApplyUserRunOptions(remaining);
     }
 
-    /// <summary>Toggles one Strategy option with desktop parity (Autopilot + Parallel combinable, Research exclusive).</summary>
+    /// <summary>Only Autopilot and Parallel can be combined.</summary>
     [RelayCommand]
     private void ToggleRunOption(string? id)
     {
@@ -348,13 +371,10 @@ public sealed partial class MobileChatViewModel
         {
             next = current.Where(existing => !string.Equals(existing, canonical, StringComparison.Ordinal)).ToList();
         }
-        else if (canonical == RemoteProtocol.RunOptions.Research)
-        {
-            if (!CanUseResearch)
-                return;
-            next = [RemoteProtocol.RunOptions.Research];
-        }
-        else if (current.Contains(RemoteProtocol.RunOptions.Research, StringComparer.Ordinal))
+        else if (canonical == RemoteProtocol.RunOptions.Research && !CanUseResearch
+                 || canonical == MobileStrategies.Id && !CanStartStrategy)
+            return;
+        else if (Exclusive(canonical) || current.Any(Exclusive))
         {
             next = [canonical];
         }
@@ -364,6 +384,32 @@ public sealed partial class MobileChatViewModel
         }
 
         ApplyUserRunOptions(next);
+
+        static bool Exclusive(string id) => id is RemoteProtocol.RunOptions.Research or MobileStrategies.Id;
+    }
+
+    // The slash picker normally turns a command into a chip. Also handle a pasted command, without
+    // ever sending an unsupported strategy as an ordinary message.
+    private bool TryTakeStrategyCommand()
+    {
+        var draft = PromptText.TrimStart();
+        var command = MobileStrategies.Command;
+        var requested = draft.StartsWith(command, StringComparison.OrdinalIgnoreCase)
+            && (draft.Length == command.Length || char.IsWhiteSpace(draft[command.Length]));
+        if (!requested && !RunOptions.Any(static badge => badge.IsChatStrategy))
+            return true;
+        if (!CanStartStrategy)
+        {
+            ErrorText = AgentOf(Model) is null ? MobileStrategies.Unavailable : MobileStrategies.RequiresPause;
+            return false;
+        }
+        if (requested)
+        {
+            ApplyUserRunOptions([MobileStrategies.Id]);
+            PromptText = draft[command.Length..].TrimStart();
+            return HasSendDraft;
+        }
+        return true;
     }
 
     private void ApplyUserRunOptions(IEnumerable<string> ids)

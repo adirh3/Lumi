@@ -265,6 +265,16 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
 
+  <!-- The way out of what the pane shows. Over the chat it is a phone's Back. Beside it a cross closes the pane, and the
+       desktop's Back leads from a page to the Workspace it lies on, or from a changed file to the others. -->
+  <Style Selector="Button.pane-return, Button.pane-close, layout|Island.beside Button.pane-back">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="layout|Island.beside Button.pane-close, layout|Island.beside.leads-back Button.pane-return,
+                   layout|Island.beside Button.pane-return.to-list">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
   <!-- Experience chips: the library, one tap away, without spending a permanent tab on it. -->
   <Style Selector="Button.experience">
     <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />

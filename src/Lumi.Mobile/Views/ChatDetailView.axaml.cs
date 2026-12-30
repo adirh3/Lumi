@@ -243,7 +243,7 @@ public partial class ChatDetailView : UserControl
             return;
         args.Handled = true;
         var sourceId = item.Receipt.SourceMessageId.ToString("N");
-        if (!await ShowMessageAsync(sourceId, InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"]))
+        if (await ShowMessageAsync(sourceId, InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"]) is null)
             return;
         var target = this.GetVisualDescendants().OfType<StrataInteractiveBlock>()
             .FirstOrDefault(control => control.DataContext is AssistantItemViewModel answer && answer.Id == sourceId
@@ -254,14 +254,19 @@ public partial class ChatDetailView : UserControl
         target?.Focus();
     }
 
-    /// <summary>A quote leads to the message it is from, which lights up for a moment.</summary>
+    /// <summary>
+    /// A quote, or a row of the Workspace, leads to the message it is from, which lights up for a moment, or to the card that
+    /// shows it.
+    /// </summary>
     private async void OnMessageRequested(Guid messageId)
     {
-        var id = messageId.ToString("N");
-        if (!await ShowMessageAsync(id, InteractiveLabels.ForLanguage(Strings.Language)["sourceUnavailable"])
-            || _transcript.GetVisualDescendants().OfType<StrataChatMessage>()
-                .FirstOrDefault(message => (message.DataContext as TranscriptItemViewModel)?.Id == id) is not { } target)
+        if (_shell is { IsFilePreviewCoveringChat: true } covered)
+            covered.Chat.CloseFilePreviewCommand.Execute(null);
+        if (await ShowMessageAsync(messageId.ToString("N"), InteractiveLabels.ForLanguage(Strings.Language)["sourceUnavailable"]) is not { } item
+            || _transcript.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(control => ReferenceEquals(control.DataContext, item)) is not { } row)
             return;
+        var target = row.GetSelfAndVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault() ?? row;
         if (target.FindAncestorOfType<WorkScroller>()?.Presenter is ScrollContentPresenter inner
             && inner.BringDescendantIntoView(target, new Rect(target.Bounds.Size)))
             UpdateLayout();
@@ -274,18 +279,24 @@ public partial class ChatDetailView : UserControl
         Flash(target);
     }
 
-    /// <summary>Brings a message's turn into view, reading earlier ones until the phone has it. False when it can't.</summary>
-    private async Task<bool> ShowMessageAsync(string messageId, string unavailable)
+    /// <summary>
+    /// Brings a message's turn into view, reading earlier ones until the phone has it, and tells the row that shows it. Null
+    /// when it can't.
+    /// </summary>
+    private async Task<TranscriptItemViewModel?> ShowMessageAsync(string messageId, string unavailable)
     {
         if (_shell is not { } shell)
-            return false;
+            return null;
         var chatId = shell.Chat.ChatId;
         var version = _chatEntranceVersion;
         var jump = ++_messageJump;
         bool Current() => jump == _messageJump && _shell == shell && shell.Chat.ChatId == chatId && _chatEntranceVersion == version;
-        var rowId = shell.Chat.Turns.Any(turn => turn.ContainsRow(messageId))
-            ? messageId : await shell.RowOfMessageAsync(messageId);
-        TranscriptTurnViewModel? FindTurn() => shell.Chat.Turns.FirstOrDefault(turn => turn.ContainsRow(rowId));
+        var (rowId, foldId) = shell.Chat.Turns.Any(turn => turn.ContainsRow(messageId))
+            ? (messageId, null) : await shell.PlaceOfMessageAsync(messageId);
+        TranscriptTurnViewModel? FindTurn() => shell.Chat.Turns.FirstOrDefault(turn => turn.ContainsRow(foldId ?? rowId));
+        // The page on screen can be older than the message, or than what the PC just told.
+        if (Current() && FindTurn() is null)
+            await shell.ReadNewestPageAsync();
         while (Current() && FindTurn() is null && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
         {
             var start = shell.Chat.WindowStartMessageIndex;
@@ -294,15 +305,15 @@ public partial class ChatDetailView : UserControl
                 break;
         }
         if (!Current())
-            return false;
+            return null;
         var found = FindTurn();
-        var item = found is null ? null : await found.RevealMessageAsync(messageId, rowId);
+        var item = found is null ? null : await found.RevealMessageAsync(rowId, foldId ?? rowId);
         if (!Current())
-            return false;
+            return null;
         if (found is null || item is null)
         {
             shell.Chat.ErrorText = unavailable;
-            return false;
+            return null;
         }
 
         UpdateLayout();
@@ -310,25 +321,26 @@ public partial class ChatDetailView : UserControl
         if (host is null)
         {
             shell.Chat.ErrorText = unavailable;
-            return false;
+            return null;
         }
         host.BringIntoView();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         if (!Current())
-            return false;
+            return null;
+        // A turn far from where the chat was is built only as it comes into view, which can be later than this.
+        host.Realize(anywhere: true);
+        UpdateLayout();
         if (!found.Items.Contains(item))
         {
-            host.Realize(anywhere: true);
-            UpdateLayout();
             var list = host.GetVisualDescendants().OfType<ProgressiveItemsControl>()
                 .FirstOrDefault(control => control.Source?.Contains(item) == true);
             if (list is not null)
                 await list.ShowThroughAsync(item, Current);
             if (!Current())
-                return false;
+                return null;
             UpdateLayout();
         }
-        return true;
+        return item;
     }
 
     private static void Flash(Control message)

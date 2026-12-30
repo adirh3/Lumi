@@ -1069,7 +1069,14 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             var refresh = context.Request.QueryValue("refresh") == "true";
             var open = context.Request.QueryValue("open")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
             details = await Dispatcher.UIThread.InvokeAsync(
-                () => _router.ReadChatDetailsAsync(chatId, part, refresh, open, cancellationToken)).ConfigureAwait(false);
+                () => _router.ReadChatDetailsAsync(
+                    chatId,
+                    part,
+                    refresh,
+                    open,
+                    cancellationToken,
+                    context.Request.QueryValue("item"),
+                    context.Request.QueryValue("known"))).ConfigureAwait(false);
         }
         else if (await (projectId is { } id ? CaptureProjectScopeAsync(id) : CaptureGitScopeAsync(chatId)).ConfigureAwait(false) is { } scope)
         {
@@ -1481,8 +1488,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        var workspaceFile = context.Request.QueryValue("workspaceFileId");
         if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId)
-            || !Guid.TryParse(context.Request.QueryValue("messageId"), out var messageId))
+            || !Guid.TryParse(workspaceFile ?? context.Request.QueryValue("messageId"), out var messageId))
         {
             await WriteErrorAsync(context, 400, Loc.Remote_ChatMessageArgumentsRequired, cancellationToken)
                 .ConfigureAwait(false);
@@ -1492,7 +1500,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         int? attachmentIndex = null;
         if (context.Request.QueryValue("attachmentIndex") is { } indexText)
         {
-            if (!int.TryParse(indexText, System.Globalization.NumberStyles.None,
+            if (workspaceFile is not null || !int.TryParse(indexText, System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out var index)
                 || index >= RemoteProtocol.MobileAttachmentCountLimit)
             {
@@ -1509,6 +1517,12 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             if (chat is null)
                 return new FileMessageCapture(null, null);
 
+            if (workspaceFile is not null)
+            {
+                var offered = RemoteWorkspaceProjector.PageFor(_main.ChatVM, chat)?.FindFile(messageId);
+                return new FileMessageCapture(chat, offered is null ? null : new RemoteAttachmentFiles.Entry(offered));
+            }
+
             var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
             var message = owner?.CurrentChat?.Id == chatId
                 ? owner.Messages
@@ -1524,7 +1538,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        if (capture.File is null
+        if (workspaceFile is null && capture.File is null
             && await _dataStore.FindStoredMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
                 is { Message: var stored })
         {
@@ -2614,7 +2628,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     RemoteWorkCards.FirstRowOf(activityId) is null
                         ? null
                         : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
-                            .ConfigureAwait(false))
+                            .ConfigureAwait(false),
+                    capture.Chat.IsCompanion)
             : RemoteProjector.BuildActivityDetails(
                 capture.Chat,
                 messages,

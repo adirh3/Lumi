@@ -428,9 +428,11 @@ public static partial class GitService
 
     private static async Task<List<GitFileChange>> GetChangedFilesAsync(string dir, int depth, CancellationToken cancellationToken)
     {
+        // Keep non-ASCII paths identical to the NUL-delimited names the remote diff reader uses.
+        const string options = "--no-optional-locks -c core.quotepath=false";
         var output = await RunGitAsync(
             dir,
-            "--no-optional-locks -c submodule.recurse=false status --porcelain -uall --ignore-submodules=none",
+            $"{options} -c submodule.recurse=false status --porcelain -uall --ignore-submodules=none",
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(output)) return [];
 
@@ -482,8 +484,8 @@ public static partial class GitService
         }
 
         // Enrich with line stats from numstat
-        var numstat = await RunGitAsync(dir, "--no-optional-locks -c diff.autoRefreshIndex=false diff --numstat", cancellationToken: cancellationToken).ConfigureAwait(false);
-        var cachedNumstat = await RunGitAsync(dir, "--no-optional-locks diff --cached --numstat", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var numstat = await RunGitAsync(dir, $"{options} -c diff.autoRefreshIndex=false diff --numstat", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var cachedNumstat = await RunGitAsync(dir, $"{options} diff --cached --numstat", cancellationToken: cancellationToken).ConfigureAwait(false);
         var statsMap = new Dictionary<string, (int added, int removed)>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in new[] { numstat, cachedNumstat })
         {
@@ -508,6 +510,7 @@ public static partial class GitService
             {
                 c.LinesAdded = stats.added;
                 c.LinesRemoved = stats.removed;
+                c.HasLineStatistics = true;
             }
             else if (c.Kind is GitChangeKind.Untracked or GitChangeKind.Added)
             {
@@ -515,7 +518,10 @@ public static partial class GitService
                 try
                 {
                     if (File.Exists(c.FullPath))
+                    {
                         c.LinesAdded = File.ReadLines(c.FullPath).Count();
+                        c.HasLineStatistics = true;
+                    }
                 }
                 catch { /* ignore */ }
             }
@@ -842,6 +848,7 @@ public static partial class GitService
                 WorkingDirectory = workDir,
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true

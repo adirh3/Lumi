@@ -58,9 +58,9 @@ public sealed class DesktopPreviewTests
             Assert.True(vm.HasDesktopPreview);
             Assert.Equal(OperatingSystem.IsWindows(), vm.ShowDesktopToggle);
             Assert.Equal(OperatingSystem.IsWindows(),
-                Assert.Single(vm.WorkspaceCategories, chip => chip.Category == WorkspaceCategory.Desktop).IsAvailable);
-            Assert.False(vm.HasWorkspaceContent);
-            Assert.Equal(!OperatingSystem.IsWindows(), vm.ShowWorkspaceEmptyState);
+                Assert.Single(vm.Workspace.Categories, chip => chip.Category == WorkspaceCategory.Desktop).IsAvailable);
+            Assert.False(vm.Workspace.HasContent);
+            Assert.Equal(!OperatingSystem.IsWindows(), vm.Workspace.ShowEmptyState);
             Assert.False(vm.IsDesktopOpen);
             Assert.Same(frame, vm.DesktopPreviewFrame);
             Assert.Equal(capturedAtText, vm.DesktopPreviewCapturedAtText);

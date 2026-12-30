@@ -844,7 +844,7 @@ internal sealed class HistoryScaleHarness
     private static void DescribeWorkspace(WorkspaceHistoryRows rows, List<string> lines)
     {
         lines.Add("workspace");
-        foreach (var path in rows.Deliverables)
+        foreach (var (path, _) in rows.Deliverables)
             lines.Add($"  file {path}");
         foreach (var change in rows.FileChanges)
         {

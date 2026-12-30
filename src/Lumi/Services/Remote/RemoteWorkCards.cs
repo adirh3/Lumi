@@ -91,9 +91,11 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     /// </summary>
     /// <param name="stepId">
     /// One of the card's steps, or the card's own id for its row as it is now. For a fold, the last row the phone has of
-    /// it, whose followers it needs.
+    /// it, whose followers it needs. A step can also be read by its own message instead of the card it is in, and
+    /// <see cref="RemoteProtocol.PlaceOfMessage"/> asks where a message shows.
     /// </param>
     /// <param name="imagePaths">The local pictures the chat made showable, for the updates an opened fold covers.</param>
+    /// <param name="isCompanion">The chat is My Lumi's, which shows none of its work.</param>
     public RemoteActivityDetails? BuildDetails(
         Guid chatId,
         IReadOnlyList<ChatMessage> messages,
@@ -101,7 +103,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         string? stepId,
         bool isWorking,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
-        IReadOnlySet<string>? imagePaths = null)
+        IReadOnlySet<string>? imagePaths = null,
+        bool isCompanion = false)
     {
         if (FirstRowOf(cardId) is { } firstRow)
         {
@@ -128,6 +131,10 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         }
 
         var exchange = new Exchange(messages, 0, messages.Count);
+        if (stepId == RemoteProtocol.PlaceOfMessage)
+            return isCompanion ? RemoteProjector.PlaceInCompanion(chatId, cardId, messages)
+                : PlaceOf(chatId, cardId, exchange, Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: false));
+
         foreach (var (item, summary) in Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: stepId != cardId))
         {
             // A quote can name an update that has since folded. Asked for its row, point to that one fold
@@ -140,7 +147,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 return location;
             }
 
-            if (exchange.CardIdOf(item) != cardId)
+            if (exchange.CardIdOf(item) != cardId && (stepId is null || stepId == cardId || !exchange.MessagesOf(item).Contains(cardId)))
                 continue;
 
             var details = new RemoteActivityDetails { ChatId = chatId, ActivityId = cardId };
@@ -175,6 +182,30 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
             details.Steps = steps;
             return details;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The row that shows a message, and the fold that covers it. An agent's step shows on that agent's card, and what shows
+    /// nowhere leads to what came next.
+    /// </summary>
+    private static RemoteActivityDetails? PlaceOf(
+        Guid chatId, string messageId, Exchange exchange, List<(TranscriptItem Item, TurnSummaryItem? Summary)> items)
+    {
+        var rest = exchange.SkipWhile(message => message.Id.ToString("N") != messageId).ToList();
+        ChatMessage?[] itself = [rest.FirstOrDefault(), exchange.CallOf(rest.FirstOrDefault()?.ParentToolCallId)];
+        foreach (var message in itself.Concat(rest).OfType<ChatMessage>().Select(static message => message.Id.ToString("N")))
+        {
+            if (items.FirstOrDefault(built => exchange.MessagesOf(built.Item).Contains(message)) is not ({ } item, var summary))
+                continue;
+
+            var rowId = exchange.CardIdOf(item) ?? message;
+            List<RemoteTranscriptItem> rows = [new() { Id = rowId }];
+            if (summary is not null)
+                rows.Add(FoldRow(summary, rowId, exchange));
+            return new RemoteActivityDetails { ChatId = chatId, ActivityId = messageId, Rows = rows };
         }
 
         return null;
@@ -257,10 +288,12 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     }
 
     private static RemoteFileDiff DiffOf(
-        string path, string operation, IReadOnlyList<(string? OldText, string? NewText)> edits, bool isCreated)
+        string path, string operation, IReadOnlyList<(string? OldText, string? NewText)> edits, bool isCreated) =>
+        DiffOf(path, operation, UnifiedDiffBuilder.BuildFromEdits(edits, isCreated));
+
+    internal static RemoteFileDiff DiffOf(string path, string operation, DiffDocument diff)
     {
-        var (text, isTruncated) = RemoteGitChangesService.BoundDiff(
-            UnifiedDiffBuilder.ToUnifiedDiff(UnifiedDiffBuilder.BuildFromEdits(edits, isCreated)));
+        var (text, isTruncated) = RemoteGitChangesService.BoundDiff(UnifiedDiffBuilder.ToUnifiedDiff(diff));
         return new RemoteFileDiff { Path = path, Operation = operation, UnifiedDiff = text, IsTruncated = isTruncated };
     }
 
@@ -959,18 +992,31 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 _ => null,
             };
 
-            // The builder names an item after its first call, behind what it is: "terminal:<call>", "todo:tool-group:<call>".
-            while (named is not null)
+            return MessageNamed(named);
+        }
+
+        /// <summary>The builder names an item after its first call, behind what it is: "terminal:&lt;call&gt;", "todo:tool-group:&lt;call&gt;".</summary>
+        private string? MessageNamed(string? name)
+        {
+            while (name is not null)
             {
-                if (_calls.TryGetValue(named, out var message))
+                if (_calls.TryGetValue(name, out var message))
                     return message.Id.ToString("N");
 
-                var colon = named.IndexOf(':');
-                named = colon < 0 ? null : named[(colon + 1)..];
+                var colon = name.IndexOf(':');
+                name = colon < 0 ? null : name[(colon + 1)..];
             }
 
             return null;
         }
+
+        /// <summary>Every message an item shows: each step of a card, each agent of a group.</summary>
+        public IEnumerable<string?> MessagesOf(TranscriptItem item) => item switch
+        {
+            ToolGroupItem group => group.ToolCalls.Select(call => MessageNamed(call.StableId)),
+            SubagentGroupItem agents => agents.Subagents.Select(agent => MessageNamed(agent.StableId)),
+            _ => [RowIdOf(item)],
+        };
 
         /// <summary>The message an item's row starts with. Null for what has no row on a phone.</summary>
         public string? RowIdOf(TranscriptItem item) => FirstMessageOf(item) ?? MessageIdOf(item);

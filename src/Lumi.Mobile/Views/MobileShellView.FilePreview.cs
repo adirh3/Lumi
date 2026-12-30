@@ -12,31 +12,34 @@ using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.UI;
 using StrataTheme;
+using StrataTheme.Animation;
 
 namespace Lumi.Mobile.Views;
 
 /// <summary>
-/// The pane for a file, the chat's Git changes or its browser. Over the chat it slides in from the trailing edge on the
-/// render thread, as a page does; beside it, the pane grows from the trailing edge while the chat list steps aside, so the
-/// chat glides into the list's place and the file opens where the chat was. In a desktop's window it comes and goes as the
-/// window's own Workspace does, and shows the plan and an agent's work too. A closing pane keeps showing what it had until
-/// it is gone, and only then lets a preview release what it holds.
+/// The pane for the chat's Workspace and its pages: a file, the chat's Git changes, its browser, the plan. Over the chat it
+/// slides in from the trailing edge on the render thread, as a page does; beside it, the pane grows from the trailing edge
+/// while the chat list steps aside, so the chat glides into the list's place and the file opens where the chat was. In a
+/// desktop's window it comes and goes as the window's own Workspace does. A closing pane keeps showing what it had until it
+/// is gone, and only then lets a preview release what it holds.
 /// </summary>
 public partial class MobileShellView
 {
     private static readonly TimeSpan PreviewOpenDuration = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan PreviewCloseDuration = TimeSpan.FromMilliseconds(230);
 
-    /// <summary>What the pane shows, which is one of these.</summary>
+    /// <summary>What the pane shows: one page, or else the Workspace, which stays beneath the pages it led to.</summary>
     private readonly record struct PaneContent(
-        FilePreviewViewModel? File = null, LiveBrowserViewModel? Browser = null, GitReviewViewModel? Changes = null, ChatPageViewModel? Page = null)
+        ChatWorkspaceViewModel? Workspace, FilePreviewViewModel? File = null, LiveBrowserViewModel? Browser = null,
+        GitReviewViewModel? Changes = null, ChatPageViewModel? Page = null)
     {
         public bool IsEmpty => this == default;
+        public bool IsOverview => Workspace is not null && this == new PaneContent(Workspace);
 
-        public static PaneContent Of(MobileChatViewModel chat) => chat.FilePreview is { } file ? new(File: file)
-            : chat.LiveBrowser is { } browser ? new(Browser: browser)
-            : chat.GitReview is { } changes ? new(Changes: changes)
-            : new(Page: chat.Page);
+        public static PaneContent Of(MobileChatViewModel chat) => chat.FilePreview is { } file ? new(chat.Workspace, File: file)
+            : chat.LiveBrowser is { } browser ? new(chat.Workspace, Browser: browser)
+            : chat.GitReview is { } changes ? new(chat.Workspace, Changes: changes)
+            : new(chat.Workspace, Page: chat.Page);
 
         /// <summary>What has arrived waits to be built until the pane has landed.</summary>
         public void Settle(bool isSettling)
@@ -63,6 +66,8 @@ public partial class MobileShellView
     private Panel PreviewHost => this.FindControl<Panel>("FilePreviewHost")!;
 
     private Border PreviewFrame => this.FindControl<Border>("FilePreviewFrame")!;
+
+    private WorkspaceView OverviewPane => this.FindControl<WorkspaceView>("WorkspacePane")!;
 
     private FilePreviewView PreviewPane => this.FindControl<FilePreviewView>("FilePreviewPane")!;
 
@@ -98,6 +103,10 @@ public partial class MobileShellView
             SyncFilePreview(animate: true);
         }
 
+        // Another place takes the chat's at once, and so does the chat on the way back.
+        if (e.PropertyName == nameof(MobileShellViewModel.IsChatPage))
+            SyncFilePreview(animate: false);
+
         if (e.PropertyName == nameof(MobileShellViewModel.ReservesHingeForNavigation))
             UpdateNavigationLayout();
     }
@@ -105,16 +114,18 @@ public partial class MobileShellView
     private void OnPreviewChatChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MobileChatViewModel.FilePreview) or nameof(MobileChatViewModel.LiveBrowser)
-            or nameof(MobileChatViewModel.GitReview) or nameof(MobileChatViewModel.Page))
+            or nameof(MobileChatViewModel.GitReview) or nameof(MobileChatViewModel.Page) or nameof(MobileChatViewModel.Workspace))
             SyncFilePreview(animate: true);
     }
+
+    private static PaneContent ContentOf(MobileShellViewModel? shell) => shell is { IsChatPage: true } ? PaneContent.Of(shell.Chat) : default;
 
     private void SyncFilePreview(bool animate)
     {
         var shell = _previewSource;
         // A phone keeps still when its system asks for that. A window's own Workspace slides either way.
         animate &= shell is { IsDesktopHub: true } || !UIMotion.GetIsOff(this);
-        var target = shell is null ? default : PaneContent.Of(shell.Chat);
+        var target = ContentOf(shell);
         if (shell is null || target.IsEmpty)
         {
             if (!_shownPreview.IsEmpty && !_previewClosing)
@@ -136,13 +147,28 @@ public partial class MobileShellView
             return;
         }
 
+        var left = PageOf(_shownPreview);
         ShowPreview(target);
 
         // The same pane after a fold, a rotation or new insets: it lands where the layout now puts it.
         if (beside != _previewBeside)
             StopPreviewMotion();
         PlacePreview(shell, beside, collapsed: false);
+
+        // As the desktop's pages follow one another, on the render thread: what shows next is still being built.
+        if (animate && PageOf(target) is var page && page != left)
+            SlideFadeEntrance.PlayCompositedFrom(page, offsetY: 0, WorkspaceMotion.PageDuration,
+                offsetX: target.IsOverview ? -WorkspaceMotion.PageOffset : WorkspaceMotion.PageOffset);
     }
+
+    private Control PageOf(PaneContent content) => content switch
+    {
+        { File: not null } => PreviewPane,
+        { Browser: not null } => this.FindControl<Panel>("LiveBrowserHost")!,
+        { Changes: not null } => ChangesPane,
+        { Page: not null } => this.FindControl<Panel>("ChatPageHost")!,
+        _ => OverviewPane
+    };
 
     /// <summary>Shows a preview in the pane, and only then lets the one it replaces release its file.</summary>
     private void ShowPreview(PaneContent content)
@@ -164,6 +190,9 @@ public partial class MobileShellView
             content.Settle(true);
         }
 
+        if (content.Workspace is not null)
+            OverviewPane.DataContext = content.Workspace;
+        OverviewPane.IsVisible = content.IsOverview;
         content.File?.Retain();
         PreviewPane.DataContext = content.File;
         PreviewPane.IsVisible = content.File is not null || content.IsEmpty;
@@ -190,11 +219,10 @@ public partial class MobileShellView
         Grid.SetColumn(host, beside ? 4 : 2);
         var surface = this.FindControl<Island>("FilePreviewSurface");
         surface?.Classes.Set("beside", beside);
+        surface?.Classes.Set("leads-back", shell.Chat.LeadsToWorkspace);
         PreviewPane.IsBesideChat = beside;
         PreviewPane.ActsInHeader = shell.IsDesktopHub;
         ChangesPane.CanSplit = !shell.IsDesktopHub;
-        if (_shownPreview.Changes is { } changes)
-            changes.IsBeside = beside;
         // Either way the pane keeps clear of the bars as the chat does; what it shows needs no insets.
         if (beside)
         {
@@ -443,7 +471,7 @@ public partial class MobileShellView
 
     private void DetachFilePreview()
     {
-        if (_previewClosing || !_shownPreview.IsEmpty && (_previewSource is null || PaneContent.Of(_previewSource.Chat).IsEmpty))
+        if (_previewClosing || !_shownPreview.IsEmpty && ContentOf(_previewSource).IsEmpty)
             FinishPreviewClose();
         else
             StopPreviewMotion();

@@ -176,6 +176,10 @@ public interface IFileChange : INotifyPropertyChanged
     string FileName { get; }
     string? DirectoryHint { get; }
     string IconKey { get; }
+
+    /// <summary>Lumi made it rather than changed it, and that in a word.</summary>
+    bool IsCreate { get; }
+    string ActionLabel { get; }
     string StatsAdded { get; }
     string StatsRemoved { get; }
     bool HasRemovals { get; }

@@ -696,7 +696,7 @@ public sealed class WorkCardTests
         }));
         var page = chat.Page!;
         Assert.False(chat.IsPlanOpen || chat.IsAgentSheetOpen || chat.HasOpenSheet);
-        Assert.Contains("One", plan.Plan);
+        Assert.Contains("One", plan.Text);
         Assert.Equal(("Explorer", "Agents", runs[0]), (page.Title, page.Subtitle, page.Run));
         Assert.Equal(("GPT 6 Luna", "2 steps", true, false), (runs[0].ModelName, runs[0].Facts, runs[0].ShowsAnswer, runs[0].HasError));
         // Its long task folds to plain lines until asked for.
@@ -735,7 +735,7 @@ public sealed class WorkCardTests
         using var session = HeadlessMobileSession.Start();
         await session.Dispatch(() =>
         {
-            var page = new ChatPageViewModel(new RelayCommand(() => { })).Show(Run("a"));
+            var page = new ChatPageViewModel(Lumi.ViewModels.WorkspaceCategory.Agents, new RelayCommand(() => { }), new RelayCommand(() => { })).Show(Run("a"));
             var window = new Window { Width = 420, Height = 320, Content = new ChatPageView { DataContext = page } };
             window.Show();
             Dispatcher.UIThread.RunJobs();

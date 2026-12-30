@@ -35,6 +35,9 @@ public partial class ChatViewModel
     private CancellationTokenSource? _workspaceHistoryLoad;
     private bool _workspaceHistoryReleased;
 
+    /// <summary>The older rows being read, and how their agents ended. Done when nothing is.</summary>
+    internal Task WorkspaceHistoryReading { get; private set; } = Task.CompletedTask;
+
     /// <summary>The open chat's older rows, or null while there are none (or they are still loading).</summary>
     private WorkspaceHistoryItems? CurrentWorkspaceHistory
         => _workspaceHistory is { } history && ReferenceEquals(history.Chat, CurrentChat) ? history : null;
@@ -78,7 +81,7 @@ public partial class ChatViewModel
         if (!HasTranscriptHistory && !chat.Messages.Any(IsUnsettledSubagent))
             return;
         var load = _workspaceHistoryLoad = new CancellationTokenSource();
-        _ = LoadWorkspaceHistoryAsync(chat, _workspaceHistoryGeneration, load);
+        WorkspaceHistoryReading = LoadWorkspaceHistoryAsync(chat, _workspaceHistoryGeneration, load);
     }
 
     private async Task LoadWorkspaceHistoryAsync(Chat chat, int generation, CancellationTokenSource load)
@@ -120,6 +123,18 @@ public partial class ChatViewModel
                 _workspaceHistoryLoad = null;
             load.Dispose();
         }
+    }
+
+    /// <summary>A chat that was just opened still reads its older exchanges, or waits for git's first answer.</summary>
+    internal bool IsFillingWorkspace =>
+        _workspaceHistoryLoad is not null && CurrentWorkspaceHistory is null || IsRefreshingGitStatus && WorkspaceGit is null;
+
+    /// <summary>Waits until the Workspace has all it lists, for whoever reads it without a view, but no longer than this.</summary>
+    internal async Task FillWorkspaceAsync(TimeSpan limit, CancellationToken cancellationToken)
+    {
+        RestoreReleasedHistorySnapshots();
+        for (var waited = Stopwatch.StartNew(); IsFillingWorkspace && waited.Elapsed < limit;)
+            await Task.Delay(50, cancellationToken);
     }
 
 #if DEBUG
@@ -184,10 +199,11 @@ public partial class ChatViewModel
         var exchange = 0L;
         var touched = 0;
         var nextEdit = 0;
+        ChatRunRecord? backgroundTurn = null;
 
         void AddActivity(WorkspaceActivityKind kind, string? title, ChatMessage message)
         {
-            if (string.IsNullOrWhiteSpace(title))
+            if (string.IsNullOrWhiteSpace(title) || ChatRunVisibility.IsHidden(backgroundTurn, message))
                 return;
             if (rows.Activities.Count > 0
                 && rows.Activities[^1].Kind == kind
@@ -196,7 +212,8 @@ public partial class ChatViewModel
                 return;
             }
 
-            rows.Activities.Add(new WorkspaceHistoryActivity(kind, title, StoredJumpTarget(message.Id, ActivitySeed(message))));
+            rows.Activities.Add(new WorkspaceHistoryActivity(kind, title, message.Id, message.ParentToolCallId,
+                StoredJumpTarget(message.Id, ActivitySeed(message))));
         }
 
         // File edits take their place among the messages: each belongs to the exchange its position is in.
@@ -234,14 +251,13 @@ public partial class ChatViewModel
             change.Touched = ++touched;
         }
 
-        var inQuietJobRun = false;
         foreach (var message in messages)
         {
             AddFileEditsBefore(message.StorageSeq);
             // A job run that found nothing new is not shown, so nothing it did is listed either.
             if (message.Role == "user")
-                inQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
-            if (inQuietJobRun)
+                backgroundTurn = message.Run;
+            if (ChatRunVisibility.IsQuiet(backgroundTurn))
                 continue;
 
             switch (message.Role)
@@ -277,7 +293,7 @@ public partial class ChatViewModel
             {
                 var filePath = ToolDisplayHelper.ExtractJsonField(message.Content, "filePath");
                 if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath) && seenFiles.Add(filePath))
-                    rows.Deliverables.Add(filePath);
+                    rows.Deliverables.Add((filePath, message.Id));
             }
             else if (string.Equals(tool, "report_intent", StringComparison.OrdinalIgnoreCase))
             {
@@ -346,8 +362,14 @@ public partial class ChatViewModel
     private WorkspaceHistoryItems CreateWorkspaceHistoryItems(Chat chat, WorkspaceHistoryRows rows)
     {
         var items = new WorkspaceHistoryItems(chat);
-        foreach (var path in rows.Deliverables)
-            items.Files.Add(new FileAttachmentItem(path, isPreviewable: true, resolveIconLater: true));
+        foreach (var (path, messageId) in rows.Deliverables)
+        {
+            items.Files.Add(new FileAttachmentItem(path, isPreviewable: true, resolveIconLater: true)
+            {
+                PreviewCommand = OpenFilePreviewCommand,
+                MessageId = messageId,
+            });
+        }
 
         var seenLinks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (title, url) in rows.Links)
@@ -364,20 +386,13 @@ public partial class ChatViewModel
         }
 
         foreach (var message in rows.UserMessages)
-        {
-            items.Messages.Add(new WorkspaceUserMessageItem(
-                items.Messages.Count + 1,
-                message.Content,
-                message.Timestamp.ToString("HH:mm"),
-                message.Attachments.Count,
-                message.ActiveSkills.Count,
-                StoredJumpTarget(message.Id, message.Id.ToString()),
-                RaiseWorkspaceJump,
-                TranscriptRailMarks.SenderLabel(message.Author)));
-        }
+            items.Messages.Add(ToWorkspaceRow(message, items.Messages.Count + 1, StoredJumpTarget(message.Id, message.Id.ToString())));
 
         foreach (var activity in rows.Activities)
-            items.Activities.Add(new WorkspaceActivityItem(activity.Kind, activity.Title, activity.Target, RaiseWorkspaceJump));
+            items.Activities.Add(new WorkspaceActivityItem(activity.MessageId, activity.Kind, activity.Title, JumpTo(activity.Target))
+            {
+                ParentToolCallId = activity.ParentToolCallId
+            });
 
         foreach (var change in rows.FileChanges)
         {
@@ -496,7 +511,7 @@ public partial class ChatViewModel
 /// <summary>Rows of a chat's older exchanges for the Workspace, before they become items.</summary>
 internal sealed class WorkspaceHistoryRows
 {
-    public List<string> Deliverables { get; } = [];
+    public List<(string Path, Guid MessageId)> Deliverables { get; } = [];
     public List<(string Title, string Url)> Links { get; } = [];
     public List<SearchSource> Sources { get; } = [];
     public List<ChatMessage> UserMessages { get; } = [];
@@ -509,7 +524,7 @@ internal sealed class WorkspaceHistoryRows
     public List<ChatMessage> AgentSteps { get; } = [];
 }
 
-internal sealed record WorkspaceHistoryActivity(WorkspaceActivityKind Kind, string Title, string Target);
+internal sealed record WorkspaceHistoryActivity(WorkspaceActivityKind Kind, string Title, Guid MessageId, string? ParentToolCallId, string Target);
 
 internal sealed record WorkspaceHistorySkill(SkillReference? Reference, string Name);
 

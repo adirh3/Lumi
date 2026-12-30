@@ -190,6 +190,7 @@ public sealed class RemoteChatHeaderTests
             IsAwaitingInput = true, ReplyAwaitsInput = true, IsSessionActive = true, RuntimeCanPause = false,
             PauseId = Guid.NewGuid(), Continuation = RemoteContinuation.Paused, ContinuationDetail = "Reconnecting",
             Running = new(2, 1, true, [new("C", 2)]), SupportsQueuedSends = true,
+            Strategy = new("Team", Guid.NewGuid(), 1, false, [new("W", 120)]), AvailableStrategies = ["Team"],
             QueuedMessages = [new() { Id = Guid.NewGuid(), Text = "Next", AttachmentCount = 1, CanEdit = true, CanSteerNow = true }],
             Approvals = [new() { Id = "session/request", Title = "Run a command", Answers = [RemoteProtocol.ApprovalAnswers.Deny] }],
             HasUnreadMessages = true, MobileUnreadMark = Guid.NewGuid(), StatusText = "Reading", Model = "gpt-6-luna",
@@ -313,7 +314,7 @@ public sealed class RemoteChatHeaderTests
             switch (part)
             {
                 case RemoteChatDetails.FactsPart:
-                    details.Facts = new(chat.CreatedAt, pc.CountChatMessages(chat), pc.WorkspaceFiles.TotalCount);
+                    details.Facts = new(chat.CreatedAt, pc.CountChatMessages(chat), pc.Workspace.Files.TotalCount);
                     break;
                 case RemoteChatDetails.ContextPart:
                     details.Context = RemoteHeaderProjector.DescribeContext(pc, chat);

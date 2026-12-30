@@ -5,16 +5,17 @@
              xmlns:views="using:Lumi.Views"
              xmlns:conv="using:Lumi.Converters"
              xmlns:sc="using:StrataTheme.Controls"
-             xmlns:loc="using:Lumi.Localization"
+             xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Views.WorkspaceOverview"
-             x:DataType="vm:ChatViewModel"
+             x:DataType="vm:WorkspaceOverviewViewModel"
              x:CompileBindings="True">
 
   <!-- The Workspace home: everything Lumi did in this chat at a glance. Live status first (plan,
        agents, git), then what it produced (files, edits, skills), what it read (links, sources) and
        where things happened (your messages, the activity timeline). A row of category chips that
        never scrolls away puts every kind one click from its full list, and one search filters it all.
-       A new list is a WorkspaceSection + category chip on the view-model and one WorkspaceSectionView below. -->
+       A new list is a WorkspaceSection + category chip on the view-model and one WorkspaceSectionView below.
+       Sizes are in Styles/Sizes.axaml; the class "touch" is for a finger, which hovers over nothing. -->
 
   <UserControl.Resources>
     <conv:ChartBrushConverter x:Key="ChartBrush" />
@@ -112,13 +113,13 @@
       <Setter Property="BorderBrush" Value="{StaticResource Ws.ChipRim}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="Height" Value="28" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewChip}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="10,0,11,0" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.OverviewChip}" />
       <!-- Hidden kinds collapse with their spacing, so it lives on the chip rather than the panel. -->
       <Setter Property="Margin" Value="0,0,6,0" />
-      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.OverviewChip}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="RenderTransformOrigin" Value="50%,50%" />
       <Setter Property="Transitions">
@@ -163,8 +164,8 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="PathIcon.ws-chip-icon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewChipGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewChipGlyph}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="Transitions">
@@ -189,13 +190,13 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
     <Style Selector="TextBlock.ws-chip-title">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewLabel}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <!-- Counts are quiet figures beside the name, not badges. -->
     <Style Selector="TextBlock.ws-chip-count">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
@@ -254,7 +255,7 @@
       <Setter Property="Background" Value="{DynamicResource Brush.SurfaceCard}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="12,11" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.OverviewCard}" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -293,14 +294,14 @@
 
     <!-- ── Section headers ── -->
     <Style Selector="PathIcon.ws-section-icon">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewGlyph}" />
       <Setter Property="Margin" Value="0,0,6,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
     <Style Selector="TextBlock.ws-section-title">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewLabel}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -309,14 +310,14 @@
       <Setter Property="Margin" Value="7,0,0,0" />
       <Setter Property="Padding" Value="6,0" />
       <Setter Property="MinWidth" Value="18" />
-      <Setter Property="Height" Value="17" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewCount}" />
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
       <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
     </Style>
     <Style Selector="Border.ws-count > TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewSmall}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -376,7 +377,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.ws-more TextBlock">
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewAction}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
@@ -386,29 +387,29 @@
 
     <!-- ── Text roles ── -->
     <Style Selector="TextBlock.ws-kicker">
-      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewSmall}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
     <Style Selector="TextBlock.ws-title">
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceTitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <Style Selector="TextBlock.ws-row-title">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeOverviewRow}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <Style Selector="TextBlock.ws-meta">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
     <Style Selector="TextBlock.ws-stat">
       <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -419,8 +420,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
     <Style Selector="PathIcon.ws-chevron">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewGlyph}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
@@ -443,20 +444,27 @@
     <Style Selector="Button.ws-row:pointerover PathIcon.ws-trailing">
       <Setter Property="Opacity" Value="1" />
     </Style>
+    <Style Selector="views|WorkspaceOverview.touch PathIcon.ws-trailing">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
 
     <!-- ── Tiles ── -->
     <!-- A soft wash, not a box: the glyph carries the row, the tile only seats it. -->
     <Style Selector="Border.ws-tile">
-      <Setter Property="Width" Value="30" />
-      <Setter Property="Height" Value="30" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewTile}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewTile}" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.OverviewTile}" />
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
     <Style Selector="Border.ws-tile PathIcon">
-      <Setter Property="Width" Value="18" />
-      <Setter Property="Height" Value="18" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewTileGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewTileGlyph}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Border.ws-tile.file">
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewFile}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewFile}" />
     </Style>
     <Style Selector="Border.ws-tile.accent">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
@@ -484,7 +492,7 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
     <Style Selector="Border.ws-number > TextBlock">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -493,14 +501,14 @@
 
     <!-- ── Git status badges (M / A / D / R / U / S) ── -->
     <Style Selector="Border.ws-git-badge">
-      <Setter Property="Width" Value="20" />
-      <Setter Property="Height" Value="20" />
+      <Setter Property="Width" Value="{DynamicResource Size.OverviewBadge}" />
+      <Setter Property="Height" Value="{DynamicResource Size.OverviewBadge}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
       <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
     </Style>
     <Style Selector="Border.ws-git-badge > TextBlock">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -552,7 +560,7 @@
   <Grid>
     <!-- Empty: nothing produced yet -->
     <StackPanel x:Name="WsEmptyState"
-                IsVisible="{Binding ShowWorkspaceEmptyState}"
+                IsVisible="{Binding ShowEmptyState}"
                 VerticalAlignment="Center" HorizontalAlignment="Center"
                 Spacing="11" Margin="28,0,28,40">
       <Border Width="48" Height="48" HorizontalAlignment="Center"
@@ -561,36 +569,38 @@
         <PathIcon Width="26" Height="26" Foreground="{DynamicResource Brush.AccentDefault}"
                   Data="{x:Static vm:WorkspaceIcons.Workspace}" />
       </Border>
-      <TextBlock Text="{loc:Str Workspace_EmptyTitle}" Classes="body-strong" HorizontalAlignment="Center" />
-      <TextBlock Text="{loc:Str Workspace_EmptyBody}"
+      <TextBlock Text="{ui:Str Workspace_EmptyTitle}" Classes="body-strong" HorizontalAlignment="Center" />
+      <TextBlock Text="{ui:Str Workspace_EmptyBody}"
                  Classes="caption" Foreground="{DynamicResource Brush.TextTertiary}"
                  TextAlignment="Center" TextWrapping="Wrap" MaxWidth="240" />
     </StackPanel>
 
-    <DockPanel IsVisible="{Binding !ShowWorkspaceEmptyState}">
+    <DockPanel IsVisible="{Binding !ShowEmptyState}">
       <!-- One search across every section. Focus draws the Strata line, as in the composer. -->
       <TextBox x:Name="WsSearchBox" Classes="line-focus" DockPanel.Dock="Top" Margin="12,2,12,10"
-               MinHeight="34" Padding="8,0,6,0" FontSize="12.5"
+               MinHeight="{DynamicResource Size.OverviewSearch}" Padding="8,0,6,0"
+               FontSize="{DynamicResource Font.SizeOverviewRow}"
                CornerRadius="{DynamicResource Radius.Interactive}"
                Background="{DynamicResource Brush.Surface0}"
-               PlaceholderText="{loc:Str Workspace_SearchPlaceholder}"
-               Text="{Binding WorkspaceSearchText}">
+               PlaceholderText="{ui:Str Workspace_SearchPlaceholder}"
+               Text="{Binding SearchText}">
         <TextBox.BorderBrush>
           <SolidColorBrush Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
         </TextBox.BorderBrush>
         <TextBox.InnerLeftContent>
-          <PathIcon Width="16" Height="16" Margin="10,0,0,0"
+          <PathIcon Width="{DynamicResource Size.WorkspaceGlyph}" Height="{DynamicResource Size.WorkspaceGlyph}" Margin="10,0,0,0"
                     Foreground="{DynamicResource Brush.TextTertiary}"
                     Data="{x:Static vm:WorkspaceIcons.Search}" />
         </TextBox.InnerLeftContent>
         <TextBox.InnerRightContent>
-          <Button Classes="subtle" Padding="4" Margin="0,0,5,0" MinHeight="0" MinWidth="0"
+          <Button Classes="subtle" Padding="0" Margin="0,0,5,0" MinHeight="0" MinWidth="0"
+                  Width="{DynamicResource Size.OverviewClear}" Height="{DynamicResource Size.OverviewClear}"
                   x:Name="WsClearSearch"
-                  VerticalAlignment="Center"
-                  IsVisible="{Binding HasWorkspaceSearch}"
-                  Command="{Binding ClearWorkspaceSearchCommand}"
-                  ToolTip.Tip="{loc:Str Workspace_ClearSearch}"
-                  AutomationProperties.Name="{loc:Str Workspace_ClearSearch}">
+                  VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  IsVisible="{Binding HasSearch}"
+                  Command="{Binding ClearSearchCommand}"
+                  ToolTip.Tip="{ui:Str Workspace_ClearSearch}"
+                  AutomationProperties.Name="{ui:Str Workspace_ClearSearch}">
             <PathIcon Width="12" Height="12" Foreground="{DynamicResource Brush.TextTertiary}"
                       Data="{x:Static vm:WorkspaceIcons.Dismiss}" />
           </Button>
@@ -603,7 +613,7 @@
       <ScrollViewer x:Name="WsCategoryScroller" Classes="ws-chips" DockPanel.Dock="Top"
                     Margin="0,0,0,10" Padding="12,0,6,0"
                     HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="WsCategoryBar" ItemsSource="{Binding WorkspaceCategories}">
+        <ItemsControl x:Name="WsCategoryBar" ItemsSource="{Binding Categories}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
@@ -613,7 +623,7 @@
                       Classes.selected="{Binding IsSelected}"
                       Classes.live="{Binding IsLive}"
                       IsVisible="{Binding IsAvailable}"
-                      Command="{Binding $parent[views:WorkspaceOverview].((vm:ChatViewModel)DataContext).SelectWorkspaceCategoryCommand}"
+                      Command="{Binding $parent[views:WorkspaceOverview].((vm:WorkspaceOverviewViewModel)DataContext).SelectCategoryCommand}"
                       CommandParameter="{Binding Category}"
                       AutomationProperties.Name="{Binding Title}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -628,15 +638,14 @@
         </ItemsControl>
       </ScrollViewer>
 
-      <ScrollViewer x:Name="WsScroller" Classes="hover-scroll"
-                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="WsContent" Margin="10,0,10,16" Spacing="16">
+      <ScrollViewer x:Name="WsScroller" Classes="hover-scroll mobile-scroll">
+        <StackPanel x:Name="WsContent" Margin="10,0,10,16" Spacing="{DynamicResource Space.Overview}">
 
           <!-- No search matches -->
-          <StackPanel IsVisible="{Binding WorkspaceSearchHasNoMatches}"
+          <StackPanel IsVisible="{Binding SearchHasNoMatches}"
                       HorizontalAlignment="Center" Margin="0,28,0,0" Spacing="4">
-            <TextBlock Text="{loc:Str Workspace_NoMatchesTitle}" Classes="body-strong" HorizontalAlignment="Center" />
-            <TextBlock Text="{loc:Str Workspace_NoMatchesBody}" Classes="caption"
+            <TextBlock Text="{ui:Str Workspace_NoMatchesTitle}" Classes="body-strong" HorizontalAlignment="Center" />
+            <TextBlock Text="{ui:Str Workspace_NoMatchesBody}" Classes="caption"
                        Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center" />
           </StackPanel>
 
@@ -646,17 +655,17 @@
 
           <!-- ── Plan ── -->
           <Button x:Name="WsPlanCard" Classes="ws-card"
-                  IsVisible="{Binding ShowWorkspacePlan}"
-                  Command="{Binding OpenWorkspacePlanCommand}"
-                  ToolTip.Tip="{loc:Str Workspace_OpenPlan}"
-                  AutomationProperties.Name="{loc:Str Workspace_OpenPlan}">
+                  IsVisible="{Binding ShowPlan}"
+                  Command="{Binding OpenPlanCommand}"
+                  ToolTip.Tip="{ui:Str Workspace_OpenPlan}"
+                  AutomationProperties.Name="{ui:Str Workspace_OpenPlan}">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Classes="ws-tile accent">
                   <PathIcon Data="{x:Static vm:WorkspaceIcons.Plan}" />
                 </Border>
                 <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Classes="ws-kicker" Text="{loc:Str Workspace_Plan}" />
+                  <TextBlock Classes="ws-kicker" Text="{ui:Str Workspace_Plan}" />
                   <TextBlock Classes="ws-title" Text="{Binding PlanTitle}" />
                 </StackPanel>
                 <PathIcon Grid.Column="2" Classes="ws-chevron" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
@@ -679,7 +688,7 @@
                               HorizontalAlignment="Center" VerticalAlignment="Center"
                               Background="{DynamicResource Brush.TextTertiary}"
                               IsVisible="{Binding IsBullet}" />
-                      <TextBlock Grid.Column="1" Margin="9,0,0,0" FontSize="12"
+                      <TextBlock Grid.Column="1" Margin="9,0,0,0" FontSize="{DynamicResource Font.SizeOverviewLabel}"
                                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                  Foreground="{DynamicResource Brush.TextSecondary}"
                                  Text="{Binding Text}" />
@@ -689,33 +698,34 @@
               </ItemsControl>
               <TextBlock IsVisible="{Binding HasPlanSummaryText}"
                          Text="{Binding PlanSummaryText}"
-                         FontSize="12" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                         FontSize="{DynamicResource Font.SizeOverviewLabel}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                          Foreground="{DynamicResource Brush.TextSecondary}" />
             </StackPanel>
           </Button>
 
           <!-- ── Agents: running first; the header opens every run ── -->
-          <StackPanel IsVisible="{Binding WorkspaceAgents.IsShown}" Spacing="4">
+          <StackPanel IsVisible="{Binding Agents.IsShown}" Spacing="4">
             <Button x:Name="WsAgentsHeader" Classes="ws-link"
-                    Command="{Binding OpenWorkspaceAgentsCommand}"
-                    ToolTip.Tip="{loc:Str Workspace_OpenAgents}"
-                    AutomationProperties.Name="{loc:Str Workspace_OpenAgents}">
+                    IsVisible="{Binding ShowAgentsHeading}"
+                    Command="{Binding OpenAgentsCommand}"
+                    ToolTip.Tip="{ui:Str Workspace_OpenAgents}"
+                    AutomationProperties.Name="{ui:Str Workspace_OpenAgents}">
               <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                 <PathIcon Grid.Column="0" Classes="ws-section-icon" Data="{x:Static vm:WorkspaceIcons.Agents}" />
-                <TextBlock Grid.Column="1" Classes="ws-section-title" Text="{loc:Str Workspace_Agents}" />
+                <TextBlock Grid.Column="1" Classes="ws-section-title" Text="{ui:Str Workspace_Agents}" />
                 <TextBlock Grid.Column="2" Classes="ws-meta" Margin="8,0" VerticalAlignment="Center"
-                           Text="{Binding SubagentRunsSummary}" />
+                           Text="{Binding AgentsSummary}" />
                 <PathIcon Grid.Column="3" Classes="ws-chevron" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
               </Grid>
             </Button>
-            <ItemsControl ItemsSource="{Binding WorkspaceAgents.Items}">
+            <ItemsControl ItemsSource="{Binding Agents.Items}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Spacing="1" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:SubagentToolCallItem">
+                <DataTemplate DataType="ui:IRunningAgent">
                   <Button Classes="ws-row" x:Name="WsAgentRow" Command="{Binding OpenRunCommand}"
-                          ToolTip.Tip="{loc:Str Subagent_OpenTranscriptTip}">
+                          ToolTip.Tip="{ui:Str Subagent_OpenTranscriptTip}">
                     <sc:StrataAgentRun Classes="list"
                                        AgentName="{Binding DisplayName}"
                                        Title="{Binding Title}"
@@ -732,23 +742,23 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button Classes="ws-more" IsVisible="{Binding WorkspaceAgents.HasMore}"
-                    Command="{Binding WorkspaceAgents.ShowAllCommand}">
-              <TextBlock Text="{Binding WorkspaceAgents.ShowAllLabel}" />
+            <Button Classes="ws-more" IsVisible="{Binding Agents.HasMore}"
+                    Command="{Binding Agents.ShowAllCommand}">
+              <TextBlock Text="{Binding Agents.ShowAllLabel}" />
             </Button>
           </StackPanel>
 
           <!-- ── Jobs attached to this chat (each jumps straight to the job in Jobs) ── -->
           <views:WorkspaceSectionView x:Name="WsJobs"
-                                      IsVisible="{Binding WorkspaceJobs.IsShown}"
-                                      Title="{loc:Str Workspace_Jobs}"
+                                      IsVisible="{Binding Jobs.IsShown}"
+                                      Title="{ui:Str Workspace_Jobs}"
                                       Icon="{x:Static vm:WorkspaceIcons.Clock}"
-                                      Section="{Binding WorkspaceJobs}">
+                                      Section="{Binding Jobs}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:WorkspaceJobItem">
+              <DataTemplate DataType="ui:IWorkspaceJob">
                 <Button Classes="ws-row" x:Name="WsJobRow" Command="{Binding OpenCommand}"
                         AutomationProperties.Name="{Binding Name}"
-                        AutomationProperties.HelpText="{loc:Str JobWake_OpenJob}">
+                        AutomationProperties.HelpText="{ui:Str JobWake_OpenJob}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="ws-tile"
                             Classes.accent="{Binding IsActiveTile}"
@@ -769,35 +779,36 @@
           </views:WorkspaceSectionView>
 
           <!-- ── Git changes: summary card opens the review page; rows open one file ── -->
-          <StackPanel IsVisible="{Binding ShowWorkspaceGit}" Spacing="4">
+          <StackPanel IsVisible="{Binding ShowGit}" Spacing="4">
             <Button x:Name="WsGitCard" Classes="ws-card"
-                    Command="{Binding ShowGitChangesCommand}"
-                    ToolTip.Tip="{loc:Str Workspace_OpenGitChanges}"
-                    AutomationProperties.Name="{loc:Str Workspace_OpenGitChanges}">
-              <ContentControl Content="{Binding WorkspaceGit}">
+                    Command="{Binding OpenGitCommand}"
+                    ToolTip.Tip="{ui:Str Workspace_OpenGitChanges}"
+                    AutomationProperties.Name="{ui:Str Workspace_OpenGitChanges}">
+              <ContentControl Content="{Binding Git}">
                 <ContentControl.ContentTemplate>
                   <DataTemplate DataType="vm:GitChangesViewModel">
                     <StackPanel Spacing="9">
-                      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                      <!-- Where it is narrow, the branch gives way before the count. -->
+                      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                         <Border Classes="ws-tile accent">
                           <PathIcon Data="{x:Static vm:WorkspaceIcons.Changes}" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
-                          <TextBlock Classes="ws-kicker" Text="{loc:Str Workspace_GitChanges}" />
+                          <TextBlock Classes="ws-kicker" Text="{ui:Str Workspace_GitChanges}" />
                           <TextBlock Classes="ws-title" Text="{Binding TotalFilesLabel}" />
                         </StackPanel>
-                        <Border Grid.Column="2" Classes="ws-pill" Margin="0,0,8,0"
+                        <Border Grid.Column="2" Classes="ws-pill" Margin="0,0,8,0" HorizontalAlignment="Right"
                                 IsVisible="{Binding HasBranch}"
                                 ToolTip.Tip="{Binding BranchLabel}">
-                          <StackPanel Orientation="Horizontal" Spacing="4">
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
                             <PathIcon Width="12" Height="12" VerticalAlignment="Center"
                                       Foreground="{DynamicResource Brush.TextTertiary}"
                                       Data="{x:Static vm:WorkspaceIcons.Changes}" />
-                            <TextBlock FontFamily="{DynamicResource Font.FamilyMono}" FontSize="11"
+                            <TextBlock Grid.Column="1" FontFamily="{DynamicResource Font.FamilyMono}" FontSize="{DynamicResource Font.SizeWorkspaceSubtitle}"
                                        MaxWidth="96" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.TextSecondary}"
                                        Text="{Binding BranchLabel}" />
-                          </StackPanel>
+                          </Grid>
                         </Border>
                         <PathIcon Grid.Column="3" Classes="ws-chevron" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
                       </Grid>
@@ -821,17 +832,16 @@
                 </ContentControl.ContentTemplate>
               </ContentControl>
             </Button>
-            <ItemsControl ItemsSource="{Binding WorkspaceGitFiles.Items}">
+            <ItemsControl ItemsSource="{Binding GitFiles.Items}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Spacing="1" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:GitFileChangeViewModel">
                   <Button Classes="ws-row" x:Name="WsGitRow" Padding="8,5"
-                          Command="{Binding $parent[views:WorkspaceOverview].((vm:ChatViewModel)DataContext).OpenWorkspaceGitFileCommand}"
+                          Command="{Binding $parent[views:WorkspaceOverview].((vm:WorkspaceOverviewViewModel)DataContext).OpenGitCommand}"
                           CommandParameter="{Binding}"
-                          ToolTip.Tip="{Binding PathTooltip}"
-                          views:FileDrag.FilePath="{Binding FullPath}">
+                          ToolTip.Tip="{Binding PathTooltip}">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                       <Border Classes="ws-git-badge"
                               Classes.added="{Binding IsAdded}"
@@ -853,20 +863,20 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button Classes="ws-more" IsVisible="{Binding WorkspaceGitFiles.HasMore}"
-                    Command="{Binding WorkspaceGitFiles.ShowAllCommand}">
-              <TextBlock Text="{Binding WorkspaceGitFiles.ShowAllLabel}" />
+            <Button Classes="ws-more" IsVisible="{Binding GitFiles.HasMore}"
+                    Command="{Binding GitFiles.ShowAllCommand}">
+              <TextBlock Text="{Binding GitFiles.ShowAllLabel}" />
             </Button>
           </StackPanel>
 
           <!-- ── Apps and canvases tools opened (each opens on the app page) ── -->
           <views:WorkspaceSectionView x:Name="WsApps"
-                                      IsVisible="{Binding WorkspaceApps.IsShown}"
-                                      Title="{loc:Str Workspace_Apps}"
+                                      IsVisible="{Binding Apps.IsShown}"
+                                      Title="{ui:Str Workspace_Apps}"
                                       Icon="{x:Static vm:WorkspaceIcons.Apps}"
-                                      Section="{Binding WorkspaceApps}">
+                                      Section="{Binding Apps}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:EmbeddedAppItem">
+              <DataTemplate DataType="ui:IWorkspaceApp">
                 <Button Classes="ws-row" Command="{Binding OpenCommand}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <PathIcon Classes="ws-section-icon" Data="{x:Static vm:WorkspaceIcons.Apps}" />
@@ -883,48 +893,18 @@
 
           <!-- ── Files Lumi delivered ── -->
           <views:WorkspaceSectionView x:Name="WsFiles"
-                                      IsVisible="{Binding WorkspaceFiles.IsShown}"
-                                      Title="{loc:Str Workspace_Files}"
+                                      IsVisible="{Binding Files.IsShown}"
+                                      Title="{ui:Str Workspace_Files}"
                                       Icon="{x:Static vm:WorkspaceIcons.Files}"
-                                      Section="{Binding WorkspaceFiles}">
+                                      Section="{Binding Files}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:FileAttachmentItem">
+              <DataTemplate DataType="ui:IWorkspaceFile">
                 <Grid ColumnDefinitions="*,Auto">
-                  <Button Classes="ws-row" x:Name="WsFileRow" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding FilePath}"
-                          views:FileDrag.FilePath="{Binding FilePath}">
-                    <Button.ContextMenu>
-                      <ContextMenu x:CompileBindings="False">
-                        <MenuItem Header="{loc:Str FileMenu_Open}" Command="{Binding OpenCommand}">
-                          <MenuItem.Icon>
-                            <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.OpenExternal}" />
-                          </MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{loc:Str FileMenu_ShowInFolder}" Command="{Binding ShowInFolderCommand}">
-                          <MenuItem.Icon>
-                            <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.ShowInFolder}" />
-                          </MenuItem.Icon>
-                        </MenuItem>
-                        <Separator />
-                        <MenuItem Header="{loc:Str FileMenu_Copy}" Command="{Binding CopyCommand}">
-                          <MenuItem.Icon>
-                            <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Copy}" />
-                          </MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{loc:Str FileMenu_CopyPath}" Command="{Binding CopyPathCommand}">
-                          <MenuItem.Icon>
-                            <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Links}" />
-                          </MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{loc:Str FileMenu_CopyName}" Command="{Binding CopyNameCommand}">
-                          <MenuItem.Icon>
-                            <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Rename}" />
-                          </MenuItem.Icon>
-                        </MenuItem>
-                      </ContextMenu>
-                    </Button.ContextMenu>
+                  <Button Classes="ws-row" x:Name="WsFileRow" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding FilePath}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                      <Border Classes="ws-tile" Width="32" Height="32" ClipToBounds="True">
-                        <Image Width="19" Height="19" Source="{Binding IconImage}" Stretch="Uniform" />
+                      <Border Classes="ws-tile file" ClipToBounds="True">
+                        <Image Width="{DynamicResource Size.OverviewFileIcon}" Height="{DynamicResource Size.OverviewFileIcon}"
+                               Source="{Binding IconImage}" Stretch="Uniform" />
                       </Border>
                       <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
                         <TextBlock Classes="ws-row-title" FontWeight="SemiBold" Text="{Binding FileName}" />
@@ -935,9 +915,10 @@
                   </Button>
                   <Button Grid.Column="1" x:Name="WsFilePreviewButton" Classes="file-preview-action" Padding="6" Margin="4,0,2,0"
                           Width="30" Height="28" VerticalAlignment="Center" MinWidth="0" MinHeight="0"
-                          Command="{Binding $parent[views:WorkspaceOverview].((vm:ChatViewModel)DataContext).OpenFilePreviewCommand}"
+                          IsVisible="{Binding PreviewCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                          Command="{Binding PreviewCommand}"
                           CommandParameter="{Binding FilePath}"
-                          ToolTip.Tip="{loc:Str Preview_Open}" AutomationProperties.Name="{loc:Str Preview_Open}">
+                          ToolTip.Tip="{ui:Str Preview_Open}" AutomationProperties.Name="{ui:Str Preview_Open}">
                     <Viewbox Width="16" Height="16">
                       <Canvas Width="16" Height="16" IsHitTestVisible="False">
                         <Path Data="{DynamicResource Icon.FilePreview}"
@@ -953,15 +934,14 @@
 
           <!-- ── Files Lumi created or edited (open the diff) ── -->
           <views:WorkspaceSectionView x:Name="WsEdits"
-                                      IsVisible="{Binding WorkspaceEdits.IsShown}"
-                                      Title="{loc:Str Workspace_Edits}"
+                                      IsVisible="{Binding Edits.IsShown}"
+                                      Title="{ui:Str Workspace_Edits}"
                                       Icon="{x:Static vm:WorkspaceIcons.Edits}"
-                                      Section="{Binding WorkspaceEdits}">
+                                      Section="{Binding Edits}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:FileChangeItem">
+              <DataTemplate DataType="ui:IFileChange">
                 <Button Classes="ws-row" x:Name="WsEditRow" Command="{Binding ShowDiffCommand}"
-                        ToolTip.Tip="{Binding FilePath}"
-                        views:FileDrag.FilePath="{Binding FilePath}">
+                        ToolTip.Tip="{Binding FilePath}">
                   <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                     <Border Classes="ws-tile" Classes.success="{Binding IsCreate}">
                       <Panel>
@@ -984,14 +964,14 @@
 
           <!-- ── Skills Lumi used ── -->
           <views:WorkspaceSectionView x:Name="WsSkills"
-                                      IsVisible="{Binding WorkspaceSkills.IsShown}"
-                                      Title="{loc:Str Workspace_Skills}"
+                                      IsVisible="{Binding Skills.IsShown}"
+                                      Title="{ui:Str Workspace_Skills}"
                                       Icon="{x:Static vm:WorkspaceIcons.Skills}"
-                                      Section="{Binding WorkspaceSkills}">
+                                      Section="{Binding Skills}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:SkillChipItem">
+              <DataTemplate DataType="ui:ISkillChip">
                 <Button Classes="ws-row" x:Name="WsSkillRow" Command="{Binding OpenCommand}"
-                        ToolTip.Tip="{loc:Str Workspace_OpenSkill}">
+                        ToolTip.Tip="{ui:Str Workspace_OpenSkill}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="ws-tile accent">
                       <PathIcon Data="{x:Static vm:WorkspaceIcons.Skills}" />
@@ -1010,12 +990,12 @@
 
           <!-- ── Links in Lumi's answers ── -->
           <views:WorkspaceSectionView x:Name="WsLinks"
-                                      IsVisible="{Binding WorkspaceLinks.IsShown}"
-                                      Title="{loc:Str Workspace_Links}"
+                                      IsVisible="{Binding Links.IsShown}"
+                                      Title="{ui:Str Workspace_Links}"
                                       Icon="{x:Static vm:WorkspaceIcons.Links}"
-                                      Section="{Binding WorkspaceLinks}">
+                                      Section="{Binding Links}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:SourceItem">
+              <DataTemplate DataType="ui:IAnswerSource">
                 <Button Classes="ws-row" x:Name="WsLinkRow" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding Url}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="ws-tile">
@@ -1036,17 +1016,19 @@
 
           <!-- ── Web sources ── -->
           <views:WorkspaceSectionView x:Name="WsSources"
-                                      IsVisible="{Binding WorkspaceSources.IsShown}"
-                                      Title="{loc:Str Workspace_Sources}"
+                                      IsVisible="{Binding Sources.IsShown}"
+                                      Title="{ui:Str Workspace_Sources}"
                                       Icon="{x:Static vm:WorkspaceIcons.Sources}"
-                                      Section="{Binding WorkspaceSources}">
+                                      Section="{Binding Sources}">
             <views:WorkspaceSectionView.ItemTemplate>
-              <DataTemplate DataType="vm:SourceItem">
+              <DataTemplate DataType="ui:IAnswerSource">
                 <Button Classes="ws-row" x:Name="WsSourceRow" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding Url}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Width="26" Height="26" Margin="2,0" VerticalAlignment="Center"
+                    <Border Width="{DynamicResource Size.OverviewSource}" Height="{DynamicResource Size.OverviewSource}"
+                            Margin="2,0" VerticalAlignment="Center"
                             CornerRadius="{DynamicResource Radius.Full}" Background="{Binding AccentBrush}">
-                      <TextBlock Text="{Binding InitialLetter}" FontSize="12" FontWeight="Bold" Foreground="White"
+                      <TextBlock Text="{Binding InitialLetter}" FontSize="{DynamicResource Font.SizeOverviewLabel}"
+                                 FontWeight="Bold" Foreground="White"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
@@ -1062,14 +1044,14 @@
 
           <!-- ── Your messages (jump between asks in long chats) ── -->
           <views:WorkspaceSectionView x:Name="WsMessages"
-                                      IsVisible="{Binding WorkspaceMessages.IsShown}"
-                                      Title="{loc:Str Workspace_Messages}"
+                                      IsVisible="{Binding Messages.IsShown}"
+                                      Title="{ui:Str Workspace_Messages}"
                                       Icon="{x:Static vm:WorkspaceIcons.Messages}"
-                                      Section="{Binding WorkspaceMessages}">
+                                      Section="{Binding Messages}">
             <views:WorkspaceSectionView.ItemTemplate>
               <DataTemplate DataType="vm:WorkspaceUserMessageItem">
                 <Button Classes="ws-row" x:Name="WsMessageRow" Command="{Binding JumpCommand}" IsEnabled="{Binding CanJump}"
-                        ToolTip.Tip="{loc:Str Workspace_JumpToMessage}">
+                        ToolTip.Tip="{ui:Str Workspace_JumpToMessage}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="ws-tile accent ws-number" VerticalAlignment="Top" Margin="0,1,0,0">
                       <TextBlock Text="{Binding NumberLabel}" />
@@ -1089,14 +1071,14 @@
 
           <!-- ── Activity: intents, searches, subagents, questions, errors ── -->
           <views:WorkspaceSectionView x:Name="WsActivity"
-                                      IsVisible="{Binding WorkspaceActivity.IsShown}"
-                                      Title="{loc:Str Workspace_Activity}"
+                                      IsVisible="{Binding Activity.IsShown}"
+                                      Title="{ui:Str Workspace_Activity}"
                                       Icon="{x:Static vm:WorkspaceIcons.Activity}"
-                                      Section="{Binding WorkspaceActivity}">
+                                      Section="{Binding Activity}">
             <views:WorkspaceSectionView.ItemTemplate>
               <DataTemplate DataType="vm:WorkspaceActivityItem">
                 <Button Classes="ws-row" x:Name="WsActivityRow" Command="{Binding JumpCommand}" IsEnabled="{Binding CanJump}"
-                        ToolTip.Tip="{loc:Str Workspace_JumpToStep}">
+                        ToolTip.Tip="{ui:Str Workspace_JumpToStep}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <!-- Calm uniform tile + monochrome icon; semantic color only where it carries meaning -->
                     <Border Classes="ws-tile"

@@ -563,10 +563,12 @@ public sealed class ChatWorkspaceViewTests
 
         chatVm.RebuildTranscript();
 
-        var messages = chatVm.WorkspaceMessages;
+        var messages = chatVm.Workspace.Messages;
+        List<string> jumps = [];
+        chatVm.WorkspaceJumpToTurnRequested += jumps.Add;
         Assert.True(messages.HasItems);
-        Assert.True(chatVm.HasWorkspaceContent);
-        Assert.False(chatVm.ShowWorkspaceEmptyState);
+        Assert.True(chatVm.Workspace.HasContent);
+        Assert.False(chatVm.Workspace.ShowEmptyState);
         Assert.Equal("2", messages.CountLabel);
         // The overview answers "what just happened", so the latest ask leads; numbers stay chronological.
         Assert.Collection(
@@ -577,7 +579,7 @@ public sealed class ChatWorkspaceViewTests
                 Assert.Equal("Second prompt about auth", second.Preview);
                 Assert.Contains("1 skill", second.MetaText);
                 Assert.True(second.CanJump);
-                Assert.Equal($"turn:message:{secondId}", second.TargetTurnStableId);
+                second.JumpCommand.Execute(null);
             },
             first =>
             {
@@ -585,24 +587,26 @@ public sealed class ChatWorkspaceViewTests
                 Assert.Equal("First prompt with another line", first.Preview);
                 Assert.Contains("1 file", first.MetaText);
                 Assert.True(first.CanJump);
-                Assert.Equal($"turn:message:{firstId}", first.TargetTurnStableId);
+                first.JumpCommand.Execute(null);
             });
+        Assert.Equal([$"turn:message:{secondId}", $"turn:message:{firstId}"], jumps);
+        Assert.Equal([secondId, firstId], messages.Items.Select(static message => message.Message.Id));
 
-        chatVm.WorkspaceSearchText = "auth";
+        chatVm.Workspace.SearchText = "auth";
 
         Assert.Equal("#2", Assert.Single(messages.Items).NumberLabel);
         Assert.Equal("1", messages.CountLabel);
-        Assert.False(chatVm.WorkspaceSearchHasNoMatches);
+        Assert.False(chatVm.Workspace.SearchHasNoMatches);
 
-        chatVm.WorkspaceSearchText = "nothing matches this";
+        chatVm.Workspace.SearchText = "nothing matches this";
 
         Assert.False(messages.HasItems);
-        Assert.True(chatVm.WorkspaceSearchHasNoMatches);
+        Assert.True(chatVm.Workspace.SearchHasNoMatches);
 
-        chatVm.ClearWorkspaceSearchCommand.Execute(null);
+        chatVm.Workspace.ClearSearchCommand.Execute(null);
 
         Assert.Equal(2, messages.Items.Count);
-        Assert.False(chatVm.WorkspaceSearchHasNoMatches);
+        Assert.False(chatVm.Workspace.SearchHasNoMatches);
     }
 
     [Fact]
@@ -619,16 +623,16 @@ public sealed class ChatWorkspaceViewTests
         }));
         chatVm.RebuildTranscript();
 
-        Assert.True(chatVm.WorkspaceMessages.HasItems);
-        Assert.Single(chatVm.WorkspaceMessages.Items);
+        Assert.True(chatVm.Workspace.Messages.HasItems);
+        Assert.Single(chatVm.Workspace.Messages.Items);
 
         chatVm.Messages.Clear();
 
-        Assert.False(chatVm.WorkspaceMessages.HasItems);
-        Assert.False(chatVm.HasWorkspaceContent);
-        Assert.True(chatVm.ShowWorkspaceEmptyState);
-        Assert.Empty(chatVm.WorkspaceMessages.Items);
-        Assert.Equal("0", chatVm.WorkspaceMessages.CountLabel);
+        Assert.False(chatVm.Workspace.Messages.HasItems);
+        Assert.False(chatVm.Workspace.HasContent);
+        Assert.True(chatVm.Workspace.ShowEmptyState);
+        Assert.Empty(chatVm.Workspace.Messages.Items);
+        Assert.Equal("0", chatVm.Workspace.Messages.CountLabel);
     }
 
     [Fact]
@@ -664,9 +668,9 @@ public sealed class ChatWorkspaceViewTests
 
         chatVm.RebuildTranscript();
 
-        var links = chatVm.WorkspaceLinks;
+        var links = chatVm.Workspace.Links;
         Assert.True(links.HasItems);
-        Assert.True(chatVm.HasWorkspaceContent);
+        Assert.True(chatVm.Workspace.HasContent);
         Assert.Equal("3", links.CountLabel);
         Assert.Collection(
             links.Items,
@@ -687,7 +691,7 @@ public sealed class ChatWorkspaceViewTests
                 Assert.Equal("https://example.com/lumi/guide", guide.Url);
             });
 
-        chatVm.WorkspaceSearchText = "github";
+        chatVm.Workspace.SearchText = "github";
 
         Assert.Equal("github.com", Assert.Single(links.Items).Domain);
 
@@ -712,27 +716,27 @@ public sealed class ChatWorkspaceViewTests
         chatVm.Messages.Add(assistantVm);
 
         chatVm.RebuildTranscript();
-        var firstCachedItem = Assert.Single(chatVm.WorkspaceLinks.Items);
+        var firstCachedItem = Assert.Single(chatVm.Workspace.Links.Items);
 
         chatVm.RebuildWorkspacePanel();
 
-        Assert.Same(firstCachedItem, Assert.Single(chatVm.WorkspaceLinks.Items));
+        Assert.Same(firstCachedItem, Assert.Single(chatVm.Workspace.Links.Items));
 
         assistantVm.Message.Content += "\n[Second](https://example.com/second)";
         assistantVm.NotifyContentChanged();
         chatVm.RebuildWorkspacePanel();
 
-        Assert.Equal(2, chatVm.WorkspaceLinks.Items.Count);
-        var updatedFirst = chatVm.WorkspaceLinks.Items.Single(link => link.Url == "https://example.com/first");
+        Assert.Equal(2, chatVm.Workspace.Links.Items.Count);
+        var updatedFirst = chatVm.Workspace.Links.Items.Single(link => link.Url == "https://example.com/first");
         Assert.NotSame(firstCachedItem, updatedFirst);
 
         chatVm.Messages.Clear();
-        Assert.Empty(chatVm.WorkspaceLinks.Items);
+        Assert.Empty(chatVm.Workspace.Links.Items);
 
         chatVm.Messages.Add(assistantVm);
         chatVm.RebuildWorkspacePanel();
 
-        Assert.NotSame(updatedFirst, chatVm.WorkspaceLinks.Items.Single(link => link.Url == "https://example.com/first"));
+        Assert.NotSame(updatedFirst, chatVm.Workspace.Links.Items.Single(link => link.Url == "https://example.com/first"));
     }
 
     [Fact]
@@ -768,12 +772,12 @@ public sealed class ChatWorkspaceViewTests
         Assert.Contains("UseShellChrome=\"{Binding UseChatIslandChrome", workspaceXaml);
         Assert.Contains("<views:WorkspaceOverview x:Name=\"WorkspaceOverview\"", workspaceXaml);
         Assert.Contains("x:Name=\"WorkspacePageHost\"", workspaceXaml);
-        var overviewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "WorkspaceOverview.axaml"));
-        Assert.Contains("Section=\"{Binding WorkspaceLinks}\"", overviewXaml);
-        Assert.Contains("Section=\"{Binding WorkspaceMessages}\"", overviewXaml);
-        Assert.Contains("Command=\"{Binding OpenWorkspacePlanCommand}\"", overviewXaml);
-        Assert.Contains("Command=\"{Binding OpenWorkspaceAgentsCommand}\"", overviewXaml);
-        Assert.Contains("Command=\"{Binding ShowGitChangesCommand}\"", overviewXaml);
+        var overviewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi.UI", "Controls", "WorkspaceOverview.axaml"));
+        Assert.Contains("Section=\"{Binding Links}\"", overviewXaml);
+        Assert.Contains("Section=\"{Binding Messages}\"", overviewXaml);
+        Assert.Contains("Command=\"{Binding OpenPlanCommand}\"", overviewXaml);
+        Assert.Contains("Command=\"{Binding OpenAgentsCommand}\"", overviewXaml);
+        Assert.Contains("Command=\"{Binding OpenGitCommand}\"", overviewXaml);
         var chatViewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatView.axaml"));
         Assert.Contains("StrataChatShell.flat-window /template/ Border#PART_Root", chatViewXaml);
         Assert.Contains("StrataChatShell.flat-window /template/ Border#PART_HeaderChrome", chatViewXaml);

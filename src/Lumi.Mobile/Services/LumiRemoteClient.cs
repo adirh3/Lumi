@@ -598,6 +598,23 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             ? details.Checkout
             : null;
 
+    public bool SupportsWorkspace => _capabilities.Contains(RemoteProtocol.Capabilities.WorkspaceV1);
+
+    /// <summary>A chat's Workspace, or what one of its rows opens (<see cref="IRemoteChatDetailsSink.GetWorkspaceAsync"/>).</summary>
+    public async Task<RemoteChatDetails?> GetWorkspaceAsync(
+        Guid chatId, string part, string? item, string? known, CancellationToken cancellationToken)
+    {
+        if (!SupportsWorkspace || BaseUrl is not { Length: > 0 })
+            return null;
+
+        var route = $"{RemoteProtocol.Routes.ChatDetails}?chatId={chatId}&part={part}";
+        if (item is not null)
+            route += $"&item={Uri.EscapeDataString(item)}";
+        if (known is not null)
+            route += $"&known={Uri.EscapeDataString(known)}";
+        return await GetChatDetailsAsync(route, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<RemoteChatDetails?> GetChatDetailsAsync(string route, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
@@ -1159,12 +1176,20 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     internal bool SupportsFilePreview => _capabilities.Contains(RemoteProtocol.Capabilities.FilePreviewV1);
 
-    private static string FileRoute(Guid chatId, Guid messageId, int? index) =>
-        $"{RemoteProtocol.Routes.File}?chatId={chatId}&messageId={messageId}"
+    private static string FileRoute(Guid chatId, Guid id, int? index, bool workspace = false) =>
+        $"{RemoteProtocol.Routes.File}?chatId={chatId}&{(workspace ? "workspaceFileId" : "messageId")}={id}"
         + (index is null ? "" : FormattableString.Invariant($"&attachmentIndex={index}"));
 
-    internal Task<RemoteFileAssets?> ReadFileAssetsAsync(Guid chatId, Guid messageId, int? index, CancellationToken token) =>
-        GetAsync(FileRoute(chatId, messageId, index) + "&assets=1", RemoteJsonContext.Default.RemoteFileAssets, token,
+    internal Task<string?> DownloadWorkspaceFileAsync(Guid chatId, Guid id, string name, CancellationToken token)
+    {
+        var route = FileRoute(chatId, id, index: null, workspace: true);
+        var desktop = IsDesktop && SupportsFilePreview;
+        return DownloadFileAsync(desktop ? route + "&desktop=1" : route, chatId, id, name, preferLocalFile: true, token,
+            desktop ? RemoteProtocol.MaxDesktopPreviewBytes : RemoteProtocol.MaxDownloadBytes);
+    }
+
+    internal Task<RemoteFileAssets?> ReadFileAssetsAsync(Guid chatId, Guid messageId, int? index, CancellationToken token, bool workspace = false) =>
+        GetAsync(FileRoute(chatId, messageId, index, workspace) + "&assets=1", RemoteJsonContext.Default.RemoteFileAssets, token,
             isSideRequest: true);
 
     internal Task<string?> DownloadBrowserFileAsync(Guid chatId, RemoteBrowserDownload file, CancellationToken token) =>
@@ -2654,6 +2679,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.File => RemoteFileAssets.MaxJsonBytes,
         RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
+        RemoteProtocol.Routes.ChatDetails => RemoteProtocol.MaxChatDetailsJsonBytes,
         RemoteProtocol.Routes.Sources => RemoteProtocol.MobileTranscriptJsonByteLimit,
         // An opened fold holds as much of a turn as a transcript can.
         RemoteProtocol.Routes.Transcript or RemoteProtocol.Routes.Activity => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,

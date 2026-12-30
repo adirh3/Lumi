@@ -1974,15 +1974,15 @@ public sealed class ChatViewScrollBehaviorTests
         await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
         {
             var shell = view.FindControl<StrataChatShell>("ChatShell")!;
-            await WaitForAsync(() => vm.WorkspaceActivity.Items.Any(row => row.IsQuestion));
-            var question = vm.WorkspaceActivity.Items.Single(row => row.IsQuestion);
+            await WaitForAsync(() => vm.Workspace.Activity.Items.Any(row => row.IsQuestion));
+            var question = vm.Workspace.Activity.Items.Single(row => row.IsQuestion);
             question.JumpCommand.Execute(null);
             await WaitForAsync(() => view.GetVisualDescendants().OfType<StrataQuestionCard>().Any(card => card.IsEffectivelyVisible));
             await SettleAsync(vm, view);
             var card = view.GetVisualDescendants().OfType<StrataQuestionCard>().Single(c => c.IsEffectivelyVisible);
             Assert.InRange(card.TranslatePoint(default, viewer)!.Value.Y, shell.ReadingLineInset - 8, shell.ReadingLineInset + 8);
 
-            var search = vm.WorkspaceActivity.Items.Single(row => row.Title == "orchard opening hours");
+            var search = vm.Workspace.Activity.Items.Single(row => row.Title == "orchard opening hours");
             search.JumpCommand.Execute(null);
             Control? Step() => view.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
                 c.IsEffectivelyVisible && c.Bounds.Height > 0 && c.DataContext is ToolCallItemBase { StableId: "tool:orchard" });

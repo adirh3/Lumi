@@ -2,6 +2,7 @@ using System.Windows.Input;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Features;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -43,7 +44,8 @@ public sealed record MessageSource
 // The parts of a message, as the shared templates (Lumi.UI) draw them.
 
 /// <summary>A file the user attached, or one Lumi made.</summary>
-public sealed class FileChipViewModel(RemoteAttachment file) : ObservableObject, IFileChip
+/// <param name="open">What its row in the Workspace does. The chat opens the chips under its messages itself.</param>
+public sealed class FileChipViewModel(RemoteAttachment file, Action<RemoteAttachment>? open = null) : ObservableObject, IWorkspaceFile
 {
     private IImage? _icon;
 
@@ -61,15 +63,20 @@ public sealed class FileChipViewModel(RemoteAttachment file) : ObservableObject,
     public bool IsPreviewable => File is { MessageId: not null, AttachmentIndex: null };
     public bool IsEdited => false;
 
+    // Where it is on the PC stays there.
+    string IWorkspaceFile.FilePath => FileName;
+    public ICommand OpenCommand { get; } = MessageSource.CommandFor(open, file) ?? NoCommand.Instance;
+    ICommand? IWorkspaceFile.PreviewCommand => null;
+
     internal static IReadOnlyList<FileChipViewModel> From(IEnumerable<RemoteAttachment> files) =>
         files.Select(static file => new FileChipViewModel(file)).ToList();
 }
 
-public sealed class SkillChipViewModel(string name, string? description) : ISkillChip
+public sealed class SkillChipViewModel(string name, string? description, Action<string>? open = null) : ISkillChip
 {
     public string Name => name;
     public string? Description => description;
-    public ICommand? OpenCommand => null;
+    public ICommand? OpenCommand { get; } = MessageSource.CommandFor(open, name);
 }
 
 public sealed class ChatChipViewModel(Guid chatId, string? title, Action<Guid, string>? open) : IChatChip
@@ -83,8 +90,8 @@ public sealed class MessageSenderViewModel(Guid? chatId, string sentAs, Action<G
 {
     public Guid? ChatId => chatId;
     public string SentAs => sentAs;
-    public string Title => sentAs.Length > 0 ? sentAs : Strings.Get("SentFromAnotherChat");
-    public string? Caption => sentAs.Length > 0 ? Strings.Get("SentFromAnotherChat") : null;
+    public string Title => sentAs.Length > 0 ? sentAs : Strings.Get("Chat_SentFromAnotherChat");
+    public string? Caption => sentAs.Length > 0 ? Strings.Get("Chat_SentFromAnotherChat") : null;
     public bool CanOpen => OpenCommand is not null;
     public ICommand? OpenCommand { get; } = chatId is { } id && open is not null ? new RelayCommand(() => open(id, sentAs)) : null;
 }
@@ -94,12 +101,14 @@ public sealed record RunOptionBadge(string Id, string Label, string IconKey) : I
     public bool IsAutopilot => Id == RemoteProtocol.RunOptions.Autopilot;
     public bool IsParallel => Id == RemoteProtocol.RunOptions.Parallel;
     public bool IsResearch => Id == RemoteProtocol.RunOptions.Research;
+    public bool IsChatStrategy => Id == MobileStrategies.Id;
 
     public static RunOptionBadge? FromId(string? raw) => RemoteProtocol.RunOptions.Canonicalize(raw) switch
     {
         RemoteProtocol.RunOptions.Autopilot => new(RemoteProtocol.RunOptions.Autopilot, Strings.Get("Autopilot"), TranscriptIcons.Bolt),
         RemoteProtocol.RunOptions.Parallel => new(RemoteProtocol.RunOptions.Parallel, Strings.Get("Parallel"), TranscriptIcons.Branch),
         RemoteProtocol.RunOptions.Research => new(RemoteProtocol.RunOptions.Research, Strings.Get("Research"), TranscriptIcons.Search),
+        MobileStrategies.Id => MobileStrategies.Badge,
         _ => null
     };
 }

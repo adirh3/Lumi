@@ -4,10 +4,10 @@
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:vm="using:Lumi.Features.Factory"
              xmlns:lc="using:Lumi.Views.Controls"
-             xmlns:loc="using:Lumi.Localization"
-             xmlns:views="using:Lumi.Features.Factory"
+             xmlns:ui="using:Lumi.UI"
+             xmlns:nav="using:Lumi.ViewModels"
              x:Class="Lumi.Features.Factory.FactoryView"
-             x:DataType="vm:FactoryViewModel"
+             x:DataType="vm:FactoryPage"
              x:CompileBindings="True">
 
   <!-- The Workspace's Factory page: what the goal is, who is working on it, what the user gets and in what order,
@@ -31,7 +31,7 @@
               Classes.blocked="{Binding IsBlocked}"
               Classes.planned="{Binding IsPlanned}"
               Classes.done="{Binding IsDone}"
-              Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
+              Command="{Binding $self.(nav:WorkspaceNavigation.OpenChat)}"
               CommandParameter="{Binding Owner}"
               AutomationProperties.Name="{Binding Title}">
         <Grid ColumnDefinitions="20,*,Auto,Auto" ColumnSpacing="9">
@@ -42,7 +42,7 @@
           </Panel>
           <sc:StrataLineIcon Classes="check done" Data="{x:Static sc:StrataIcons.Check}" IsVisible="{Binding IsDone}" />
           <TextBlock Grid.Column="1" Classes="work-title" Text="{Binding Title}" />
-          <TextBlock Grid.Column="2" Classes="blocked-label" Text="{loc:Str Factory_Blocked}" IsVisible="{Binding IsBlocked}" />
+          <TextBlock Grid.Column="2" Classes="blocked-label" Text="{ui:Str Factory_Blocked}" IsVisible="{Binding IsBlocked}" />
           <lc:ChatBadgeTile Grid.Column="3" Face="{Binding Face}" />
         </Grid>
       </Button>
@@ -51,7 +51,7 @@
 
   <UserControl.Styles>
     <Style Selector="#FactoryPage TextBlock.label">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryLabel}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="Margin" Value="0,0,0,6" />
@@ -78,10 +78,10 @@
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="8,5" />
       <Setter Property="Margin" Value="-8,0" />
-      <Setter Property="MinHeight" Value="33" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.FactoryRow}" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryRow}" />
       <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="Template">
@@ -118,10 +118,10 @@
       <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
     </Style>
     <Style Selector="#FactoryPage Button.manager">
-      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.FactoryLink}" />
       <Setter Property="Padding" Value="8,3" />
       <Setter Property="Margin" Value="0,-4,-8,2" />
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryLabel}" />
       <Setter Property="HorizontalAlignment" Value="Right" />
     </Style>
     <Style Selector="#FactoryPage Button.manager:disabled">
@@ -169,7 +169,7 @@
       <Setter Property="Fill" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
     <Style Selector="#FactoryPage TextBlock.blocked-label">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryLabel}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
@@ -229,8 +229,8 @@
       <Setter Property="FlowDirection" Value="LeftToRight" />
     </Style>
     <Style Selector="#FactoryPage TextBlock.delivery-title">
-      <Setter Property="FontSize" Value="14.5" />
-      <Setter Property="LineHeight" Value="23" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryDelivery}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightFactoryDelivery}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
@@ -238,13 +238,13 @@
       <Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="#FactoryPage TextBlock.quiet">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryLabel}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
     <Style Selector="#FactoryPage TextBlock.about">
-      <Setter Property="FontSize" Value="13.5" />
-      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryRow}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightFactoryRow}" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Margin" Value="0,-2,0,8" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
@@ -252,9 +252,9 @@
     <Style Selector="#FactoryPage Button.file">
       <Setter Property="Padding" Value="9,6,11,6" />
       <Setter Property="Margin" Value="0,0,6,6" />
-      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.FactoryLink}" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeFactoryFile}" />
       <Setter Property="FontWeight" Value="Normal" />
     </Style>
 
@@ -280,21 +280,21 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer Classes="hover-scroll mobile-scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <Grid x:Name="FactoryPage" Classes.paused="{Binding IsPaused}"
           MaxWidth="1080" Margin="20,18,20,28"
           ColumnDefinitions="3*,56,2*" RowDefinitions="Auto,Auto,Auto,*">
 
       <StackPanel Grid.ColumnSpan="3">
         <Panel>
-          <TextBlock Classes="label" Text="{loc:Str Factory_Goal}" />
+          <TextBlock Classes="label" Text="{ui:Str Factory_Goal}" />
           <Button x:Name="FactoryManagerButton" Classes="factory-row manager"
-                  Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
+                  Command="{Binding $self.(nav:WorkspaceNavigation.OpenChat)}"
                   CommandParameter="{Binding Key}"
-                  AutomationProperties.Name="{loc:Str Factory_Manager}">
+                  AutomationProperties.Name="{ui:Str Factory_Manager}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Image Source="{DynamicResource Image.LumiMark}" Width="15" Height="15" />
-              <TextBlock Text="{loc:Str Factory_Manager}" VerticalAlignment="Center" />
+              <TextBlock Text="{ui:Str Factory_Manager}" VerticalAlignment="Center" />
               <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2" Foreground="{DynamicResource Brush.TextTertiary}"
                                  Data="{x:Static sc:StrataIcons.ChevronRight}" />
             </StackPanel>
@@ -304,7 +304,7 @@
       </StackPanel>
 
       <StackPanel x:Name="FactoryWorkers" Grid.Row="1" Classes="section" IsVisible="{Binding HasWorkers}">
-        <TextBlock Classes="label" Text="{loc:Str Factory_Workers}" />
+        <TextBlock Classes="label" Text="{ui:Str Factory_Workers}" />
         <ScrollViewer x:Name="FactoryWorkersScroller" MaxHeight="200" Margin="-8,0"
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
           <ItemsControl ItemsSource="{Binding Workers}" Margin="8,0">
@@ -312,9 +312,9 @@
               <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:FactoryWorkerRow">
+              <DataTemplate x:DataType="vm:FactoryWorker">
                 <Button Classes="factory-row worker"
-                        Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
+                        Command="{Binding $self.(nav:WorkspaceNavigation.OpenChat)}"
                         CommandParameter="{Binding Id}"
                         AutomationProperties.Name="{Binding Title}"
                         AutomationProperties.HelpText="{Binding Activity}">
@@ -338,10 +338,10 @@
 
       <StackPanel x:Name="FactoryDeliveries" Classes="section">
         <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock Classes="label" Text="{loc:Str Factory_Deliveries}" />
+          <TextBlock Classes="label" Text="{ui:Str Factory_Deliveries}" />
           <TextBlock Classes="quiet" Margin="0,0,0,6" Text="{Binding DeliveriesSummary}" />
         </StackPanel>
-        <TextBlock Classes="about" Margin="0,2,0,0" Text="{loc:Str Factory_NoDeliveries}" IsVisible="{Binding !HasDeliveries}" />
+        <TextBlock Classes="about" Margin="0,2,0,0" Text="{ui:Str Factory_NoDeliveries}" IsVisible="{Binding !HasDeliveries}" />
         <ItemsControl ItemsSource="{Binding Deliveries}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:FactoryDeliveryRow">
@@ -382,13 +382,13 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:FactoryFileRow">
                         <Button Classes="file"
-                                Command="{Binding $parent[views:FactoryView].Chat?.OpenFilePreviewCommand}"
-                                CommandParameter="{Binding Path}"
+                                Command="{Binding $self.(nav:WorkspaceNavigation.OpenFile)}"
+                                CommandParameter="{Binding Source}"
                                 AutomationProperties.Name="{Binding Name}">
                           <StackPanel Orientation="Horizontal" Spacing="8">
                             <sc:StrataLineIcon Width="16" Height="16" Foreground="{DynamicResource Brush.AccentDefault}"
                                                Data="{x:Static sc:StrataIcons.Document}" />
-                            <TextBlock Text="{Binding Name}" />
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
                         </Button>
                       </DataTemplate>
@@ -424,7 +424,7 @@
         </ItemsControl>
 
         <StackPanel IsVisible="{Binding HasOtherWork}" Margin="0,16,0,0">
-          <TextBlock Classes="label" Text="{loc:Str Factory_OtherWork}" />
+          <TextBlock Classes="label" Text="{ui:Str Factory_OtherWork}" />
           <Border Classes="box">
             <ItemsControl ItemsSource="{Binding OtherWork}" ItemTemplate="{StaticResource Factory.WorkRow}" />
           </Border>
@@ -432,12 +432,13 @@
       </StackPanel>
 
       <StackPanel x:Name="FactoryDecisions" Grid.Row="3" Classes="section" IsVisible="{Binding HasDecisions}">
-        <TextBlock Classes="label" Text="{loc:Str Factory_Decisions}" />
+        <TextBlock Classes="label" Text="{ui:Str Factory_Decisions}" />
         <ItemsControl ItemsSource="{Binding Decisions}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:FactoryDecisionRow">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="11" MinHeight="33">
-                <TextBlock FontSize="13.5" LineHeight="20" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,5" Text="{Binding Title}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="11" MinHeight="{DynamicResource Size.FactoryRow}">
+                <TextBlock FontSize="{DynamicResource Font.SizeFactoryRow}" LineHeight="{DynamicResource Font.LineHeightFactoryRow}"
+                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,5" Text="{Binding Title}" />
                 <lc:ChatBadgeTile Grid.Column="1" Face="{Binding Face}" />
               </Grid>
             </DataTemplate>

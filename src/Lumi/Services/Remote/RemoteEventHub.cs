@@ -658,6 +658,16 @@ internal sealed class RemoteEventHub : IDisposable
             MarkChatsDirty();
         }
         MarkStatusDirty(chatId);
+        // A participant's state is also on the other participants' headers. Only refresh chats
+        // someone is following, never open the family's pages to find them.
+        if (!_clients.IsEmpty && _dataStore.FindChat(chatId) is { } changed && _main.ChatVM.Strategies?.For(changed) is { } strategy)
+        {
+            foreach (var client in _clients.Values)
+                if (ObservedChatId(client.SnapshotSubscription()) is { } id && id != chatId
+                    && _dataStore.FindChat(id) is { } other && (other.ParentChatId ?? id) == (changed.ParentChatId ?? chatId)
+                    && _main.ChatVM.Strategies.For(other) == strategy)
+                    _statusDirtyChatIds.Add(id);
+        }
         // A reply read leaves the chats the new chat says need the user.
         MarkNeedsYouDirty();
         MarkLinkedChatDirty(chatId);
@@ -789,6 +799,7 @@ internal sealed class RemoteEventHub : IDisposable
             case nameof(ChatViewModel.SelectedAgentName):
             case nameof(ChatViewModel.SelectedAgentGlyph):
             case nameof(ChatViewModel.SelectedProjectName):
+            case nameof(ChatViewModel.StrategyPage):
             case nameof(ChatViewModel.ComposerRunOptions):
                 MarkStatusDirty(observer.Surface.CurrentChat?.Id);
                 break;

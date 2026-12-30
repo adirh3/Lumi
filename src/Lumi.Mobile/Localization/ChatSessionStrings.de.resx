@@ -97,7 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Dieses Gespräch wird von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
-  <data name="SentFromAnotherChat" xml:space="preserve"><value>Aus einem anderen Chat</value></data>
+  <data name="Chat_SentFromAnotherChat" xml:space="preserve"><value>Aus einem anderen Chat</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Unter-Chat von {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Dieses Gespräch und sein Unter-Chat werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Dieses Gespräch und seine {0} Unter-Chats werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
@@ -1230,6 +1230,72 @@
   <data name="Subagent_ShowFullTask" xml:space="preserve"><value>Ganze Aufgabe anzeigen</value></data>
   <data name="Workspace_PlanProgress" xml:space="preserve"><value>{0} von {1} fertig</value></data>
   <data name="Workspace_Agents" xml:space="preserve"><value>Agenten</value></data>
+  <data name="Jobs_StatePaused" xml:space="preserve"><value>Pausiert</value></data>
+  <data name="Subagent_StatusInterrupted" xml:space="preserve"><value>Unterbrochen</value></data>
+  <data name="Factory_Title" xml:space="preserve"><value>Factory</value></data>
+  <data name="Factory_Strategy" xml:space="preserve"><value>Ein großes Ziel mit einem Team aus Chats erreichen</value></data>
+  <data name="Factory_RequiresPause" xml:space="preserve"><value>Wähle für Factory ein Modell, das sich pausieren lässt.</value></data>
+  <data name="Factory_Unavailable" xml:space="preserve"><value>Factory startet in einem eigenen Chat. Öffne einen neuen Chat oder nutze einen Hauptchat, der noch keine Factory leitet.</value></data>
+  <data name="Factory_Goal" xml:space="preserve"><value>Ziel</value></data>
+  <data name="Factory_Manager" xml:space="preserve"><value>Leitung</value></data>
+  <data name="Factory_Workers" xml:space="preserve"><value>Team</value></data>
+  <data name="Factory_Deliveries" xml:space="preserve"><value>Lieferungen</value></data>
+  <data name="Factory_Decisions" xml:space="preserve"><value>Entscheidungen</value></data>
+  <data name="Factory_OtherWork" xml:space="preserve"><value>Weitere Arbeit</value></data>
+  <data name="Factory_NoDeliveries" xml:space="preserve"><value>Was du bekommst, Schritt für Schritt. Es füllt sich, während wir reden.</value></data>
+  <data name="Factory_NothingRunning" xml:space="preserve"><value>Noch läuft nichts</value></data>
+  <data name="Factory_Interrupted" xml:space="preserve"><value>Arbeit unterbrochen</value></data>
+  <data name="Factory_InterruptedDescription" xml:space="preserve"><value>Mach weiter, und das Team setzt dort an, wo es aufgehört hat.</value></data>
+  <data name="Factory_DeliveredCount" xml:space="preserve"><value>{0} von {1} geliefert</value></data>
+  <data name="Factory_WorkProgress" xml:space="preserve"><value>{0} von {1}</value></data>
+  <data name="Factory_DoneCount" xml:space="preserve"><value>{0} erledigt</value></data>
+  <data name="Factory_Blocked" xml:space="preserve"><value>Blockiert</value></data>
+  <data name="Factory_WorkingCount" xml:space="preserve"><value>{0} bei der Arbeit</value></data>
+  <data name="Workspace_Title" xml:space="preserve"><value>Arbeitsbereich</value></data>
+  <data name="Workspace_Close" xml:space="preserve"><value>Arbeitsbereich schließen</value></data>
+  <data name="Workspace_EmptyTitle" xml:space="preserve"><value>Hier ist noch nichts</value></data>
+  <data name="Workspace_EmptyBody" xml:space="preserve"><value>Pläne, Agenten, Dateien, Änderungen, Links und Aktivitäten dieses Chats sammeln sich hier, während Lumi arbeitet.</value></data>
+  <data name="Workspace_SearchPlaceholder" xml:space="preserve"><value>Alles in diesem Chat durchsuchen…</value></data>
+  <data name="Workspace_ClearSearch" xml:space="preserve"><value>Suche löschen</value></data>
+  <data name="Workspace_NoMatchesTitle" xml:space="preserve"><value>Keine Treffer</value></data>
+  <data name="Workspace_NoMatchesBody" xml:space="preserve"><value>Versuche einen anderen Suchbegriff.</value></data>
+  <data name="Workspace_ShowAll" xml:space="preserve"><value>Alle {0} anzeigen</value></data>
+  <data name="Workspace_All" xml:space="preserve"><value>Alle</value></data>
+  <data name="Workspace_Plan" xml:space="preserve"><value>Plan</value></data>
+  <data name="Workspace_OpenPlan" xml:space="preserve"><value>Vollständigen Plan öffnen</value></data>
+  <data name="Plan_Title" xml:space="preserve"><value>Plan</value></data>
+  <data name="Workspace_OpenAgents" xml:space="preserve"><value>Alle Agenten dieses Chats ansehen</value></data>
+  <data name="Workspace_Jobs" xml:space="preserve"><value>Aufträge</value></data>
+  <data name="Workspace_Changes" xml:space="preserve"><value>Änderungen</value></data>
+  <data name="Workspace_OpenGitChanges" xml:space="preserve"><value>Alle Änderungen prüfen</value></data>
+  <data name="Workspace_Apps" xml:space="preserve"><value>Apps &amp; Canvases</value></data>
+  <data name="Workspace_Files" xml:space="preserve"><value>Dateien</value></data>
+  <data name="Workspace_Edits" xml:space="preserve"><value>Bearbeitungen</value></data>
+  <data name="Workspace_Skills" xml:space="preserve"><value>Fähigkeiten</value></data>
+  <data name="Workspace_Skill" xml:space="preserve"><value>Fähigkeit</value></data>
+  <data name="Workspace_OpenSkill" xml:space="preserve"><value>Fähigkeit öffnen</value></data>
+  <data name="Workspace_Links" xml:space="preserve"><value>Links</value></data>
+  <data name="Workspace_Sources" xml:space="preserve"><value>Quellen</value></data>
+  <data name="Workspace_Messages" xml:space="preserve"><value>Nachrichten</value></data>
+  <data name="Workspace_JumpToMessage" xml:space="preserve"><value>Zu dieser Nachricht springen</value></data>
+  <data name="Workspace_Activity" xml:space="preserve"><value>Aktivität</value></data>
+  <data name="Workspace_JumpToStep" xml:space="preserve"><value>Zu dieser Stelle im Chat springen</value></data>
+  <data name="Workspace_ActivityIntent" xml:space="preserve"><value>Absicht</value></data>
+  <data name="Workspace_ActivitySearch" xml:space="preserve"><value>Websuche</value></data>
+  <data name="Workspace_ActivitySubagent" xml:space="preserve"><value>Unteragent</value></data>
+  <data name="Workspace_ActivityQuestion" xml:space="preserve"><value>Frage</value></data>
+  <data name="Workspace_ActivityError" xml:space="preserve"><value>Fehler</value></data>
+  <data name="Workspace_OneAttachedFile" xml:space="preserve"><value>1 angehängte Datei</value></data>
+  <data name="Workspace_AttachedFiles" xml:space="preserve"><value>{0} angehängte Dateien</value></data>
+  <data name="Workspace_EmptyMessage" xml:space="preserve"><value>Leere Nachricht</value></data>
+  <data name="Workspace_OneFile" xml:space="preserve"><value>1 Datei</value></data>
+  <data name="Workspace_FileCount" xml:space="preserve"><value>{0} Dateien</value></data>
+  <data name="Workspace_OneSkill" xml:space="preserve"><value>1 Fähigkeit</value></data>
+  <data name="Workspace_SkillCount" xml:space="preserve"><value>{0} Fähigkeiten</value></data>
+  <data name="Workspace_UserMessage" xml:space="preserve"><value>Nutzernachricht</value></data>
+  <data name="Browser_Title" xml:space="preserve"><value>Browser</value></data>
+  <data name="Desktop_Title" xml:space="preserve"><value>Desktop</value></data>
+  <data name="Chat_SentFrom" xml:space="preserve"><value>Aus {0}</value></data>
   <data name="UpdatingChat" xml:space="preserve"><value>Dieser Chat wird aktualisiert...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>Aktualisiere Lumi auf deinem Computer, um seine Überlegungen zu lesen.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>Frühere Schritte</value></data>

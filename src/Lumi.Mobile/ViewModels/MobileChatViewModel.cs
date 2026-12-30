@@ -1573,32 +1573,25 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsAgentOpen)
+        if (IsAgentSheetOpen)
         {
             IsAgentOpen = false;
             return true;
         }
 
-        if (IsPlanOpen)
+        if (IsPlanSheetOpen)
         {
             IsPlanOpen = false;
             return true;
         }
 
-        if (GitReview is { } review)
+        if (GitReview is { IsFileOpen: true } review)
         {
             review.Back();
             return true;
         }
-        if (LiveBrowser?.DismissOverlay() == true)
-            return true;
-        if (HasPreview)
-        {
-            CloseFilePreview();
-            return true;
-        }
 
-        return false;
+        return LiveBrowser?.DismissOverlay() == true || StepBackInPane();
     }
 
     // ── Context window ───────────────────────────────────────────────────────────────────────
@@ -1624,6 +1617,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnChatIdChanged(Guid value)
     {
+        SetAvailableStrategies(null);
         HasBrowser = false;
         CloseLiveBrowser();
         CloseGitChanges();
@@ -1793,6 +1787,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnProjectValueChanged(string? oldValue, string? newValue)
     {
+        // A starter or restored draft can change the checkout without pushing a configuration change.
+        if (!HasChat)
+            CloseGitChanges();
+
         if (_restoringDraftState)
             return;
 
@@ -1802,9 +1800,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        // A new chat's changes are its project's.
-        if (!HasChat)
-            CloseGitChanges();
         ResetWorktreeChoiceForProjectChange();
         RefreshWorktreeChoice();
         PushIdentityConfiguration("projectId", newValue ?? "", "project");
@@ -2421,10 +2416,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsReadBack = false;
         StatusDetailsVersion = null;
         ResetMessageActions();
-        CloseGitChanges();
+        CloseFilePreview();
         HasBrowser = false;
-        CloseLiveBrowser();
-        ReplaceFilePreview(null);
         FinishVoiceForLeaving();
         // A dictation's notice belongs to the draft it was said for; Try again is offered there again on return.
         DismissVoiceNotice();
@@ -2480,6 +2473,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsPlanOpen = false;
             IsPaused = false;
             _pauseId = null;
+            IsStrategyInterrupted = false;
             (Continuation, ContinuationDetail) = (RemoteContinuation.None, null);
             IsRunSettingsSheetOpen = false;
             IsModelSheetOpen = false;
@@ -2561,6 +2555,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _queuedActionRequests.Clear();
         _drafts.Clear();
         _surfaceMappings.Clear();
+        _lastWorkspace = null;
+        _lastStrategy = null;
+        _closedStrategyPages.Clear();
         _pendingConfiguration.RemoveScalar("runOptions");
         _preferredModel = null;
         _showFollowUpSuggestions = true;
@@ -3097,7 +3094,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             HasUnreadMessages = unread;
         IsAwaitingInput = status.IsAwaitingInput;
         IsQuietJobRun = status.IsQuietJobRun;
-        HasBrowser = status.HasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
+        SetHasBrowser(status.HasBrowser);
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
         SyncApprovals(status.Approvals);
@@ -3105,6 +3102,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsPaused = status.IsPaused;
         RuntimeCanPause = status.RuntimeCanPause;
         (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);
+        SetAvailableStrategies(status.AvailableStrategies);
+        ApplyStrategy(status.Strategy);
+        IsStrategyInterrupted = status.Strategy is { NeedsResume: true } header && header.Key == ChatId;
         Header.ApplyRunning(status.Running);
         ContextCurrentTokens = status.ContextCurrentTokens;
         ContextTokenLimit = status.ContextTokenLimit;
@@ -3800,7 +3800,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private async Task SendDraftAsync(SendMode? mode = null)
     {
-        if (await FinishVoiceBeforeSendAsync())
+        if (await FinishVoiceBeforeSendAsync() && TryTakeStrategyCommand())
             await SendCoreAsync(mode ?? (!IsWorking ? SendMode.Send
                 : HasRunOptions ? SendMode.StopAndSend : SendMode.Steer));
     }

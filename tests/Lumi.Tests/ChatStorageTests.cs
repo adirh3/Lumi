@@ -1418,7 +1418,7 @@ public sealed class ChatStorageTests : IDisposable
             using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
             await vm.LoadChatAsync(Assert.Single(reopened.Data.Chats));
             FileChangeItem? change = null;
-            for (var wait = 0; wait < 500 && (change = vm.WorkspaceEdits.Items.SingleOrDefault()) is null; wait++)
+            for (var wait = 0; wait < 500 && (change = (FileChangeItem?)vm.Workspace.Edits.Items.SingleOrDefault()) is null; wait++)
                 await Task.Delay(10);
 
             // Listed by its counts; its edits stay in storage until its diff reads them.

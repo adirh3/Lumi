@@ -2,23 +2,9 @@ using Avalonia.Media;
 
 namespace Lumi.ViewModels;
 
-/// <summary>Which of <see cref="WorkspaceIcons"/> each of the Workspace's pages, rows and activities wears.</summary>
+/// <summary>Which of <see cref="WorkspaceIcons"/> each of the Workspace's kinds and activities wears.</summary>
 public static class WorkspaceIconMap
 {
-    public static Geometry For(WorkspacePage page) => page switch
-    {
-        WorkspacePage.Plan => WorkspaceIcons.Plan,
-        WorkspacePage.Agents => WorkspaceIcons.Agents,
-        WorkspacePage.GitChanges => WorkspaceIcons.Changes,
-        WorkspacePage.Diff => WorkspaceIcons.Edits,
-        WorkspacePage.Skill => WorkspaceIcons.Skills,
-        WorkspacePage.FilePreview => WorkspaceIcons.File,
-        WorkspacePage.Browser => WorkspaceIcons.Browser,
-        WorkspacePage.Desktop => WorkspaceIcons.Desktop,
-        WorkspacePage.App => WorkspaceIcons.Apps,
-        _ => WorkspaceIcons.Workspace,
-    };
-
     public static Geometry For(WorkspaceCategory category) => category switch
     {
         WorkspaceCategory.Plan => WorkspaceIcons.Plan,

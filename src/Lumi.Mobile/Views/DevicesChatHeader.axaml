@@ -5,11 +5,13 @@
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:lvm="using:Lumi.ViewModels"
              xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Mobile.Views.DevicesChatHeader"
+             lvm:WorkspaceNavigation.OpenPage="{Binding Chat.OpenStrategyCommand}"
              x:DataType="vm:MobileShellViewModel" ClipToBounds="False">
   <!-- Another computer's chat in a desktop window: the header the window's own chats have, without what only works on
-       the computer itself (its folders, desktop and Workspace). The pills keep the names the shared styles know them by. -->
+       the computer itself (its folders and desktop). The pills keep the names the shared styles know them by. -->
   <UserControl.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -134,6 +136,10 @@
                    HorizontalSpacing="12" VerticalSpacing="6"
                    IsVisible="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.IsCompanion, Converter={x:Static BoolConverters.Not}}">
           <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+            <ContentControl x:Name="HeaderStrategyAction" x:DataType="vm:MobileChatViewModel"
+                            DataContext="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat}"
+                            Content="{Binding StrategyPage}" ContentTemplate="{Binding StrategyPage?.ChatActionTemplate}"
+                            IsVisible="{Binding ShowHeaderStrategy}" />
             <Button x:Name="HeaderRunningButton"
                     Theme="{StaticResource StrataGlassButton}"
                     Classes="header-pill"
@@ -202,18 +208,38 @@
               </Border>
             </Panel>
 
-            <Panel x:Name="HeaderToolsPill"
-                   IsVisible="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.HasBrowser}">
+            <Panel x:Name="HeaderToolsPill" x:DataType="vm:MobileChatViewModel"
+                   DataContext="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat}">
+              <Panel.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                  <Binding Path="HasBrowser" />
+                  <Binding Path="CanOpenWorkspace" />
+                </MultiBinding>
+              </Panel.IsVisible>
               <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
               <Border Classes="header-tools" Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
-                <Button x:Name="BrowserToggleButton"
-                        Classes="subtle header-tool"
-                        Command="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.OpenLiveBrowserCommand}"
-                        ToolTip.Tip="{loc:Str Browser_ShowBrowser}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="8"
-                        AutomationProperties.Name="{loc:Str Browser_ShowBrowser}">
-                  <PathIcon x:Name="BrowserToggleIcon" Classes="tool-globe" Width="15" Height="15"
-                            Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
-                </Button>
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button x:Name="BrowserToggleButton"
+                          Classes="subtle header-tool"
+                          IsVisible="{Binding HasBrowser}"
+                          Classes.open="{Binding LiveBrowser, Converter={x:Static ObjectConverters.IsNotNull}}"
+                          Command="{Binding OpenLiveBrowserCommand}"
+                          ToolTip.Tip="{loc:Str Browser_ShowBrowser}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="8"
+                          AutomationProperties.Name="{loc:Str Browser_ShowBrowser}">
+                    <PathIcon x:Name="BrowserToggleIcon" Classes="tool-globe" Width="15" Height="15"
+                              Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
+                  </Button>
+                  <Button x:Name="WorkspaceToggleButton"
+                          Classes="subtle header-tool"
+                          IsVisible="{Binding CanOpenWorkspace}"
+                          Classes.open="{Binding IsWorkspaceActive}"
+                          Command="{Binding ToggleWorkspaceCommand}"
+                          ToolTip.Tip="{loc:Str Workspace_Title}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="8"
+                          AutomationProperties.Name="{loc:Str Workspace_Title}">
+                    <PathIcon x:Name="WorkspaceToggleIcon" Classes="tool-panels" Width="17" Height="17"
+                              Data="{x:Static lvm:WorkspaceIcons.Workspace}" />
+                  </Button>
+                </StackPanel>
               </Border>
             </Panel>
           </WrapPanel>

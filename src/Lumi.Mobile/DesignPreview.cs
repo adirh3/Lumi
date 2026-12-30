@@ -127,10 +127,6 @@ public static class DesignPreview
                 new() { Id = Guid.NewGuid(), Key = "Favorite language", Content = "C#", Category = "Preferences", UpdatedAt = DateTimeOffset.Now }
             ]
         };
-        shell.Library.Apply(library);
-        // The composer's pickers offer what the PC has, as a real snapshot's library gives them.
-        shell.Chat.ApplyLibraryCatalogs(library, reconcileProjectSelection: false);
-
         var now = DateTimeOffset.Now;
         var review = new RemoteChatTag(Guid.NewGuid(), "Review", "#A78BFA");
         var bug = new RemoteChatTag(Guid.NewGuid(), "Bug", "#FB7185");
@@ -145,6 +141,16 @@ public static class DesignPreview
             HasUnreadMessages = unread, IsPinned = pinned, MessageCount = 12, LastModelUsed = "gpt-6.1-sol"
         };
         var open = Chat("Fix keyboard gap on resume", lumi, "Fixed — clears cached insets", TimeSpan.FromMinutes(24), tag: bug);
+        var job = new RemoteJob
+        {
+            Id = Guid.NewGuid(), ChatId = open.Id, Name = "Watch the mobile CI run", Description = "Tells you when the Android build is green",
+            ScheduleSummary = "Next run 14:30 · Every 30 minutes", IsEnabled = true, TriggerType = "time"
+        };
+        library.Jobs.Add(job);
+        shell.Library.Apply(library);
+        // The composer's pickers offer what the PC has, as a real snapshot's library gives them.
+        shell.Chat.ApplyLibraryCatalogs(library, reconcileProjectSelection: false);
+
         var companion = Chat("Mika", null, "I found a new anime for your list ✨", TimeSpan.FromMinutes(8), unread: true);
         companion.IsCompanion = true;
         companion.Companion = new() { Name = "Mika", Glyph = "🌙", ColorId = "violet" };
@@ -202,7 +208,8 @@ public static class DesignPreview
             RemoteProtocol.Capabilities.CompanionSetupV1,
             RemoteProtocol.Capabilities.RunOptionsV1,
             RemoteProtocol.Capabilities.RepliesCommentsV1,
-            RemoteProtocol.Capabilities.SideQuestionsV1);
+            RemoteProtocol.Capabilities.SideQuestionsV1,
+            RemoteProtocol.Capabilities.WorkspaceV1);
         shell.RestoreFilterPreference();
         shell.ChatList.Apply(Page(shell.PreviewChatGroups, null, null, shell.ChatList.Filter));
         shell.Chat.RefreshReplyCapabilities();
@@ -392,6 +399,7 @@ public static class DesignPreview
         shell.Chat.ProjectValue = lumi.Id.ToString();
         shell.Chat.ProjectName = lumi.Name;
         var viewerImage = CreateViewerImage();
+        var turns = TranscriptTurns(now, viewerImage, Guid.NewGuid());
         shell.Chat.ApplyTranscript(new RemoteTranscript
         {
             ChatId = open.Id, Title = open.Title, Revision = 1,
@@ -409,10 +417,17 @@ public static class DesignPreview
                 SkillNames = ["Fold layout check"],
                 McpNames = ["Avalonia MCP", "DotSight", "avalonia-mcp", "memory", "lumi-mcp", "workiq"]
             },
-            Turns = TranscriptTurns(now, viewerImage, Guid.NewGuid())
+            Turns = turns
         });
         // The preview has no PC to read what a card holds from, so it carries that.
-        shell.DesignPreviewWork = static (cardId, _) => Task.FromResult<RemoteActivityDetails?>(HeldWork(cardId));
+        shell.DesignPreviewWork = static (cardId, step) => Task.FromResult<RemoteActivityDetails?>(
+            step?.StartsWith("agent-", StringComparison.Ordinal) == true ? HeldAgent(step) : HeldWork(cardId));
+        shell.DesignPreviewWorkspace = part => part switch
+        {
+            RemoteChatDetails.WorkspacePart => new() { ChatId = shell.Chat.ChatId, Workspace = Workspace(turns, job) },
+            RemoteChatDetails.EditPart => new() { Edit = new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", UnifiedDiff = "@@ -41,4 +41,5 @@\n private void OnDeactivated()\n {\n-    SaveInsets();\n+    _cachedInsets = default;\n+    SaveInsets();\n }" } },
+            _ => new() { Skill = "# Fold layout check\n\nOpen the simulator in every Fold posture and take a screenshot of each.\n\n1. Cover screen\n2. Half folded\n3. Unfolded" }
+        };
         shell.ChatList.SelectedChatId = open.Id;
         shell.Chat.ProjectValue = lumi.Id.ToString();
         shell.Chat.ProjectName = lumi.Name;
@@ -510,8 +525,8 @@ public static class DesignPreview
                 FileChangeCount = 2,
                 FileChanges =
                 [
-                    new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
-                    new() { Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
+                    new() { Id = "edit-1", Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
+                    new() { Id = "edit-2", Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
                 ],
                 Items =
                 [
@@ -703,11 +718,80 @@ public static class DesignPreview
         ];
     }
 
+    /// <summary>What a PC would list of the open chat.</summary>
+    private static RemoteWorkspace Workspace(List<RemoteTranscriptTurn> turns, RemoteJob job)
+    {
+        var rows = turns.SelectMany(static turn => turn.Items).Reverse().ToList();
+        var asked = rows.Where(static row => row.Kind == RemoteProtocol.ItemKinds.User).ToList();
+        RemoteWorkspaceActivity Step(int question, string kind, string title) => new(Guid.Parse(asked[question].Id), kind, title);
+        static RemoteAgentRun Agent(string id, string name, string title, int accent, string? status, string statusText, string? activity = null, double? progress = null) => new()
+        {
+            Id = id, Name = name, Title = title, Initial = name[..1], Accent = accent, Status = status, StatusText = statusText,
+            Activity = activity, Progress = progress, Model = "GPT 6.1 Sol", DurationMs = status is null ? 74_000 : null,
+            StartedAt = status is null ? null : DateTimeOffset.Now.AddSeconds(-41), MessageId = Guid.NewGuid()
+        };
+        static RemoteGitFile Changed(string path, string kind, string status, int added, int removed) =>
+            new() { Path = path, Kind = kind, Status = status, LinesAdded = added, LinesRemoved = removed };
+
+        return new RemoteWorkspace
+        {
+            Version = "preview",
+            IsLive = true,
+            Agents =
+            [
+                Agent("agent-1", "Code review", "Review the inset fix for regressions", 2, "InProgress", "Running", "Reading ComposerInsetTests.cs", 60),
+                Agent("agent-2", "Explorer", "Find every reader of the cached insets", 1, null, "Completed"),
+                Agent("agent-3", "Web researcher", "How Android restores IME insets on resume", 4, null, "Completed")
+            ],
+            AgentsSummary = "1 of 3 running",
+            Jobs = [new(job.Id, job.Name, job.Description, job.ScheduleSummary, IsRunning: false, IsFailed: false, IsActive: true)],
+            Git = new()
+            {
+                IsRepository = true, UsesWorktree = true, Branch = "lumi/keyboard-gap", Root = "E:\\Git\\Lumi-wt-keyboard-gap",
+                Files =
+                [
+                    Changed("src/Lumi.Mobile/Views/MobileShellView.axaml.cs", "Modified", "M", 14, 5),
+                    Changed("src/Lumi.Mobile/Views/ChatDetailView.axaml.cs", "Modified", "M", 6, 2),
+                    Changed("tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", "Untracked", "?", 42, 0),
+                    Changed("docs/testing.md", "Modified", "M", 3, 0)
+                ]
+            },
+            Files = rows.Where(static row => row.Kind == RemoteProtocol.ItemKinds.File).SelectMany(static row => row.Attachments ?? []).ToList(),
+            Edits = turns.SelectMany(static turn => turn.FileChanges ?? []).ToList(),
+            Skills = [new("Fold layout check", "Screenshots every Fold posture in the simulator")],
+            Links = [new() { Title = "Input on mobile", Url = "https://docs.avaloniaui.net/docs/concepts/input" }],
+            Sources = rows.SelectMany(static row => row.Sources ?? []).ToList(),
+            Messages = asked.Select((row, index) => new RemoteWorkspaceMessage(
+                Guid.Parse(row.Id), asked.Count - index, row.Text, row.Timestamp, row.Attachments?.Count ?? 0)).ToList(),
+            Activity =
+            [
+                Step(0, "Intent", "Checking the unfolded screen"),
+                Step(asked.Count - 1, "Subagent", "Review the inset fix for regressions"),
+                Step(asked.Count - 1, "Search", "android ime insets after resume"),
+                Step(asked.Count - 1, "Intent", "Fixing the keyboard gap")
+            ]
+        };
+    }
+
     private static RemoteTranscriptItem Work(params List<RemoteWorkCard> cards) =>
         new() { Id = $"row-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, Cards = cards };
 
     private static RemoteTranscriptItem Progress(string id, string text) =>
         new() { Id = id, Kind = RemoteProtocol.ItemKinds.Assistant, Text = text, IsProgress = true };
+
+    private static RemoteActivityDetails HeldAgent(string id) => new()
+    {
+        Steps =
+        [
+            new()
+            {
+                Id = id, Name = "Agent", Status = id == "agent-1" ? "InProgress" : null,
+                Parameters = "Read every place that keeps the keyboard's last inset and say which of them can hold a stale one after Lumi comes back from the background.\n\nLook at the shell first, then at the composer and at the native editor. For each reader, name the file, what it keeps, and when it lets go of it.\n\nDon't change anything: the fix is being written meanwhile.",
+                Result = id == "agent-1" ? null : "Three places keep an inset, and only one can go stale:\n\n1. **MobileShellView** keeps the last input pane height and never clears it.\n2. **ChatDetailView** reads it again on every layout.\n3. The native editor asks Android each time.",
+                Agent = null
+            }
+        ]
+    };
 
     private static RemoteActivityDetails HeldWork(string cardId)
     {

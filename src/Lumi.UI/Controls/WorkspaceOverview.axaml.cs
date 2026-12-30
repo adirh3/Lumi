@@ -1,13 +1,11 @@
-using System;
 using System.ComponentModel;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using Lumi.Models;
+using Lumi.UI;
 using Lumi.ViewModels;
 using StrataTheme.Animation;
 
@@ -27,8 +25,8 @@ public partial class WorkspaceOverview : UserControl
     private Panel? _content;
     private ScrollViewer? _chipScroller;
     private ItemsControl? _chipBar;
-    private ChatViewModel? _observed;
-    private Chat? _chipRowChat;
+    private WorkspaceOverviewViewModel? _observed;
+    private object? _chipRowChat;
 
     public WorkspaceOverview()
     {
@@ -57,7 +55,7 @@ public partial class WorkspaceOverview : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        Observe(DataContext as ChatViewModel);
+        Observe(DataContext as WorkspaceOverviewViewModel);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -70,11 +68,11 @@ public partial class WorkspaceOverview : UserControl
     {
         base.OnDataContextChanged(e);
         if (VisualRoot is not null)
-            Observe(DataContext as ChatViewModel);
+            Observe(DataContext as WorkspaceOverviewViewModel);
     }
 
-    // Only while on screen, so a long-lived chat view-model never holds on to a discarded view.
-    private void Observe(ChatViewModel? viewModel)
+    // Only while on screen, so a long-lived view-model never holds on to a discarded view.
+    private void Observe(WorkspaceOverviewViewModel? viewModel)
     {
         if (ReferenceEquals(_observed, viewModel))
             return;
@@ -87,18 +85,18 @@ public partial class WorkspaceOverview : UserControl
             return;
 
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        FollowChat(viewModel.CurrentChat);
+        FollowChat(viewModel.Chat);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ChatViewModel.CurrentChat))
+        if (e.PropertyName == nameof(WorkspaceOverviewViewModel.Chat))
         {
-            FollowChat(_observed?.CurrentChat);
+            FollowChat(_observed?.Chat);
             return;
         }
 
-        if (e.PropertyName != nameof(ChatViewModel.WorkspaceCategory))
+        if (e.PropertyName != nameof(WorkspaceOverviewViewModel.Category))
             return;
 
         // Another kind starts at its top, not wherever the previous list was scrolled to.
@@ -110,14 +108,10 @@ public partial class WorkspaceOverview : UserControl
         PlayCategoryEntrance();
     }
 
-    /// <summary>
-    /// Another chat's row starts at its beginning. The chat view-model also re-announces
-    /// CurrentChat whenever this chat's details change (each model call, its project, skills),
-    /// which must leave the row where the user slid it.
-    /// </summary>
-    private void FollowChat(Chat? chat)
+    /// <summary>Another chat's row starts at its beginning; coming back to this one leaves it where the user slid it.</summary>
+    private void FollowChat(object? chat)
     {
-        if (ReferenceEquals(chat, _chipRowChat))
+        if (Equals(chat, _chipRowChat))
             return;
 
         _chipRowChat = chat;
@@ -127,7 +121,7 @@ public partial class WorkspaceOverview : UserControl
 
     private void RevealSelectedChip()
     {
-        var selected = _observed?.WorkspaceCategories.FirstOrDefault(static chip => chip.IsSelected);
+        var selected = _observed?.Categories.FirstOrDefault(static chip => chip.IsSelected);
         if (selected is { IsAvailable: true } && _chipBar?.ContainerFromItem(selected) is { } chip)
             RevealChip(chip);
     }
@@ -174,7 +168,7 @@ public partial class WorkspaceOverview : UserControl
     /// <summary>The kind just chosen rises into place, block by block.</summary>
     private void PlayCategoryEntrance()
     {
-        if (_content is null || _observed is { AreAnimationsEnabled: false })
+        if (_content is null || UIMotion.GetIsOff(this))
             return;
 
         var index = 0;
@@ -188,10 +182,10 @@ public partial class WorkspaceOverview : UserControl
     /// <summary>Escape clears an active search before it bubbles up to close anything else.</summary>
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || DataContext is not ChatViewModel { HasWorkspaceSearch: true } viewModel)
+        if (e.Key != Key.Escape || DataContext is not WorkspaceOverviewViewModel { HasSearch: true } viewModel)
             return;
 
-        viewModel.WorkspaceSearchText = "";
+        viewModel.SearchText = "";
         e.Handled = true;
     }
 }

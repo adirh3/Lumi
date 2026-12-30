@@ -1497,6 +1497,7 @@ public partial class TranscriptBuilder
         {
             OpenRunAction = _openSubagentRunAction,
             ToolCallId = toolCallId,
+            MessageId = msgVm.Message.Id,
         };
         // Its page counts its steps when it reads them.
         if (KeepsRunDetailInStorage)

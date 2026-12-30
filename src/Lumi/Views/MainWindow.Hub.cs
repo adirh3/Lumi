@@ -31,6 +31,8 @@ public partial class MainWindow
 
         if (session is null)
         {
+            // The Workspace may have been opened or closed over there, which counts here too.
+            _chatWorkspace?.CloseWorkspacePages();
             ShowExperience(LocalExperience);
             if (DataContext is MainViewModel { SelectedNavIndex: 0 })
                 _chatWorkspace?.RestoreDesktopPanel();
@@ -42,6 +44,12 @@ public partial class MainWindow
         {
             session.IsSidebarCollapsed = window.IsSidebarCollapsed;
             session.SidebarToggled += collapsed => window.IsSidebarCollapsed = collapsed;
+            session.Chat.KeepsWorkspace = window.DataStore.Data.Settings.WorkspacePanelOpen == true;
+            session.Chat.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MobileChatViewModel.KeepsWorkspace))
+                    window.ChatVM.SaveWorkspacePanelPreference(session.Chat.KeepsWorkspace);
+            };
         }
         _chatWorkspace?.CloseWorkspacePages();
         // Building the other computer's view holds the window up for a moment, so the picker closes and the title

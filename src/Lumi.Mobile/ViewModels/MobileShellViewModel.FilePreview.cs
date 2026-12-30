@@ -10,11 +10,10 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
 {
     // ── The file preview ──────────────────────────────────────────────────────────────────────
     //
-    // A file Lumi made, like the chat's Git changes, opens in a pane of its own, as in the desktop's
-    // Workspace. Where two panes fit, the chat moves into the chat list's place and the preview takes the
+    // The chat's Workspace, and what its rows and the chat's open, such as a file Lumi made or the chat's
+    // Git changes, has a pane of its own, as on the desktop. Where two panes fit, the chat moves into the chat list's place and the preview takes the
     // rest; on a physical hinge or a half-folded crease the two meet at the fold. A desktop's window keeps
-    // the list, as beside its own Workspace, and the two share the rest; its pane also has the plan and an
-    // agent's work. Otherwise the preview covers the chat.
+    // the list, as beside its own Workspace, and the two share the rest. Otherwise the preview covers the chat.
 
     /// <summary>The chat beside a preview keeps at least a phone's reading width.</summary>
     public const double MinimumChatBesidePreview = 360;
@@ -26,8 +25,13 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     private const double MinimumChatBesideWorkspace = 220;
     private const double MinimumWorkspace = 280;
 
+    /// <summary>Its overview is a rail beside the conversation, of this width where that leaves the chat the larger part.</summary>
+    private const double WorkspaceRail = 372;
+    private const double MinimumWorkspaceRail = 300;
+    private const double LargestWorkspaceRailShare = 0.45;
+
     /// <summary>The preview shares the screen with the chat, in the chat list's place.</summary>
-    public bool IsFilePreviewBeside => Chat.HasPreview && Layout.CanShowTwoPanes;
+    public bool IsFilePreviewBeside => IsChatPage && Chat.HasPreview && Layout.CanShowTwoPanes;
 
     /// <summary>One pane: the preview is the whole screen, over the chat.</summary>
     public bool IsFilePreviewCoveringChat => Chat.HasPreview && !Layout.CanShowTwoPanes;
@@ -39,18 +43,31 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     /// <summary>The list's width before the chat while a preview is beside it, also as the list slides.</summary>
     public double ListBesidePreview => IsDesktopHub && CanDockDrawer ? DrawerWidth * ListPresence : 0;
 
-    /// <summary>
-    /// The chat's column beside a preview: the fold where there is one, otherwise a reading column. In a desktop's window
-    /// it is as wide as the preview; the column also holds the canvas on both its sides, and the preview's the window's edge.
-    /// </summary>
+    /// <summary>The chat's column beside a preview: the fold where there is one, otherwise a reading column.</summary>
     public double FilePreviewChatWidth => HasHingeGap
         ? Layout.HingePosition
         : Layout.FoldPosition > 0
             ? Layout.FoldPosition
             : IsDesktopHub
-                ? Math.Min((Layout.Width - ListBesidePreview + ChatLeadingGap + IslandGap - IslandEdges.Right) / 2,
-                    Layout.Width - ListBesidePreview - MinimumWorkspace - IslandEdges.Right)
+                ? ChatWidthBesideWorkspace
                 : Math.Clamp(Math.Round(Layout.Width * 0.42), MinimumChatBesidePreview, MaximumChatBesidePreview);
+
+    /// <summary>
+    /// In a desktop's window the chat is as wide as the preview, and takes what the overview leaves. The column also holds the
+    /// canvas on both its sides, and the preview's the window's edge.
+    /// </summary>
+    private double ChatWidthBesideWorkspace
+    {
+        get
+        {
+            var both = Layout.Width - ListBesidePreview - IslandEdges.Right;
+            if (!Chat.IsOverviewShown)
+                return Math.Min((both + ChatLeadingGap + IslandGap) / 2, both - MinimumWorkspace);
+
+            var largest = Math.Max(MinimumWorkspaceRail, (both - ChatLeadingGap) * LargestWorkspaceRailShare);
+            return both - Math.Min(WorkspaceRail, largest);
+        }
+    }
 
     /// <summary>A physical hinge between the chat and the preview, never painted over.</summary>
     public double FilePreviewGapWidth => HasHingeGap ? Layout.HingeSize : 0;
@@ -127,7 +144,7 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     /// <summary>A desktop viewer can ask for a document's companions, never a path or a directory.</summary>
     public async Task<RemoteFileAssets?> ReadPreviewAssetsAsync(FilePreviewViewModel preview, CancellationToken token)
     {
-        if (!IsDesktopHub || !Client.SupportsFilePreview || preview.MessageId is not { } messageId
+        if (!IsDesktopHub || !Client.SupportsFilePreview || preview.File.DownloadId is not { } messageId
             || !ReferenceEquals(preview, Chat.FilePreview))
             return null;
 
@@ -135,7 +152,8 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, token);
         try
         {
-            var assets = await Client.ReadFileAssetsAsync(preview.ChatId, messageId, preview.File.AttachmentIndex, linked.Token);
+            var assets = await Client.ReadFileAssetsAsync(preview.ChatId, messageId, preview.File.AttachmentIndex, linked.Token,
+                workspace: preview.File.WorkspaceFileId is not null);
             linked.Token.ThrowIfCancellationRequested();
             if (assets?.Items is null)
                 preview.ActionMessage = Client.StateMessage ?? Strings.Get("DownloadFileFailed");
@@ -155,7 +173,7 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
         RemoteAttachment file,
         CancellationToken cancellationToken)
     {
-        if (file.MessageId is not { } messageId)
+        if (file.DownloadId is not { } messageId)
             return new ProducedFileDownload(null, Strings.Get("DownloadFileFailed"));
         var fileName = file.FileName;
 #if DEBUG
@@ -168,8 +186,10 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
         {
             using var request = CreateConnectionRequest();
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
-            var path = await Client.DownloadProducedFileAsync(
-                chatId, messageId, fileName, linked.Token, preferLocalFile: true, attachmentIndex: file.AttachmentIndex);
+            var path = file.WorkspaceFileId is { } id
+                ? await Client.DownloadWorkspaceFileAsync(chatId, id, fileName, linked.Token)
+                : await Client.DownloadProducedFileAsync(
+                    chatId, messageId, fileName, linked.Token, preferLocalFile: true, attachmentIndex: file.AttachmentIndex);
             return path is null
                 ? new ProducedFileDownload(null, Client.StateMessage ?? Strings.Get("DownloadFileFailed"))
                 : new ProducedFileDownload(path, null);

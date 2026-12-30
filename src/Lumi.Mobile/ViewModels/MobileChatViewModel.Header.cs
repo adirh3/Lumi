@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Features;
 using Lumi.Remote.Protocol;
 using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
@@ -35,13 +36,18 @@ public sealed partial class MobileChatViewModel : IContinuation
     [NotifyPropertyChangedFor(nameof(PauseStatusDescription))]
     private string? _continuationDetail;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PauseStatusTitle), nameof(PauseStatusDescription))]
+    private bool _isStrategyInterrupted;
+
     public bool ShowContinuationStatus => Continuation != RemoteContinuation.None;
     public bool IsResumePending => Continuation == RemoteContinuation.Resuming;
     public bool IsContinuationPending => Continuation is RemoteContinuation.Pausing or RemoteContinuation.Resuming;
-    public string PauseStatusTitle =>
+    public string PauseStatusTitle => IsStrategyInterrupted && !IsResumePending ? MobileStrategies.InterruptedTitle :
         ComposerWords.PauseTitle(IsHeld, Continuation == RemoteContinuation.Pausing, IsResumePending);
     public string PauseStatusDescription => ContinuationDetail
-        ?? ComposerWords.PauseDescription(IsHeld, Continuation == RemoteContinuation.Pausing, IsResumePending);
+        ?? (IsStrategyInterrupted && !IsResumePending ? MobileStrategies.InterruptedDescription :
+            ComposerWords.PauseDescription(IsHeld, Continuation == RemoteContinuation.Pausing, IsResumePending));
     bool IContinuation.IsPaused => IsPaused && _pauseId is not null;
     ICommand IContinuation.StopGenerationCommand => CancelPausedTaskCommand;
     ICommand IContinuation.ResumeChatCommand => ResumeChatCommand;

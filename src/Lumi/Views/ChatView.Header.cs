@@ -50,7 +50,7 @@ public partial class ChatView
         if (vm.HasBackgroundActivity)
             FlyoutBase.ShowAttachedFlyout(pill);
         else
-            vm.OpenWorkspaceAgentsCommand.Execute(null);
+            vm.Workspace.OpenAgentsCommand.Execute(null);
     }
 
     private async void OnRunningCardOpened(object? sender, EventArgs e)

@@ -1662,6 +1662,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     {
         _voiceService = voiceService;
         _dataStore = dataStore;
+        Workspace = new WorkspaceOverviewViewModel(OpenWorkspacePage, hasAgentsPage: true);
         _copilotService = copilotService;
         _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         _chatEvents = chatEvents ?? new ChatEventHub();
@@ -1731,7 +1732,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _agentRuntimes.Changed += OnAgentsChanged;
 
         InitializeMvvmUiState();
-        InitializeWorkspace();
+        GitChangedFiles.CollectionChanged += OnGitChangedFilesChanged;
         InitializeComments();
         RunningSessionActivities.CollectionChanged += (_, _) => NotifyHeaderRunningChanged();
     }
@@ -3157,7 +3158,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     }
 
     /// <summary>Resolves the markdown body for a skill chip — internal skills first, then external catalog skills.</summary>
-    private string ResolveSkillMarkdown(SkillReference skill)
+    internal string ResolveSkillMarkdown(SkillReference skill)
     {
         var internalSkill = _dataStore.Data.Skills
             .FirstOrDefault(s => s.Name.Equals(skill.Name, StringComparison.OrdinalIgnoreCase));
@@ -3224,7 +3225,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         CloseApp();
         CloseFilePreview();
         HasUsedBrowser = false;
-        WorkspaceCategory = WorkspaceCategory.All;
+        Workspace.Category = WorkspaceCategory.All;
 
         // Detach from the visible chat; inactive chat state is released later when it is safe.
         _activeSession = null;
@@ -3982,8 +3983,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         validateBeforeSend?.Invoke();
         if (targetChat.IsPaused)
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
+        var strategy = ChatStrategies.FromOption(runOptions);
+        if (strategy is not null && ActivationError(strategy, targetChat) is { } reason)
+            throw new InvalidOperationException(reason);
         // Keep the phone's place until its receipt is saved. Follow-ups can arrive during the write.
-        using var receiptReservation = reservationToken is null && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
+        var saveReceipt = remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 };
+        using var receiptReservation = reservationToken is null && saveReceipt
             ? TryReserveExternalSend(targetChat.Id, isSavingReceipt: true)
                 ?? throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title))
             : null;
@@ -4018,7 +4023,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 ? ResolveSelectedContextWindowTierForChat(targetChat, modelRoute.SelectionToken)
                 : null,
             ActiveSkills = BuildSkillReferences(targetChat.ActiveSkillIds, targetChat.ActiveExternalSkillNames),
-            RunOptions = runOptions
+            RunOptions = strategy is null ? runOptions : ChatRunOptions.None
         };
 
         var previousDraftRunOptions = targetChat.DraftRunOptions;
@@ -4061,7 +4066,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         if (markedUnread)
             targetChat.HasUnreadMessages = true;
 
-        if (remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 })
+        if (saveReceipt)
         {
             var previousDeviceId = targetChat.LastRemoteDeviceId;
             var previousRequestId = targetChat.LastRemoteRequestId;
@@ -4116,7 +4121,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
             }
         }
-        else
+        // Stop, Pause or a failed receipt can still withdraw a phone message above. Only an accepted
+        // message starts a strategy; the activation is never an option for the provider or a resend.
+        if (strategy is not null)
+        {
+            Strategies!.Activate(strategy, targetChat, prompt, author);
+            runOptions = ChatRunOptions.None;
+        }
+        if (!saveReceipt || strategy is not null)
         {
             QueueSaveChat(targetChat, saveIndex: true, touchIndex: userMsg.Activity is null);
         }
@@ -5343,7 +5355,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             SetDraftRunOptions(ChatRunOptions.None);
         if (ChatStrategies.FromOption(runOptions) is { } strategy)
         {
-            Strategies!.Activate(strategy, targetChat, prompt);
+            Strategies!.Activate(strategy, targetChat, prompt, queuedMessage?.Author);
             runOptions = ChatRunOptions.None;
             if (queuedMessage is not null)
                 queuedMessage.RunOptions = ChatRunOptions.None;

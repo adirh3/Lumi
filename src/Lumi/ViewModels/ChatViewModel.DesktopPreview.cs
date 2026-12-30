@@ -97,7 +97,7 @@ public partial class ChatViewModel
             DesktopPreviewError = null;
     }
 
-    partial void OnDesktopPreviewChanged(DesktopPreviewUpdate? value) => NotifyWorkspaceVisibilityChanged();
+    partial void OnDesktopPreviewChanged(DesktopPreviewUpdate? value) => Workspace.HasDesktop = ShowDesktopToggle;
 
     [RelayCommand]
     public void RequestShowDesktop()

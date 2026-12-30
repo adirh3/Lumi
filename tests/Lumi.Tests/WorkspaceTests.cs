@@ -142,24 +142,24 @@ public sealed class WorkspaceTests
         Loc.Load("en");
         using var chatVm = new ChatViewModel(new DataStore(CreateAppData()), TestCopilot.Shared);
 
-        Assert.False(chatVm.ShowWorkspacePlan);
+        Assert.False(chatVm.Workspace.ShowPlan);
 
         chatVm.HasPlan = true;
         chatVm.PlanContent = "# Launch\n\n- [x] Draft\n- [ ] Review\n- [ ] Publish";
 
-        Assert.True(chatVm.ShowWorkspacePlan);
-        Assert.True(chatVm.HasWorkspaceContent);
-        Assert.Equal("Launch", chatVm.PlanTitle);
-        Assert.Equal("1 of 3 done", chatVm.PlanProgressLabel);
-        Assert.True(chatVm.HasPlanProgress);
-        Assert.Equal(100d / 3, chatVm.PlanProgress, 3);
-        Assert.Equal(["Review", "Publish"], chatVm.PlanSteps.Select(static step => step.Text));
+        Assert.True(chatVm.Workspace.ShowPlan);
+        Assert.True(chatVm.Workspace.HasContent);
+        Assert.Equal("Launch", chatVm.Workspace.PlanTitle);
+        Assert.Equal("1 of 3 done", chatVm.Workspace.PlanProgressLabel);
+        Assert.True(chatVm.Workspace.HasPlanProgress);
+        Assert.Equal(100d / 3, chatVm.Workspace.PlanProgress, 3);
+        Assert.Equal(["Review", "Publish"], chatVm.Workspace.PlanSteps.Select(static step => step.Text));
 
-        chatVm.WorkspaceSearchText = "publish";
-        Assert.True(chatVm.ShowWorkspacePlan);
-        chatVm.WorkspaceSearchText = "unrelated";
-        Assert.False(chatVm.ShowWorkspacePlan);
-        Assert.True(chatVm.WorkspaceSearchHasNoMatches);
+        chatVm.Workspace.SearchText = "publish";
+        Assert.True(chatVm.Workspace.ShowPlan);
+        chatVm.Workspace.SearchText = "unrelated";
+        Assert.False(chatVm.Workspace.ShowPlan);
+        Assert.True(chatVm.Workspace.SearchHasNoMatches);
     }
 
     // ── Icons ────────────────────────────────────────────────────────────────────────
@@ -179,7 +179,7 @@ public sealed class WorkspaceTests
             Assert.NotEmpty(glyphs);
             Assert.All(glyphs, static glyph => Assert.Equal(new Rect(0, 0, 20, 20), glyph.Value.Bounds));
 
-            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceIconMap.For(page)));
+            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceHeader.IconFor(page)));
             Assert.All(Enum.GetValues<WorkspaceCategory>(), static category => Assert.NotNull(WorkspaceIconMap.For(category)));
             Assert.All(Enum.GetValues<WorkspaceActivityKind>(), static kind => Assert.NotNull(WorkspaceIconMap.For(kind)));
         }, CancellationToken.None);
@@ -193,27 +193,27 @@ public sealed class WorkspaceTests
         chatVm.IsCodingProject = true;
         chatVm.GitChangedFileCount = 1;
         chatVm.GitChangedFiles.Add(GitFile("docs/a.md"));
-        chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Changes);
-        Assert.Equal(WorkspaceCategory.Changes, chatVm.WorkspaceCategory);
+        chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Changes);
+        Assert.Equal(WorkspaceCategory.Changes, chatVm.Workspace.Category);
 
         // A refresh empties the live list while git runs (the order RefreshCodingProjectState uses).
         chatVm.IsRefreshingGitStatus = true;
         chatVm.GitChangedFileCount = 0;
         chatVm.GitChangedFiles.Clear();
 
-        Assert.True(chatVm.ShowWorkspaceGit);
-        Assert.Equal(WorkspaceCategory.Changes, chatVm.WorkspaceCategory);
-        Assert.Single(chatVm.WorkspaceGitFiles.Items);
+        Assert.True(chatVm.Workspace.ShowGit);
+        Assert.Equal(WorkspaceCategory.Changes, chatVm.Workspace.Category);
+        Assert.Single(chatVm.Workspace.GitFiles.Items);
 
         // Git answers; the workspace follows once the refresh settles.
         chatVm.GitChangedFileCount = 2;
         chatVm.GitChangedFiles.Add(GitFile("docs/a.md"));
         chatVm.GitChangedFiles.Add(GitFile("docs/b.md"));
-        Assert.Single(chatVm.WorkspaceGitFiles.Items);
+        Assert.Single(chatVm.Workspace.GitFiles.Items);
         chatVm.IsRefreshingGitStatus = false;
 
-        Assert.Equal(2, chatVm.WorkspaceGitFiles.TotalCount);
-        Assert.Equal(WorkspaceCategory.Changes, chatVm.WorkspaceCategory);
+        Assert.Equal(2, chatVm.Workspace.GitFiles.TotalCount);
+        Assert.Equal(WorkspaceCategory.Changes, chatVm.Workspace.Category);
 
         static GitFileChangeViewModel GitFile(string path) => new(new GitFileChange
         {
@@ -247,52 +247,52 @@ public sealed class WorkspaceTests
         // Only kinds with content get a chip, with their counts.
         Assert.Equal(
             [WorkspaceCategory.All, WorkspaceCategory.Plan, WorkspaceCategory.Links, WorkspaceCategory.Messages],
-            chatVm.WorkspaceCategories.Where(static chip => chip.IsAvailable).Select(static chip => chip.Category));
+            chatVm.Workspace.Categories.Where(static chip => chip.IsAvailable).Select(static chip => chip.Category));
         Assert.Equal("5", Chip(WorkspaceCategory.Messages).CountLabel);
         Assert.True(Chip(WorkspaceCategory.All).IsSelected);
-        Assert.Equal(3, chatVm.WorkspaceMessages.Items.Count); // a preview beside everything else
+        Assert.Equal(3, chatVm.Workspace.Messages.Items.Count); // a preview beside everything else
 
-        chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Messages);
+        chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Messages);
 
         Assert.True(Chip(WorkspaceCategory.Messages).IsSelected);
         Assert.False(Chip(WorkspaceCategory.All).IsSelected);
-        Assert.Equal(5, chatVm.WorkspaceMessages.Items.Count); // every ask
-        Assert.True(chatVm.WorkspaceMessages.IsShown);
-        Assert.False(chatVm.WorkspaceLinks.IsShown);
-        Assert.False(chatVm.ShowWorkspacePlan);
+        Assert.Equal(5, chatVm.Workspace.Messages.Items.Count); // every ask
+        Assert.True(chatVm.Workspace.Messages.IsShown);
+        Assert.False(chatVm.Workspace.Links.IsShown);
+        Assert.False(chatVm.Workspace.ShowPlan);
 
         // The selected chip again shows everything.
-        chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Messages);
-        Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
-        Assert.True(chatVm.ShowWorkspacePlan);
-        Assert.True(chatVm.WorkspaceLinks.IsShown);
+        chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Messages);
+        Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
+        Assert.True(chatVm.Workspace.ShowPlan);
+        Assert.True(chatVm.Workspace.Links.IsShown);
 
         // The plan is one thing: its chip opens the plan page and leaves the overview as it was.
         var planRequests = 0;
         chatVm.PlanShowRequested += () => planRequests++;
-        chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Plan);
+        chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Plan);
         Assert.Equal(1, planRequests);
-        Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+        Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
 
         // "Show all" under a preview narrows to that kind.
-        chatVm.WorkspaceMessages.ShowAllCommand.Execute(null);
-        Assert.Equal(WorkspaceCategory.Messages, chatVm.WorkspaceCategory);
+        chatVm.Workspace.Messages.ShowAllCommand.Execute(null);
+        Assert.Equal(WorkspaceCategory.Messages, chatVm.Workspace.Category);
 
         // Search counts what matches, within the kind on screen.
-        chatVm.WorkspaceSearchText = "Ask 2";
+        chatVm.Workspace.SearchText = "Ask 2";
         Assert.Equal("1", Chip(WorkspaceCategory.Messages).CountLabel);
-        Assert.Single(chatVm.WorkspaceMessages.Items);
-        chatVm.WorkspaceSearchText = "guide";
-        Assert.True(chatVm.WorkspaceSearchHasNoMatches); // the guide is a link, not a message
-        chatVm.WorkspaceSearchText = "";
+        Assert.Single(chatVm.Workspace.Messages.Items);
+        chatVm.Workspace.SearchText = "guide";
+        Assert.True(chatVm.Workspace.SearchHasNoMatches); // the guide is a link, not a message
+        chatVm.Workspace.SearchText = "";
 
         // A kind that empties hands the overview back to everything.
         chatVm.Messages.Clear();
-        Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+        Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
         Assert.False(Chip(WorkspaceCategory.Messages).IsAvailable);
 
         WorkspaceCategoryChip Chip(WorkspaceCategory category)
-            => chatVm.WorkspaceCategories.Single(chip => chip.Category == category);
+            => chatVm.Workspace.Categories.Single(chip => chip.Category == category);
     }
 
     [Fact]
@@ -351,14 +351,15 @@ public sealed class WorkspaceTests
                     Key = Key.Escape,
                 });
 
-                Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+                Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
                 Assert.True(workspace.IsWorkspaceOpen); // Escape stepped back, it didn't close anything
 
                 // With animations off, switching kinds is instant.
                 dataStore.Data.Settings.ShowAnimations = false;
+                chatVm.NotifyAnimationsChanged();
                 var messages = overview.FindControl<WorkspaceSectionView>("WsMessages")!;
                 messages.Transitions = null;
-                chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Messages);
+                chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Messages);
                 Assert.Null(messages.Transitions);
             }
             finally
@@ -405,7 +406,7 @@ public sealed class WorkspaceTests
                 }),
             }));
             chatVm.RebuildTranscript();
-            var overview = new WorkspaceOverview { DataContext = chatVm };
+            var overview = new WorkspaceOverview { DataContext = chatVm.Workspace };
             // The Workspace rail at its narrowest.
             var window = new Window { Width = 300, Height = 640, Content = overview };
 
@@ -428,16 +429,16 @@ public sealed class WorkspaceTests
                 Assert.DoesNotContain("fade-start", row.Classes);
 
                 // A kind chosen beyond the edge ("Show all" under its preview) slides fully into view.
-                chatVm.WorkspaceMessages.ShowAllCommand.Execute(null);
+                chatVm.Workspace.Messages.ShowAllCommand.Execute(null);
                 await PumpAsync();
                 Assert.Contains("selected", messages.Classes);
                 AssertOnScreen(messages);
                 Assert.Contains("fade-start", row.Classes);
 
                 // Back to everything, the row returns to its start.
-                chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Messages);
+                chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Messages);
                 await PumpAsync();
-                Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+                Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
                 Assert.Equal(0, row.Offset.X);
 
                 // Tabbing along the row keeps the focused chip on screen.
@@ -504,7 +505,7 @@ public sealed class WorkspaceTests
                 Assert.False(workspace.IsWorkspaceOpen);
 
                 // A page opens the workspace even while the user keeps it closed, as a split view.
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
 
                 Assert.True(workspace.IsWorkspaceOpen);
@@ -572,7 +573,7 @@ public sealed class WorkspaceTests
             try
             {
                 await PumpAsync();
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
                 var overview = workspace.FindControl<WorkspaceOverview>("WorkspaceOverview")!;
 
@@ -612,7 +613,7 @@ public sealed class WorkspaceTests
             try
             {
                 await PumpAsync();
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
                 Assert.True(workspace.IsWorkspaceOpen);
 
@@ -654,7 +655,7 @@ public sealed class WorkspaceTests
                 Assert.True(workspace.IsWorkspaceOpen);
                 Assert.Equal(WorkspacePage.Overview, chatVm.WorkspacePage);
                 Assert.True(dataStore.Data.Settings.WorkspacePanelOpen);
-                Assert.True(chatVm.ShowWorkspaceEmptyState);
+                Assert.True(chatVm.Workspace.ShowEmptyState);
 
                 chatVm.ToggleWorkspacePanelCommand.Execute(null);
                 Assert.False(workspace.IsWorkspaceOpen);
@@ -686,7 +687,7 @@ public sealed class WorkspaceTests
             window.Show();
             try
             {
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
                 await Task.Delay(400); // the panel slides in
                 await PumpAsync();
@@ -821,7 +822,7 @@ public sealed class WorkspaceTests
             try
             {
                 await PumpAsync();
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
                 Assert.Equal("Ship it", HeaderTitle(first));
                 Assert.Equal("Ship it", HeaderTitle(second));
@@ -862,9 +863,9 @@ public sealed class WorkspaceTests
         AddEdit(Path.Combine(root, "src", "auth.cs"));
         chatVm.RebuildTranscript();
 
-        Assert.Equal(2, chatVm.WorkspaceEdits.TotalCount);
+        Assert.Equal(2, chatVm.Workspace.Edits.TotalCount);
         Assert.Collection(
-            chatVm.WorkspaceEdits.Items,
+            chatVm.Workspace.Edits.Items,
             latest => Assert.Equal("auth.cs", latest.FileName), // the latest touch leads, in its latest spelling
             other => Assert.Equal("Other.cs", other.FileName));
 
@@ -904,7 +905,7 @@ public sealed class WorkspaceTests
             {
                 await PumpAsync();
                 Assert.True(workspace.IsWorkspaceOpen);
-                chatVm.OpenWorkspacePlanCommand.Execute(null);
+                chatVm.Workspace.OpenPlanCommand.Execute(null);
                 await PumpAsync();
                 Assert.Equal(WorkspacePage.Plan, workspace.WorkspacePage);
 
@@ -998,38 +999,38 @@ public sealed class WorkspaceTests
                 chatVm.CurrentChat = chatA;
 
                 // Only chatA's jobs appear, sorted running → failing → enabled → paused, previewing top 3.
-                Assert.True(chatVm.HasWorkspaceContent);
-                Assert.False(chatVm.ShowWorkspaceEmptyState);
-                Assert.Equal(4, chatVm.WorkspaceJobs.TotalCount);
-                Assert.True(chatVm.WorkspaceJobs.HasMore);
+                Assert.True(chatVm.Workspace.HasContent);
+                Assert.False(chatVm.Workspace.ShowEmptyState);
+                Assert.Equal(4, chatVm.Workspace.Jobs.TotalCount);
+                Assert.True(chatVm.Workspace.Jobs.HasMore);
                 Assert.Equal(
                     [runningJob.Id, failedJob.Id, enabledJob.Id],
-                    chatVm.WorkspaceJobs.Items.Select(static item => item.JobId));
+                    chatVm.Workspace.Jobs.Items.Cast<WorkspaceJobItem>().Select(static item => item.JobId));
 
-                var jobsChip = chatVm.WorkspaceCategories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
+                var jobsChip = chatVm.Workspace.Categories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
                 Assert.True(jobsChip.IsAvailable);
                 Assert.True(jobsChip.IsLive);
                 Assert.Equal("4", jobsChip.CountLabel);
                 Assert.Equal(Loc.Workspace_Jobs, jobsChip.Title);
 
                 // Narrowing to Jobs shows all 4, including the paused job.
-                chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Jobs);
-                Assert.Equal(4, chatVm.WorkspaceJobs.Items.Count);
-                Assert.Equal(pausedJob.Id, chatVm.WorkspaceJobs.Items[3].JobId);
-                Assert.True(chatVm.WorkspaceJobs.Items[0].IsRunning);
-                Assert.True(chatVm.WorkspaceJobs.Items[1].IsFailed);
-                Assert.True(chatVm.WorkspaceJobs.Items[2].IsActiveTile);
-                Assert.True(chatVm.WorkspaceJobs.Items[3].IsPaused);
-                Assert.Equal("Morning hotel check", chatVm.WorkspaceJobs.Items[2].Name);
+                chatVm.Workspace.SelectCategoryCommand.Execute(WorkspaceCategory.Jobs);
+                Assert.Equal(4, chatVm.Workspace.Jobs.Items.Count);
+                Assert.Equal(pausedJob.Id, Job(3).JobId);
+                Assert.True(chatVm.Workspace.Jobs.Items[0].IsRunning);
+                Assert.True(chatVm.Workspace.Jobs.Items[1].IsFailed);
+                Assert.True(chatVm.Workspace.Jobs.Items[2].IsActiveTile);
+                Assert.True(Job(3).IsPaused);
+                Assert.Equal("Morning hotel check", chatVm.Workspace.Jobs.Items[2].Name);
 
                 // Workspace search matches attached jobs by name and description.
-                chatVm.WorkspaceSearchText = "London";
-                Assert.Single(chatVm.WorkspaceJobs.Items);
-                Assert.Equal(enabledJob.Id, chatVm.WorkspaceJobs.Items[0].JobId);
-                chatVm.WorkspaceSearchText = "";
+                chatVm.Workspace.SearchText = "London";
+                Assert.Single(chatVm.Workspace.Jobs.Items);
+                Assert.Equal(enabledJob.Id, Job(0).JobId);
+                chatVm.Workspace.SearchText = "";
 
                 // Render the overview and click a job row to jump straight to that job on the Jobs page.
-                var overview = new WorkspaceOverview { DataContext = chatVm };
+                var overview = new WorkspaceOverview { DataContext = chatVm.Workspace };
                 var window = new Window { Width = 360, Height = 700, Content = overview };
                 window.Show();
                 try
@@ -1055,14 +1056,16 @@ public sealed class WorkspaceTests
 
                 // Switching chats swaps the list; a new draft clears it and hides the chip.
                 chatVm.CurrentChat = chatB;
-                Assert.Equal(1, chatVm.WorkspaceJobs.TotalCount);
-                Assert.Equal(otherChatJob.Id, chatVm.WorkspaceJobs.Items[0].JobId);
+                Assert.Equal(1, chatVm.Workspace.Jobs.TotalCount);
+                Assert.Equal(otherChatJob.Id, Job(0).JobId);
                 Assert.False(jobsChip.IsLive);
 
                 chatVm.CurrentChat = null;
-                Assert.Equal(0, chatVm.WorkspaceJobs.TotalCount);
+                Assert.Equal(0, chatVm.Workspace.Jobs.TotalCount);
                 Assert.False(jobsChip.IsAvailable);
-                Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+                Assert.Equal(WorkspaceCategory.All, chatVm.Workspace.Category);
+
+                WorkspaceJobItem Job(int index) => (WorkspaceJobItem)chatVm.Workspace.Jobs.Items[index];
             }
             finally
             {
@@ -1099,15 +1102,15 @@ public sealed class WorkspaceTests
             using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
             main.ChatVM.CurrentChat = targetChat;
 
-            var jobsChip = main.ChatVM.WorkspaceCategories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
-            Assert.Equal(1, main.ChatVM.WorkspaceJobs.TotalCount);
+            var jobsChip = main.ChatVM.Workspace.Categories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
+            Assert.Equal(1, main.ChatVM.Workspace.Jobs.TotalCount);
             Assert.True(jobsChip.IsAvailable);
 
             await main.DeleteChatKeepingWorktreeAsync(sourceChat);
 
             Assert.Empty(store.SnapshotBackgroundJobs());
-            Assert.Equal(0, main.ChatVM.WorkspaceJobs.TotalCount);
-            Assert.Empty(main.ChatVM.WorkspaceJobs.Items);
+            Assert.Equal(0, main.ChatVM.Workspace.Jobs.TotalCount);
+            Assert.Empty(main.ChatVM.Workspace.Jobs.Items);
             Assert.False(jobsChip.IsAvailable);
         }, CancellationToken.None);
     }

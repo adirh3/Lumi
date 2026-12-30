@@ -1315,7 +1315,7 @@ would be styled and bound in every row.
 | The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
 | The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `ApprovalsBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
 | A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
-| Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
+| Beside a chat: the Workspace's overview, a strategy's page, the changes, an agent's run, a page's header | `WorkspaceOverviewViewModel` with its rows in `WorkspaceContracts`, `ChatWorkspacePage`, `GitChangesViewModel`, `IAgentRunBrief` | `WorkspaceOverview`, `FactoryView`, `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
 
 To change how a piece looks, edit it there; to change what Lumi's work says, groups or folds, edit
 `TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
@@ -1355,6 +1355,7 @@ Three rules hold for every piece:
 | An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
 | My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
 | A chat that waits for approval | What it asks, with the chat's status, at once. Its diff, arguments or whole command only when **Details** opens |
+| A chat's Workspace, while it is open | Each of its lists, again only when that list changed, and 200 rows of a kind at most. What a row opens is read when it opens |
 
 A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
 (`ChatContentChange.Revision`), such as the output a command leaves behind.
@@ -1395,7 +1396,25 @@ window, and how one page there follows another; the desktop's Workspace and anot
 **What a header's cards read.** The chat's status carries what the pills show (`RemoteChatStatus.Running`),
 and a card reads the rest while it is open (`/lumi/chat-details`: `facts`, `context`, `running`, `checkout`).
 An agent's run is read when it opens (`/lumi/activity`): its task, what it runs on and its answer. Its own
-steps stay on its PC, and so does the index of a chat's agents.
+steps stay on its PC.
+
+**The Workspace.** `WorkspaceOverviewViewModel` is all the overview knows: its lists, its search and the kind it is
+narrowed to. The desktop fills it from the chat (`ChatViewModel.Workspace.cs`). For another device,
+`RemoteWorkspaceProjector` reads the lists of that same overview, and `ChatWorkspaceViewModel` fills the device's own
+with them, so both say the same (`AChatsWorkspaceReadsTheSameOnAnotherDevice`). The device asks while the Workspace is
+open (`/lumi/chat-details`, `workspace`) and names the version it has, which holds one hash per list: a list that
+didn't change stays out of the answer, and a row that didn't change stays the object it was. The full overview must
+fit `MaxChatDetailsJsonBytes` before unchanged lists are left out. For large replies `RowLimit` drops below 200;
+one extra row signals more, or `IsTruncated` for Git. Git rows come only from the chat's explicit checkout.
+Before the first send, the checkout chip opens the draft project's changes without adding them to the
+blank Workspace. Changing projects closes that review. A job opens by id, not by its display name. The plan comes along,
+because a phone whose Workspace covers the chat gets no status that would tell it. The PC answers within a second with
+what it has, and reads on for the next time. A row opens what the chat itself would open. To jump to a message the
+device asks which row shows it (`RemoteProtocol.PlaceOfMessage`), as a step shows on its card and may lie in a fold,
+and reads the chat's newest page before it looks further back. Activity links skip the internal steps of
+inbox updates, even when the update produced a visible reply (`ChatRunVisibility.IsHidden`).
+Embedded apps, the desktop's screenshots and the Agents
+page with its filters stay on their PC; a device lists the agents in the overview instead.
 
 ### The phone's copy of the PC
 
@@ -1765,13 +1784,16 @@ slides over something else with `Brush.Surface0`.
 
 There the shell has the desktop's shape, not a tablet's. `ShowsLikePc` gives a chat the desktop's header,
 composer, pickers, menus and launchpad, all from `Lumi.UI`. Beside the chat stands one pane, sized as the
-Workspace is, for a file, the changes, the browser, or a page with the plan or an agent's run
-(`MobileShellView.FilePreview.cs`, `ChatPageView`): what opens is set before what it replaces closes, so the
-pane never stands empty in between. A hidden chat list leaves the window's own slim rail
-(`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The shell
-keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone doesn't.
-What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
-rail, and actions that need a new remote command, such as Fork, Share and Archive.
+window's own Workspace is, for the chat's Workspace and its pages: a file, the changes, the browser, the plan,
+an agent's run or a skill (`MobileShellView.FilePreview.cs`, `WorkspaceView`, `ChatPageView`). What opens is set
+before what it replaces closes, so the pane never stands empty in between, and the Workspace stays beneath a
+page, which leads back to it. Whether it stays open from chat to chat is the window's own choice, shared with
+This PC (`MobileChatViewModel.KeepsWorkspace`, `UserSettings.WorkspacePanelOpen`). In a window too narrow for
+both, it is a page over the chat as on a phone (`HasWorkspacePlace`). A hidden chat list leaves the window's own
+slim rail (`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The
+shell keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone
+doesn't. What has no counterpart yet: the Library, the Workspace's apps, screenshots and Agents page, the
+transcript rail, and actions that need a new remote command, such as Fork, Share and Archive.
 `AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
 
 `RemoteChatHost` supplies the desktop file presenter to this pane. Once the file downloads,
@@ -1880,7 +1902,8 @@ Credential Manager reads run on a worker because its native API is synchronous.
 ### Chat strategies
 
 A strategy is a client of the chat system, not a new runtime. Put its policy, tools, state and
-templates in `src\Lumi\Features\<name>` and register its definition in `Features\BuiltInStrategies.cs`.
+desktop-specific code in `src\Lumi\Features\<name>` and register its definition in `Features\BuiltInStrategies.cs`.
+Templates that also travel to another device belong in `src\Lumi.UI\<name>`.
 The definition supplies a stable ID (also the slash command), a unique activation bit for drafts
 and queued messages, a composer option, a capability check and a cheap way to recognize its chats.
 Activation is exclusive and consumed before submission; it is not a provider run mode.
@@ -1995,6 +2018,20 @@ counts reports, not turns, on desktop and phone. The Workspace's Factory page is
 If a worker changes its work or records a decision after its last report was taken, the manager gets
 the usual end-of-turn notice unless the worker reports again. A report still waiting already covers
 that change. A wake never decides that the work is done or that a delivery is ready.
+
+`FactoryPage` and its templates in `Lumi.UI` draw the same page everywhere. Each window supplies
+`WorkspaceNavigation` commands to open its own chats, files and pages. The PC's `FactoryViewModel`
+also implements `IRemoteWorkspacePage`: a participant's status carries the header, the overview adds
+the goal, and only an open page asks for `part=strategy` on the Workspace route. The team's activity
+and the displayed plan have separate versions. A device never needs to read a worker's transcript to
+show its current step. A delivery file opens through the existing preview by `workspaceFileId`,
+resolved against that chat's current page, not a path or a message. A pause from the page names its
+key as well as the chat, so it can hold the whole team from a worker's chat. The worker's own pause
+button still controls just that worker.
+
+The phone and a desktop window showing another PC send the exclusive strategy ID with the draft
+and message. Only a user send can activate it, after the receipt can no longer be withdrawn, never
+`manage_chats`. The PC checks the chat and model and consumes the activation before opening the session.
 
 ### Local MCP proxy
 

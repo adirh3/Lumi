@@ -658,7 +658,7 @@ public sealed class PopulatedTemplateRenderTests
                 var sender = Named<Button>(delegated, "MessageSender");
                 Assert.True(sender.Bounds.Height >= 48);
                 Assert.True(sender.IsEffectivelyEnabled);
-                Assert.Equal(["Device checks", Lumi.Mobile.Localization.ChatSessionStrings.Get("SentFromAnotherChat")], sender.GetVisualDescendants().OfType<TextBlock>()
+                Assert.Equal(["Device checks", Lumi.Mobile.Localization.ChatSessionStrings.Get("Chat_SentFromAnotherChat")], sender.GetVisualDescendants().OfType<TextBlock>()
                     .Where(text => text.IsEffectivelyVisible).Select(text => text.Text));
                 var message = Named<StrataTheme.Controls.StrataReadMore>(delegated, "UserMessageFold");
                 var copied = StrataTheme.Controls.ChatContentExtractor.ExtractCopyMarkdown(delegated.Content);

@@ -9,7 +9,7 @@ public sealed partial class MobileChatViewModel
 {
     private MessageSource? _messages;
 
-    private MessageSource Messages => _messages ??= new MessageSource
+    internal MessageSource Messages => _messages ??= new MessageSource
     {
         ShowsLikePc = ShowsLikePc,
         DisplayModel = model => DisplayModel(model) ?? (ShowsLikePc ? Strings.Get("Chat_ModelNotRecorded") : null),
@@ -25,14 +25,16 @@ public sealed partial class MobileChatViewModel
             : null,
         OpenChat = (chatId, title) => LinkedChatOpenRequested?.Invoke(chatId, title),
         ShowMessage = messageId => MessageRequested?.Invoke(messageId),
-        OpenJob = name => JobRequested?.Invoke(name),
+        OpenJob = name => JobRequested?.Invoke(name, null),
     };
 
     /// <summary>A web page a message names is to open.</summary>
     public event Action<string>? PageRequested;
 
-    /// <summary>A job that woke this chat is to open, by its name.</summary>
-    public event Action<string>? JobRequested;
+    /// <summary>A Workspace row knows the job's id. A wake knows only the name it had then.</summary>
+    public event Action<string, Guid?>? JobRequested;
+
+    internal void OpenWorkspaceJob(RemoteWorkspaceJob job) => JobRequested?.Invoke(job.Name, job.Id);
 
     /// <summary>A message of this chat is to come into view.</summary>
     public event Action<Guid>? MessageRequested;

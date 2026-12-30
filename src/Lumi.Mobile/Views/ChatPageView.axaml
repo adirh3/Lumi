@@ -10,30 +10,35 @@
              x:Class="Lumi.Mobile.Views.ChatPageView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:ChatPageViewModel">
-  <!-- The chat's plan, or what one agent did, as a page of the desktop's Workspace. Only a desktop window shows it: a
-       phone has a sheet for each (ChatDetailView). -->
+  <!-- The chat's plan, what one agent did, or a skill's instructions, as pages of the desktop's Workspace. Opened from the
+       chat itself, a phone has a sheet for the first two (ChatDetailView). -->
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
-    <Style Selector="Border.ws-header-tile > PathIcon">
-      <Setter Property="Data" Value="{x:Static lvm:WorkspaceIcons.Plan}" />
-    </Style>
-    <Style Selector="Border.ws-header-tile > PathIcon.agent">
-      <Setter Property="Data" Value="{x:Static lvm:WorkspaceIcons.Agents}" />
-    </Style>
   </UserControl.Styles>
 
   <DockPanel>
     <StackPanel DockPanel.Dock="Top">
-      <Grid Classes="ws-header" ColumnDefinitions="Auto,*,Auto">
-        <Border Classes="ws-header-tile">
-          <PathIcon Classes.agent="{Binding Run, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Grid Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto">
+        <Button x:Name="ChatPageBackButton" Classes="chat-header-action floating-action pane-back"
+                Margin="{DynamicResource Margin.WorkspaceBack}"
+                Command="{Binding BackCommand}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+          <PathIcon Width="24" Height="24" Data="{DynamicResource Mobile.Icon.Back}" />
+        </Button>
+        <Button x:Name="ChatPageReturnButton" Classes="subtle ws-header-button pane-return"
+                Margin="{DynamicResource Margin.WorkspaceBack}"
+                Command="{Binding BackCommand}"
+                ToolTip.Tip="{ui:Str Workspace_Back}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+          <PathIcon Data="{x:Static lvm:WorkspaceIcons.Back}" />
+        </Button>
+        <Border Grid.Column="1" Classes="ws-header-tile">
+          <PathIcon Data="{Binding Icon}" />
         </Border>
-        <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+        <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
           <TextBlock x:Name="ChatPageTitle" Classes="ws-header-title" Text="{Binding Title}" />
           <TextBlock x:Name="ChatPageSubtitle" Classes="ws-header-subtitle" Text="{Binding Subtitle}"
                      IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
-        <Button x:Name="ChatPageCloseButton" Grid.Column="2" Classes="subtle ws-header-button" Command="{Binding CloseCommand}"
+        <Button x:Name="ChatPageCloseButton" Grid.Column="3" Classes="subtle ws-header-button pane-close" Command="{Binding CloseCommand}"
                 ToolTip.Tip="{loc:Str Close}" AutomationProperties.Name="{loc:Str Close}">
           <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
         </Button>
@@ -43,7 +48,10 @@
 
     <ScrollViewer x:Name="ChatPageScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <Panel>
-        <sc:StrataMarkdown x:Name="ChatPagePlan" Margin="16,12,16,18" IsInline="True" Markdown="{Binding Plan}"
+        <TextBlock x:Name="ChatPageNote" Text="{Binding Note}" Margin="16,14" TextWrapping="Wrap"
+                   FontSize="{DynamicResource Font.SizeRunError}" Foreground="{DynamicResource Brush.TextTertiary}"
+                   IsVisible="{Binding Note, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <sc:StrataMarkdown x:Name="ChatPageText" Margin="16,12,16,18" IsInline="True" Markdown="{Binding Text}"
                            InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
                            IsVisible="{Binding Run, Converter={x:Static ObjectConverters.IsNull}}" />
         <ContentControl Content="{Binding Run}" IsVisible="{Binding Run, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -65,12 +73,12 @@
                             IsVisible="{Binding Facts, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                   <PathIcon Width="13" Height="13" VerticalAlignment="Center" Data="{x:Static lvm:WorkspaceIcons.Clock}"
                             Foreground="{DynamicResource Brush.TextTertiary}" />
-                  <TextBlock x:Name="ChatPageFacts" Text="{Binding Facts}" FontSize="11.5" VerticalAlignment="Center"
+                  <TextBlock x:Name="ChatPageFacts" Text="{Binding Facts}" FontSize="{DynamicResource Font.SizeRunLabel}" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextTertiary}" />
                 </StackPanel>
                 <lc:AgentRunBrief />
                 <!-- Its last words. The steps before them stay on its own computer. -->
-                <TextBlock Text="{Binding Note}" Margin="2,22,0,0" FontSize="12" TextWrapping="Wrap"
+                <TextBlock Text="{Binding Note}" Margin="2,22,0,0" FontSize="{DynamicResource Font.SizeRunError}" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextTertiary}"
                            IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <lc:TranscriptTextContent x:Name="ChatPageAnswer" Margin="0,22,0,0" Text="{Binding Answer}"

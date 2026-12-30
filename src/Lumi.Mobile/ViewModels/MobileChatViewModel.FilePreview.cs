@@ -43,7 +43,7 @@ public sealed partial class MobileChatViewModel
         var index = 0;
         if (file is not null && siblings is not null && RemoteMarkdownImages.HasImageExtension(file.FileName))
         {
-            images = siblings.Where(attachment => attachment.MessageId.HasValue
+            images = siblings.Where(attachment => attachment.DownloadId.HasValue
                 && RemoteMarkdownImages.HasImageExtension(attachment.FileName)).ToList();
             index = images.IndexOf(file);
         }
@@ -76,9 +76,9 @@ public sealed partial class MobileChatViewModel
 
     private void ShowFilePreview(RemoteAttachment? file, IReadOnlyList<RemoteAttachment> images, int index)
     {
-        if (file is not { MessageId: { } messageId, FileName.Length: > 0 } || ChatId == Guid.Empty)
+        if (file is not { DownloadId: { } id, FileName.Length: > 0 } || ChatId == Guid.Empty)
             return;
-        if (FilePreview is { } current && current.MessageId == messageId && current.ChatId == ChatId
+        if (FilePreview is { } current && current.File.DownloadId == id && current.ChatId == ChatId
             && current.File.AttachmentIndex == file.AttachmentIndex)
             return;
 
@@ -209,13 +209,16 @@ public sealed partial class MobileChatViewModel
         }
     }
 
-    /// <summary>Closes whatever the pane shows: a file, the chat's changes, its browser, or a desktop window's page.</summary>
+    /// <summary>
+    /// Closes whatever the pane shows: a file, the chat's changes, its browser, a page and, unless the user keeps it open, the
+    /// Workspace. That goes first, so it never shows for a moment as what lies on it closes.
+    /// </summary>
     [RelayCommand]
     private void CloseFilePreview()
     {
-        ClosePane();
-        if (Page is not null)
-            LeavePages();
+        if (!StaysOpen)
+            Workspace = null;
+        ClosePages();
     }
 
     private void ClosePane()

@@ -47,5 +47,19 @@ public sealed partial class WorkspaceHeader : ObservableObject
     public bool IsApp => Page == WorkspacePage.App;
     public bool HasStrategyPage => StrategyPage is not null;
     public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
-    public Geometry Icon => WorkspaceIconMap.For(Page);
+    public Geometry Icon => IconFor(Page);
+
+    internal static Geometry IconFor(WorkspacePage page) => page switch
+    {
+        WorkspacePage.Plan => WorkspaceIcons.Plan,
+        WorkspacePage.Agents => WorkspaceIcons.Agents,
+        WorkspacePage.GitChanges => WorkspaceIcons.Changes,
+        WorkspacePage.Diff => WorkspaceIcons.Edits,
+        WorkspacePage.Skill => WorkspaceIcons.Skills,
+        WorkspacePage.FilePreview => WorkspaceIcons.File,
+        WorkspacePage.Browser => WorkspaceIcons.Browser,
+        WorkspacePage.Desktop => WorkspaceIcons.Desktop,
+        WorkspacePage.App => WorkspaceIcons.Apps,
+        _ => WorkspaceIcons.Workspace,
+    };
 }

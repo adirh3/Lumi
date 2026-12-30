@@ -33,7 +33,12 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(HasPreview))]
     private LiveBrowserViewModel? _liveBrowser;
 
-    public bool HasPreview => IsFilePreviewOpen || IsGitChangesOpen || LiveBrowser is not null || Page is not null;
+    /// <summary>The pane beside the chat, or over it, shows something: a page or the Workspace.</summary>
+    public bool HasPreview => HasPage || Workspace is not null;
+
+    /// <summary>The PC tells whether the chat has a browser. Not every device can show it.</summary>
+    internal void SetHasBrowser(bool hasBrowser) =>
+        HasBrowser = hasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
 
     [RelayCommand]
     private void OpenLiveBrowser()
@@ -54,6 +59,7 @@ public sealed partial class MobileChatViewModel
         ReplaceFilePreview(null);
         CloseGitChanges();
         IsPlanOpen = IsAgentOpen = false;
+        LeavePages();
         browser.Start();
     }
 
@@ -61,7 +67,7 @@ public sealed partial class MobileChatViewModel
     {
         if (!CanReplyToAnswers || PendingComments.Count >= RemoteProtocol.MobileCommentCountLimit || ReturnToEdit())
             return;
-        CloseLiveBrowser();
+        CloseFilePreview();
         OpenCommentEditor(new CommentEditorViewModel(new RemoteMessageComment
         {
             BrowserSelectionId = selection.Id, Quote = selection.Quote

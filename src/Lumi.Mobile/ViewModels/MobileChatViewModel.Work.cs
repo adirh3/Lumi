@@ -7,7 +7,7 @@ public sealed partial class MobileChatViewModel
 {
     private WorkSource? _work;
 
-    private WorkSource Work => _work ??= new WorkSource(
+    internal WorkSource Work => _work ??= new WorkSource(
         ReadWorkAsync,
         () => _post(() => RefreshOpenWork(toggled: true)),
         ShowsLikePc)

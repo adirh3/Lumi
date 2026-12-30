@@ -6,7 +6,7 @@ using Lumi.UI;
 
 namespace Lumi.Mobile.Views;
 
-/// <summary>The chat's plan, or what one agent did, beside it in a desktop window.</summary>
+/// <summary>The chat's plan, what one agent did, or a skill's instructions, in the pane a file opens in.</summary>
 public partial class ChatPageView : UserControl
 {
     private ChatPageViewModel? _page;

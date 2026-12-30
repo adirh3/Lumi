@@ -4,7 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
-using Lumi.ViewModels;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Views.Controls;
 

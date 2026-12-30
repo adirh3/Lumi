@@ -253,6 +253,7 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     private const double StatBarWidth = 96;
 
     private readonly List<GitFileChangeViewModel> _allFiles;
+    private readonly bool _hasLineChanges;
 
     /// <summary>Folded nodes while no filter is applied; kept across filtering.</summary>
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
@@ -273,10 +274,13 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     public bool HasBranch => !string.IsNullOrEmpty(BranchLabel);
     public bool IsWorktree { get; }
 
-    public string TotalFilesLabel { get; }
+    public bool IsTruncated { get; init; }
+    public string TotalFilesLabel => IsTruncated
+        ? UIText.Format("Git_NFilesChanged", $"{_allFiles.Count}+")
+        : FormatFileCount(_allFiles.Count);
     public string TotalAddedLabel { get; }
     public string TotalRemovedLabel { get; }
-    public bool HasTotalStats { get; }
+    public bool HasTotalStats => !IsTruncated && _hasLineChanges;
     public double AddedBarWidth { get; }
     public double RemovedBarWidth { get; }
 
@@ -288,6 +292,7 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     public IReadOnlyList<GitChangeKindFilter> KindFilters { get; }
 
     public bool HasFiles => _allFiles.Count > 0;
+    internal IReadOnlyList<GitFileChangeViewModel> AllFiles => _allFiles;
 
     /// <summary>
     /// More than one repository has changes, so each gets a header row. With one, the summary already
@@ -343,10 +348,9 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
 
         var added = _allFiles.Sum(static f => f.LinesAdded);
         var removed = _allFiles.Sum(static f => f.LinesRemoved);
-        TotalFilesLabel = FormatFileCount(_allFiles.Count);
+        _hasLineChanges = added > 0 || removed > 0;
         TotalAddedLabel = $"+{added.ToString(CultureInfo.InvariantCulture)}";
         TotalRemovedLabel = $"−{removed.ToString(CultureInfo.InvariantCulture)}";
-        HasTotalStats = added > 0 || removed > 0;
         (AddedBarWidth, RemovedBarWidth) = ComputeBar(added, removed);
         KindFilters = BuildKindFilters(_allFiles, OnKindFilterToggled);
         KindBreakdownLabel = string.Join(" · ", KindFilters.Select(static k => k.Label));
