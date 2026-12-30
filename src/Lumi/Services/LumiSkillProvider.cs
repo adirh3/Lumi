@@ -60,8 +60,7 @@ public sealed class LumiSkillProvider(
     }
 
     internal static bool IsAllowedForAgent(LumiAgent? agent)
-        => agent is not { HasToolRestrictions: true }
-           || ToolDisplayHelper.ToRuntimeToolNames(agent.ToolNames).Contains("skill", StringComparer.Ordinal);
+        => ToolDisplayHelper.IsAllowed(agent, "skill");
 
     internal string? GetInvocationName(Guid skillId)
         => Volatile.Read(ref _catalog).FirstOrDefault(pair => pair.Value.Id == skillId).Key;

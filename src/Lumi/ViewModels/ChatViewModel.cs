@@ -2435,7 +2435,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             brief,
             activeChats,
             isCompanion: chat.IsCompanion,
-            offersSources: Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ReadName),
+            offersSources: Sources is not null && ToolDisplayHelper.IsAllowed(activeAgent, SourceTools.ReadName),
             chatInstructions: chat.Instructions,
             chatOrchestration: ConfigurationFor(chat)?.Orchestration);
 

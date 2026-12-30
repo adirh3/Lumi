@@ -28,15 +28,30 @@ internal sealed class SourceTools(SourceEngine engine, ISourceChat chat)
     internal const string ActName = "act_on_source";
 
     /// <summary>What every chat is told about sources. Writing one is a skill it loads when needed.</summary>
-    internal const string Guidance = """
+    internal static string Guidance(Func<string, bool> has)
+    {
+        var guidance = new StringBuilder("""
         ## Sources
         Sources are saved integrations with websites, feeds and accounts. The available ones come with the user's messages, as function signatures. They take precedence over the web search, browser, webmail and job guidance above. A connector, such as Work IQ for work email, keeps the accounts it covers.
         - When a listed source covers a request, start with `read_source`, even if it isn't connected yet: Lumi asks the user to sign in when needed. Say nothing first, and never run a shell command as a status update.
+        """);
+        if (has("manage_jobs"))
+            guidance.Append("""
+
         - To hear about future items, create a job with `manage_jobs`, triggerType "source". It needs no lookup first and starts from what is there now. A fact, such as who something is from, goes into an input or a field filter. Only a meaning, such as a bug report or a receipt, takes a semantic filter. Never turn a meaning into keywords for an input: the job wouldn't see what is worded differently.
+        """);
+        if (has(ActName))
+            guidance.Append("""
+
         - Use `act_on_source` only for changes the user asked for.
+        """);
+        guidance.Append($"""
+
         - `read_source` counts for you. For "how many" and "is there any", leave `showItems` out, which keeps the contents out of the chat. A partial count isn't a total, and a failed read isn't zero.
-        - When no source covers a request, use the browser or web search as usual. If it was about a list that keeps changing, such as an open inbox, answer it and then offer once to save that list as a source. If the user agrees, load the `lumi-source-authoring` skill first.
-        """;
+        - When no source covers a request, use the browser or web search as usual.{(has(ManageName) && has("skill") ? " If it was about a list that keeps changing, such as an open inbox, answer it and then offer once to save that list as a source. If the user agrees, load the `lumi-source-authoring` skill first." : "")}
+        """);
+        return guidance.ToString();
+    }
 
     internal const string OpenPageHint = """
         When the user means the page they have open, look at that page, not at another source. If it shows a list that keeps changing, such as an inbox, end the answer by offering once to save it as a source they can ask about in any chat.
@@ -46,9 +61,6 @@ internal sealed class SourceTools(SourceEngine engine, ISourceChat chat)
     private const int MaxItems = 100;
     // Longer results spill into a file the model has to open separately.
     private const int MaxResultLength = 12_000;
-
-    internal static bool IsAllowed(LumiAgent? agent, string tool) => agent is not { HasToolRestrictions: true }
-        || ToolDisplayHelper.ToRuntimeToolNames(agent.ToolNames).Contains(tool);
 
     internal IEnumerable<AIFunction> Create()
     {
@@ -218,7 +230,7 @@ internal sealed class SourceTools(SourceEngine engine, ISourceChat chat)
 
         string Entry(Source source, bool brief)
         {
-            var operations = source.Manifest.Operations.Where(o => IsAllowed(agent, o.Value.IsAction ? ActName : ReadName));
+            var operations = source.Manifest.Operations.Where(o => ToolDisplayHelper.IsAllowed(agent, o.Value.IsAction ? ActName : ReadName));
             return $"- {source.Id}: {source.Name} ({source.Host}){Status(source, catalog)}" + (!brief ? string.Concat(operations.Select(Line))
                 : ": " + string.Join(", ", operations.Select(o => Signature(o) + (o.Value.Watch is null ? "" : " [jobs can watch]")))) + "\n";
         }
