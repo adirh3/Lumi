@@ -6,6 +6,7 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.Remote.Protocol;
 using Lumi.Services.EmbeddedApps;
+using Lumi.Services.LocalApi;
 using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
@@ -384,6 +385,52 @@ public sealed class ChatStorageTests : IDisposable
         Assert.Equal(expected.Count - 8, window.HistoryCount);
         Assert.Equal(expected, (await reopened.ReadChatMessagesAsync(stored)).Select(Legacy));
         Assert.Equal(expected.Count, reopened.GetTotalMessageCount(stored));
+    }
+
+    [Fact]
+    public async Task LocalApi_AnUnpromptedSessionSurvivesRestartOnlyForASavedGrant()
+    {
+        var store = OpenDataStore(out _);
+        var (key, _) = LocalChatServer.IssueKey(null);
+        var named = new Chat { LocalApiKeyId = key.Id, Title = "Draft", LocalApiRunOptions = ChatRunOptions.Autopilot };
+        var temporary = new Chat { LocalApiKeyId = Guid.NewGuid() };
+        store.Data.Chats.AddRange([named, temporary]);
+        await store.SaveChatAsync(named);
+        await store.SaveChatAsync(temporary);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        reopened.Data.Settings.LocalApiKeys.Add(key);
+        reopened.CleanOrphanedChats();
+        var kept = Assert.Single(reopened.Data.Chats);
+        Assert.Equal(named.Id, kept.Id);
+        Assert.Equal(ChatRunOptions.Autopilot, kept.LocalApiRunOptions);
+    }
+
+    [Fact]
+    public async Task LocalApi_AutoSaveOffRetainsExplicitSessionsButNotImplicitChatStarts()
+    {
+        var store = OpenDataStore(out _);
+        var (key, _) = LocalChatServer.IssueKey(null);
+        store.Data.Settings.LocalApiKeys.Add(key);
+        store.Data.Settings.AutoSaveChats = false;
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            var api = sessions.OrchestrationService;
+            var transient = await api.OpenLocalSessionAsync(key, new(Message: "One-off question"), CancellationToken.None);
+            var saved = await api.OpenLocalSessionAsync(key, new(), CancellationToken.None);
+            Assert.Same(transient, store.FindChat(transient.Id));
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            reopened.Data.Settings.LocalApiKeys.Add(key);
+            reopened.Data.Settings.AutoSaveChats = false;
+            reopened.CleanOrphanedChats();
+            Assert.Equal(saved.Id, Assert.Single(reopened.Data.Chats).Id);
+        }, CancellationToken.None);
     }
 
     [Fact]

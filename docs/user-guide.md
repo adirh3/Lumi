@@ -1242,9 +1242,12 @@ access**, choose **No project** (text by default) or a project with a working fo
 **Create & copy key**. Save the value securely; Lumi keeps only its digest. Use a separate
 key for each integration.
 
-Each connection or key can start and continue only its own chats, on the default model for
-new chats (normal usage charges apply). If that is an agent's, only a shared project uses it,
-and only Claude or Gemini; other chats use your GitHub Copilot or model account's default.
+Each connection or key can list, read, rename, continue and delete only its own chats.
+The app can read later messages you add to those chats in Lumi. **New Chat** starts a
+separate conversation even if the app's chat is empty. The app can choose a model
+from your accounts (normal usage charges apply). Without a pick, new chats use the
+default model. If that's an agent's, only a shared project uses it, and only Claude or
+Gemini; other chats use your GitHub Copilot or model account's default.
 They appear in Lumi without switching your open chat. **Revoke** in Programmatic access stops
 that integration’s current requests and leaves its chats in Lumi. Without a key or a connected
 editor, the local HTTP listener stays closed. Phone pairing is independent.
@@ -1252,8 +1255,7 @@ editor, the local HTTP listener stays closed. Phone pairing is independent.
 The client can select a Lumi agent and its linked skills. Project access also shares project
 instructions and enables coding tools. API chats start in **Ask first**, with the existing
 rules and project sandbox. A folder is **not** a sandbox. These chats do not get your personal
-memories, other chats, desktop or browser controls. Only use trusted clients; a client can
-continue a conversation even after you've added to it in Lumi.
+memories, other chats, desktop or browser controls. Only use trusted clients.
 
 #### From the command line
 
@@ -1294,7 +1296,7 @@ approval. If several versions are listed in **Programmatic access**, **Connected
 the grant currently in use. A script or an unidentified launcher can still use **Allow once**.
 
 Lumi speaks [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)
-over stdio. After `initialize`, try `session/new` or `session/resume` (without replay).
+over stdio. After `initialize`, try `session/list`, `session/options` or `session/new`.
 On `-32000` (authentication required), offer the `lumi` method from `authMethods`. Call
 [`authenticate`](https://agentclientprotocol.com/protocol/v1/authentication) with
 `{"methodId":"lumi"}` and retry after success. Only this explicit request opens the desktop
@@ -1307,6 +1309,36 @@ folder, with no automatic checkout or fallback. Use `session/prompt` to send, `s
 to receive streamed updates and `session/cancel` to interrupt the current reply. Prompts
 accept text and `resource_link` references. Links are not automatically fetched. Answers and
 tool status stream back; respond to approvals in Lumi, not in the client.
+
+**History.** `session/list` returns the app's sessions newest first. Optionally filter by
+absolute `cwd` and pass `nextCursor` back as `cursor` for the next page. `session/load`
+takes `sessionId`, the original `cwd` and `mcpServers`. It replays user and assistant text
+and tool names and statuses through `session/update` before it replies. Tool arguments,
+outputs, internal reasoning and sub-agent messages stay in Lumi. Use `session/resume`
+instead if the editor already has the transcript. `session/close` cancels this connection's
+prompt and releases the session without deleting it; attached background work can finish.
+`session/set_title` takes `sessionId` and `title` and returns the stored title, even for
+a session that isn't open.
+
+**Configuration.** `session/options` takes `cwd` and optionally `sessionId`. It previews
+the available choices without opening a chat. Pass `configOptions` on `session/new`,
+`session/load` or `session/resume`, for example
+`[{"configId":"model","value":"…"},{"configId":"reasoning","value":"high"}]`.
+Use the returned values, not labels. Choices apply in order and stale initial choices are
+ignored. On an open session, `session/set_config_option` takes `sessionId`, `configId`
+and `value` and returns the full updated list. Model choices depend on the project and
+the chat's runtime; reasoning and context window choices depend on the model. While you
+edit a message in Lumi, initial model settings are ignored and explicit model changes
+return `session_editing` until you finish or cancel the edit.
+`session/set_mode` also works for editors using `modeId`. Interactive and, when available,
+Autopilot apply to prompts from the app, not your composer or approval settings.
+
+When `agentCapabilities.sessionCapabilities.delete` is present, send
+[`session/delete`](https://agentclientprotocol.com/protocol/v1/session-delete) with
+`{"sessionId":"…"}` to delete the chat and its history from Lumi, even without resuming it
+first. This does not undo file changes. Success returns `{}`, including when the session is
+already gone or isn't in this app's history. Finish or stop active work first. Chats with
+sub-chats or linked jobs must be deleted in Lumi.
 
 Send `mcpServers: []` unless you need a client-supplied stdio connector. On `session/resume`
 you can also omit `mcpServers` for no connectors. On the first prompt
@@ -1335,9 +1367,20 @@ print(reply.json()["text"])
 
 - `POST /chats`: send `message`, optionally `sessionId` to continue, `agent` for a new chat,
   `project` to check the project, and `waitForInput: true` to wait for a person in Lumi.
+  With **Auto-Save Chats** off, chats started directly by `/chats` or `lumi ask` stay in
+  memory. An explicit `/sessions` setup still reserves a session ID.
 - `POST /sessions`: create a session without sending a message, or supply `sessionId` to
-  reconnect. Returns `sessionId`. Supports the same setup options and `cwd`. Client
-  connectors require `waitForInput: true` and must be supplied with each `/chats` request.
+  reconnect. Returns `sessionId`. Include `cwd` and `configOptions` (even `[]`) to receive
+  the current options too. Client connectors require `waitForInput: true` and must be
+  supplied with each `/chats` request.
+- `POST /sessions/list`, `/sessions/options`, `/sessions/configure` and `/sessions/title`:
+  use the parameters above for listing, previewing options, setting an option and renaming.
+- `POST /sessions/load` with `sessionId` and the same setup options streams `user`, `text`
+  and `tool` events, then a `result` with the session details. `POST /sessions/close`
+  with `sessionId` releases an idle session. To interrupt a prompt over HTTP, use `/cancel`.
+- `POST /sessions/delete` with `{"sessionId":"…"}`: delete an idle chat as above. Returns
+  `{}` or HTTP 409 for a busy or paused chat (`session_busy`) or one with sub-chats or jobs
+  (`session_linked`).
 - For streaming, send `Accept: text/event-stream` on `/chats`. Each `data:` record is JSON:
   `started` includes `turnId`, then `text` deltas, `tool` status and `input` notices, followed
   by `result` (the authoritative answer) or `error`. `POST /cancel` with `{"turnId":"…"}`

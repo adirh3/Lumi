@@ -538,6 +538,21 @@ public sealed class AppNavigationHistoryTests
     });
 
     [Fact]
+    public Task NewChat_LeavesAnEmptyIntegrationSessionEvenWithoutAParkedDraft() => Run(async (vm, data) =>
+    {
+        var session = new Chat { LocalApiKeyId = Guid.NewGuid(), Title = "Editor session" };
+        data.Chats.Add(session);
+        Assert.True(await vm.OpenChatByIdAsync(session.Id));
+        Assert.Same(session, vm.ChatVM.CurrentChat);
+
+        vm.NewChatCommand.Execute(null);
+
+        Assert.Null(vm.ChatVM.CurrentChat);
+        Assert.Null(vm.ActiveChatId);
+        Assert.Contains(session, data.Chats);
+    });
+
+    [Fact]
     public Task NewChatStrategy_IsRestoredEvenWithoutDraftText() => Run(async (vm, data) =>
     {
         var emptyChat = new Chat { Title = "Empty chat" };

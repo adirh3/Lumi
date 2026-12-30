@@ -184,6 +184,7 @@ internal sealed class ChatRuntimeState
     }
 
     public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
+    public bool ReleaseLocalSessionWhenIdle { get; set; }
 
     /// <summary>The quiet job or internal activity behind this turn, if any.</summary>
     public BackgroundTurnState? BackgroundTurn { get; set; }

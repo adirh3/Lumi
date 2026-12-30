@@ -50,6 +50,8 @@ public sealed partial class DeferredSendQueueTests
                 host.RecordCatalogState();
                 return Task.CompletedTask;
             });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false,
+                chatSurfaceRegistry: registry, chatSessionStore: sessions);
             // The test output contains Lumi.dll, not the desktop's self-contained runtime.
             var start = new ProcessStartInfo("dotnet")
             {
@@ -90,12 +92,27 @@ public sealed partial class DeferredSendQueueTests
                 });
                 var initialized = (await Receive()).GetProperty("result");
                 Assert.Equal(1, initialized.GetProperty("protocolVersion").GetInt32());
-                if (!manualKey)
+                var agent = initialized.GetProperty("agentCapabilities");
+                Assert.True(agent.GetProperty("loadSession").GetBoolean());
+                var capabilities = agent.GetProperty("sessionCapabilities");
+                foreach (var capability in new[] { "list", "resume", "delete", "title", "close", "options" })
+                    Assert.Empty(capabilities.GetProperty(capability).EnumerateObject());
+                if (manualKey)
+                {
+                    // The key has a chat from a previous connection. Deletion doesn't require a resume.
+                    var earlier = await sessions.OrchestrationService.OpenLocalSessionAsync(key, new(Cwd: folder), ct);
+                    await Send(20, "session/delete", new { sessionId = earlier.Id });
+                    Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                    Assert.Empty(store.Data.Chats);
+                }
+                else
                 {
                     var method = Assert.Single(initialized.GetProperty("authMethods").EnumerateArray());
                     Assert.Equal("agent", method.GetProperty("type").GetString());
                     var login = new { methodId = method.GetProperty("id").GetString() };
                     await Send(10, "session/new", new { cwd = folder, mcpServers = new object[0] });
+                    Assert.Equal(-32000, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                    await Send(18, "session/delete", new { sessionId = Guid.NewGuid() });
                     Assert.Equal(-32000, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
                     await Send(11, "authenticate", new { methodId = "unknown" });
                     Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
@@ -141,13 +158,17 @@ public sealed partial class DeferredSendQueueTests
                 Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
                 // The ACP Rust SDK omits the empty server list on resume.
                 await Send(17, "session/resume", new { sessionId, cwd = folder });
-                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                var resumed = (await Receive()).GetProperty("result");
+                Assert.False(resumed.TryGetProperty("sessionId", out _));
+                Assert.Equal("interactive", resumed.GetProperty("modes").GetProperty("currentModeId").GetString());
                 await Send(4, "session/prompt", new
                 {
                     sessionId, prompt = new object[] { new { type = "text", text = "Read " },
                         new { type = "resource_link", name = "sample", uri = "https://example.test/file" } }
                 });
                 await rpc.SendReceived.Task.WaitAsync(ct);
+                await Send(5, "session/delete", new { sessionId });
+                Assert.Contains("session_busy", (await Receive()).GetProperty("error").GetProperty("message").GetString());
                 var prompt = Assert.Single(chat.Messages);
                 Assert.Contains("https://example.test/file", prompt.Content);
                 rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = prompt.Content } });
@@ -159,6 +180,49 @@ public sealed partial class DeferredSendQueueTests
                 var response = await Receive();
                 Assert.Equal(4, response.GetProperty("id").GetInt32());
                 Assert.Equal("end_turn", response.GetProperty("result").GetProperty("stopReason").GetString());
+
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+                await WaitUntilAsync(() => !chat.IsSessionActive);
+                await Send(22, "session/set_mode", new { sessionId, modeId = "autopilot" });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                await Send(23, "session/prompt", new { sessionId, prompt = new[] { new { type = "text", text = "Next" } } });
+                await rpc.SecondSendReceived.Task.WaitAsync(ct);
+                rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Next" } });
+                Assert.Equal("autopilot", rpc.SentMessages[1].GetProperty("agentMode").GetString());
+                Assert.Equal(ApprovalMode.AskFirst, chat.ApprovalMode);
+                await Send(24, "session/close", new { sessionId });
+                var interrupted = await Receive();
+                Assert.Equal(23, interrupted.GetProperty("id").GetInt32());
+                Assert.Equal("cancelled", interrupted.GetProperty("result").GetProperty("stopReason").GetString());
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                Assert.Contains("interrupt", rpc.Operations);
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                await WaitUntilAsync(() => !chat.IsSessionActive);
+                await WaitUntilAsync(() => rpc.DestroyCount == 1);
+                await Send(25, "session/close", new { sessionId });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                await Send(26, "session/prompt", new { sessionId, prompt = new object[0] });
+                Assert.Equal(-32002, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                await Send(27, "session/resume", new { sessionId, cwd = folder });
+                Assert.Equal("autopilot", (await Receive()).GetProperty("result").GetProperty("modes").GetProperty("currentModeId").GetString());
+
+                await Send(6, "session/delete", new { });
+                Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                await Send(21, "session/delete", new { sessionId = sessionId.ToString("N") });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                Assert.Same(chat, store.FindChat(sessionId));
+                var deleted = new List<Guid>();
+                main.ChatDeleted += deleted.Add;
+                await Send(7, "session/delete", new { sessionId });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                Assert.Empty(store.Data.Chats);
+                await Send(8, "session/delete", new { sessionId });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                Assert.Equal(sessionId, Assert.Single(deleted));
+                await Send(9, "session/prompt", new { sessionId, prompt = new object[0] });
+                Assert.Equal(-32002, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                await Send(19, "session/resume", new { sessionId, cwd = folder });
+                Assert.Equal(-32002, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
             }
             finally
             {
@@ -173,6 +237,306 @@ public sealed partial class DeferredSendQueueTests
                 Assert.Empty(access.Address);
             }
         }, ct);
+    }
+
+    [Fact]
+    public async Task LocalApi_HistoryListsOnlyOwnedChatsAndReplaysStoredAndLiveMessagesBeforeTheLoadReply()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        await ui.Dispatch(async () =>
+        {
+            using var database = new ChatStore(Path.Combine(TestProfile.Root, $"history-{Guid.NewGuid():N}.db"));
+            var store = new DataStore(new AppData(), database);
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            using var client = new LocalChatClient();
+            var key = await ConnectEditorAsync(sessions, client, ct);
+            var cwd = TestProfile.Root;
+            var chat = new Chat { LocalApiKeyId = key, LocalApiWorkingDirectory = cwd, Title = "Old" };
+            var sessionId = chat.Id;
+            var other = new Chat { Title = "Private", LocalApiWorkingDirectory = cwd };
+            store.Data.Chats.AddRange([chat, other, new Chat { LocalApiKeyId = key, LocalApiWorkingDirectory = Path.GetTempPath() }]);
+            for (var i = 0; i < 50; i++)
+                store.Data.Chats.Add(new Chat { LocalApiKeyId = key, LocalApiWorkingDirectory = cwd, UpdatedAt = chat.UpdatedAt.AddDays(-1) });
+            for (var i = 0; i < 65; i++)
+            {
+                chat.Messages.Add(new() { Role = "user", Content = $"Question {i}" });
+                chat.Messages.Add(new() { Role = "assistant", Content = $"Answer {i}" });
+            }
+            chat.Messages.AddRange([
+                new() { Role = "system", Content = "private-system" },
+                new() { Role = "reasoning", Content = "private-thought" },
+                new() { Role = "assistant", ParentToolCallId = "child", Content = "private-child" },
+                new() { Role = "tool", ToolName = "build", ToolCallId = "call", ToolStatus = "Completed",
+                    Content = "private-args", ToolOutput = "private-output" },
+                new() { Role = "user", Content = "Last question" }]);
+            await store.SaveChatAsync(chat, ct);
+            Assert.True(store.TryReleaseChatMessages(chat));
+
+            var index = await AcpExchangeAsync(client, ct,
+                ("session/list", new { cwd, cursor = "not-a-cursor" }),
+                ("session/set_title", new { sessionId = other.Id, title = "No" }),
+                ("session/set_title", new { sessionId, title = "  Saved title  " }),
+                ("session/list", new { cwd }));
+            Assert.Equal(-32602, index[0].GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal(-32002, index[1].GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal("Private", other.Title);
+            Assert.Equal("Saved title", index[2].GetProperty("result").GetProperty("title").GetString());
+            var page = index[3].GetProperty("result");
+            var listed = page.GetProperty("sessions");
+            Assert.Equal(50, listed.GetArrayLength());
+            Assert.Equal(sessionId, listed[0].GetProperty("sessionId").GetGuid());
+            Assert.Equal("Saved title", listed[0].GetProperty("title").GetString());
+            Assert.Equal(cwd, listed[0].GetProperty("cwd").GetString());
+            Assert.Equal(chat.UpdatedAt, listed[0].GetProperty("updatedAt").GetDateTimeOffset());
+            var cursor = page.GetProperty("nextCursor").GetString();
+            var last = Assert.Single(await AcpExchangeAsync(client, ct, ("session/list", new { cwd, cursor }))).GetProperty("result");
+            Assert.False(last.TryGetProperty("nextCursor", out _));
+            var lastId = Assert.Single(last.GetProperty("sessions").EnumerateArray()).GetProperty("sessionId").GetGuid();
+            Assert.DoesNotContain(listed.EnumerateArray(), item => item.GetProperty("sessionId").GetGuid() == lastId);
+            Assert.Empty(chat.Messages);
+
+            await store.LoadChatMessagesAsync(chat, ct);
+            var question = Assert.Single(chat.Messages);
+            chat.Messages.Add(new() { Role = "assistant", Content = "Not saved yet" });
+            var replay = await AcpExchangeAsync(client, ct,
+                ("session/load", new { sessionId = other.Id, cwd, mcpServers = new object[0] }),
+                ("session/load", new { sessionId, cwd, mcpServers = new object[0] }),
+                ("session/resume", new { sessionId, cwd }));
+            Assert.Equal(-32002, replay[0].GetProperty("error").GetProperty("code").GetInt32());
+            var updates = replay[1..^2].Select(line => line.GetProperty("params").GetProperty("update")).ToList();
+            Assert.Equal(133, updates.Count);
+            Assert.Equal("user_message_chunk", updates[0].GetProperty("sessionUpdate").GetString());
+            Assert.Equal("Question 0", updates[0].GetProperty("content").GetProperty("text").GetString());
+            Assert.Equal("Answer 64", updates[129].GetProperty("content").GetProperty("text").GetString());
+            Assert.Equal("tool_call", updates[130].GetProperty("sessionUpdate").GetString());
+            Assert.Equal("completed", updates[130].GetProperty("status").GetString());
+            Assert.Equal(question.Id, updates[131].GetProperty("messageId").GetGuid());
+            Assert.Equal("agent_message_chunk", updates[132].GetProperty("sessionUpdate").GetString());
+            Assert.Equal("Not saved yet", updates[132].GetProperty("content").GetProperty("text").GetString());
+            Assert.DoesNotContain(replay, line => line.GetRawText().Contains("private-"));
+            Assert.Equal(2, replay[^2].GetProperty("id").GetInt32());
+            Assert.Equal(3, replay[^1].GetProperty("id").GetInt32());
+            Assert.All(replay[^2..], line => Assert.True(line.TryGetProperty("result", out _)));
+            Assert.Equal(2, chat.Messages.Count);
+        }, ct);
+    }
+
+    [Fact]
+    public async Task LocalApi_OptionsUseTheActualCatalogWithoutChangingDefaultsOrApprovals()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        await ui.Dispatch(async () =>
+        {
+            var store = new DataStore(new AppData { Settings = new UserSettings { PreferredModel = "plain" } });
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            sessions.AgentRuntimes.Connect(new("local", "Local", new AcpAgentTests.Recorder(new() { AsksBeforeReading = true })));
+            var picker = sessions.AcquireDraft(null);
+            var qualified = CopilotAccountSelection.For("private-account", "other");
+            picker.UpdateModelCapabilities([
+                new ModelInfo { Id = "plain", Name = "Plain" },
+                new ModelInfo { Id = "thinking", Name = "Thinking", SupportedReasoningEfforts = ["low", "high"] }
+            ], new HashSet<string> { "thinking" });
+            picker.ApplyAvailableModels(["plain", "thinking", qualified], "plain");
+            using var client = new LocalChatClient();
+            await ConnectEditorAsync(sessions, client, ct);
+            var cwd = TestProfile.Root;
+            var mcpServers = new object[0];
+            var model = new { configId = "model", value = "thinking" };
+            var invalid = await AcpExchangeAsync(client, ct,
+                ("session/options", new { cwd }),
+                ("session/new", new { cwd, mcpServers, configOptions = new[] { model, model } }),
+                ("session/new", new { cwd, mcpServers, configOptions = new[] { new { configId = "mode", value = 0 } } }),
+                ("session/new", new { cwd, mcpServers, systemPrompt = new { mode = "override" } }));
+            Assert.Equal("plain", Current(invalid[0], "model"));
+            Assert.DoesNotContain("private-account", invalid[0].GetRawText());
+            Assert.DoesNotContain("agent:local", invalid[0].GetRawText());
+            Assert.All(invalid[1..], line => Assert.Equal(-32602, line.GetProperty("error").GetProperty("code").GetInt32()));
+            Assert.Empty(store.Data.Chats);
+
+            var created = Assert.Single(await AcpExchangeAsync(client, ct, ("session/new", new
+            {
+                cwd, mcpServers, configOptions = new[] { model, new { configId = "reasoning", value = "low" },
+                    new { configId = "context", value = "long_context" }, new { configId = "stale", value = "ignored" } }
+            })));
+            var chat = Assert.Single(store.Data.Chats);
+            var sessionId = chat.Id;
+            Assert.Equal("thinking", Current(created, "model"));
+            Assert.Equal("low", Current(created, "reasoning"));
+            Assert.Equal("long_context", Current(created, "context"));
+            Assert.Equal(("thinking", "low", "long_context"), (chat.LastModelUsed, chat.LastReasoningEffortUsed, chat.LastContextWindowTierUsed));
+            var changed = await AcpExchangeAsync(client, ct,
+                ("session/options", new { sessionId, cwd }),
+                ("session/set_mode", new { sessionId, modeId = "autopilot" }),
+                ("session/resume", new { sessionId, cwd, configOptions = new[] { new { configId = "mode", value = "autopilot" } } }),
+                ("session/set_mode", new { sessionId, modeId = "allow-all" }),
+                ("session/set_config_option", new { sessionId, configId = "model", value = "plain" }),
+                ("session/set_config_option", new { sessionId, configId = "reasoning", value = "low" }),
+                ("session/set_config_option", new { sessionId, configId = "model", value = "unknown" }));
+            Assert.Equal("low", Current(changed[0], "reasoning"));
+            Assert.Equal(-32002, changed[1].GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal("autopilot", changed[2].GetProperty("result").GetProperty("modes").GetProperty("currentModeId").GetString());
+            Assert.Equal("plain", Current(changed[4], "model"));
+            Assert.Equal("autopilot", Current(changed[4], "mode"));
+            Assert.Equal(2, changed[4].GetProperty("result").GetProperty("configOptions").GetArrayLength());
+            foreach (var i in new[] { 3, 5, 6 })
+                Assert.Equal(-32602, changed[i].GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal("plain", chat.LastModelUsed);
+            Assert.Null(chat.LastReasoningEffortUsed);
+            Assert.Equal(ApprovalMode.AskFirst, chat.ApprovalMode);
+            Assert.Equal("plain", store.Data.Settings.PreferredModel);
+            Assert.Equal(ChatRunOptions.None, picker.DraftRunOptions);
+            Assert.Null(picker.CurrentChat);
+
+            picker.CurrentChat = chat;
+            var onScreen = await AcpExchangeAsync(client, ct,
+                ("session/load", new { sessionId, cwd, mcpServers, configOptions = new[] { model } }),
+                ("session/set_config_option", new { sessionId, configId = "reasoning", value = "low" }));
+            Assert.Equal("low", Current(onScreen[1], "reasoning"));
+            Assert.Equal("thinking", picker.SelectedModel);
+            Assert.Equal("low", picker.GetSelectedReasoningEffort());
+            Assert.Equal("plain", store.Data.Settings.PreferredModel);
+
+            store.Data.Settings.UseBYOKOnly = true;
+            var restricted = await AcpExchangeAsync(client, ct,
+                ("session/resume", new { sessionId, cwd }),
+                ("session/set_config_option", new { sessionId, configId = "model", value = "plain" }));
+            Assert.Equal(-32602, restricted[1].GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Equal("thinking", chat.LastModelUsed);
+            sessions.Release(picker);
+        }, ct);
+
+        static string? Current(JsonElement reply, string id) =>
+            reply.GetProperty("result").GetProperty("configOptions").EnumerateArray()
+                .Single(option => option.GetProperty("id").GetString() == id).GetProperty("currentValue").GetString();
+    }
+
+    [Fact]
+    public async Task LocalApi_DesktopEditBlocksModelChangesButNotTheEditorsMode()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        await ui.Dispatch(async () =>
+        {
+            var cwd = TestProfile.Root;
+            using var host = DeferredSendHost.Create(new Chat
+            {
+                LocalApiWorkingDirectory = cwd, LastModelUsed = "thinking", LastReasoningEffortUsed = "low",
+                LastContextWindowTierUsed = "default", Messages = [new() { Role = "user", Content = "Original", Model = "plain" }]
+            });
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(host.DataStore, TestCopilot.Shared, registry);
+            sessions.Retain(host.ViewModel);
+            using var client = new LocalChatClient();
+            host.Chat.LocalApiKeyId = await ConnectEditorAsync(sessions, client, ct);
+            host.ViewModel.UpdateModelCapabilities([
+                new ModelInfo { Id = "plain", Name = "Plain" },
+                new ModelInfo { Id = "thinking", Name = "Thinking", SupportedReasoningEfforts = ["low", "high"] }
+            ], new HashSet<string> { "thinking" });
+            host.ViewModel.ApplyAvailableModels(["plain", "thinking"], "plain");
+            host.BeginEdit(host.Chat.Messages.Single());
+            Assert.True(host.ViewModel.IsEditingMessage);
+
+            var sessionId = host.Chat.Id;
+            var replies = await AcpExchangeAsync(client, ct,
+                ("session/resume", new { sessionId, cwd, configOptions = new[] {
+                    new { configId = "model", value = "plain" }, new { configId = "mode", value = "autopilot" } } }),
+                ("session/set_config_option", new { sessionId, configId = "model", value = "plain" }),
+                ("session/set_config_option", new { sessionId, configId = "reasoning", value = "high" }),
+                ("session/set_config_option", new { sessionId, configId = "context", value = "long_context" }));
+
+            Assert.Equal("autopilot", replies[0].GetProperty("result").GetProperty("modes").GetProperty("currentModeId").GetString());
+            Assert.Equal("thinking", host.Chat.LastModelUsed);
+            Assert.All(replies[1..], reply => Assert.Contains("session_editing", reply.GetProperty("error").GetProperty("message").GetString()));
+            await host.ViewModel.CancelComposerEditCommand.ExecuteAsync(null);
+            Assert.Equal(("thinking", "low", "default"), (host.Chat.LastModelUsed, host.Chat.LastReasoningEffortUsed, host.Chat.LastContextWindowTierUsed));
+            Assert.Equal(ChatRunOptions.Autopilot, host.Chat.LocalApiRunOptions);
+        }, ct);
+    }
+
+    private static async Task<Guid> ConnectEditorAsync(ChatSessionStore sessions, LocalChatClient client, CancellationToken ct)
+    {
+        var access = sessions.ProgrammaticAccess;
+        _ = access.ListenForAcpAsync((_, _) => Task.FromResult(AcpAccessChoice.Once));
+        await client.ConnectAgentAsync(new("editor", null, true), ct);
+        return Assert.Single(access.Rows).Id;
+    }
+
+    private static async Task<JsonElement[]> AcpExchangeAsync(LocalChatClient client, CancellationToken ct,
+        params (string Method, object Parameters)[] requests)
+    {
+        var lines = requests.Select((request, i) => JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0", id = i + 1, method = request.Method, @params = request.Parameters
+        }));
+        using var input = new StringReader(string.Join('\n', lines.Prepend(
+            """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1}}""")));
+        using var output = new StringWriter();
+        await new AcpAgent(client, output).RunAsync(input, ct);
+        return [.. output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))];
+    }
+
+    [Fact]
+    public async Task LocalApi_DeleteChecksTheGrantAndNeverRemovesRelatedChatsOrJobs()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var project = new Project { Name = "Shared", WorkingDirectory = TestProfile.Root };
+            var (key, token) = LocalChatServer.IssueKey(project);
+            var (other, otherToken) = LocalChatServer.IssueKey(project);
+            var chat = new Chat { ProjectId = project.Id, LocalApiKeyId = key.Id, Title = "From an editor" };
+            chat.Messages.Add(new() { Role = "user", Content = "Stored prompt" });
+            using var database = new ChatStore(Path.Combine(TestProfile.Root, $"acp-{chat.Id:N}.db"));
+            var store = new DataStore(new AppData
+            {
+                Projects = [project], Chats = [chat],
+                Settings = new UserSettings { LocalApiKeys = [key, other] }
+            }, database);
+            await store.SaveChatAsync(chat);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
+            using var http = new HttpClient { BaseAddress = new Uri(main.SettingsVM.ProgrammaticAccess!.Address) };
+            async Task<HttpStatusCode> Delete()
+            {
+                using var response = await http.PostAsync("sessions/delete", JsonContentFor(new { sessionId = chat.Id }));
+                return response.StatusCode;
+            }
+
+            http.DefaultRequestHeaders.Authorization = new("Bearer", otherToken);
+            Assert.Equal(HttpStatusCode.OK, await Delete());
+            Assert.Same(chat, store.FindChat(chat.Id));
+            http.DefaultRequestHeaders.Authorization = new("Bearer", token);
+            project.WorkingDirectory = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "moved-project")).FullName;
+            Assert.Equal(HttpStatusCode.Forbidden, await Delete());
+            project.WorkingDirectory = TestProfile.Root;
+            chat.IsSessionActive = true;
+            Assert.Equal(HttpStatusCode.Conflict, await Delete());
+            chat.IsSessionActive = false;
+            var child = new Chat { ProjectId = project.Id, ParentChatId = chat.Id };
+            store.Data.Chats.Add(child);
+            Assert.Equal(HttpStatusCode.Conflict, await Delete());
+            Assert.Same(child, store.FindChat(child.Id));
+            child.ParentChatId = null;
+            await store.SaveChatAsync(child);
+            var job = new BackgroundJob { ChatId = child.Id, SourceChatId = chat.Id };
+            store.AddBackgroundJob(job);
+            Assert.Equal(HttpStatusCode.Conflict, await Delete());
+            Assert.Same(job, Assert.Single(store.SnapshotBackgroundJobs()));
+            store.RemoveBackgroundJob(job);
+
+            Assert.Equal(1, database.GetStoredMessageCount(chat.Id));
+            Assert.Equal(HttpStatusCode.OK, await Delete());
+            Assert.Same(child, Assert.Single(store.Data.Chats));
+            Assert.Equal(child.Id, Assert.Single(database.LoadChats()).Chat.Id);
+            Assert.Equal(0, database.GetStoredMessageCount(chat.Id));
+        }, CancellationToken.None);
     }
 
     [Fact]

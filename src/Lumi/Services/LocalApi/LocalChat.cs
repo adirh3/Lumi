@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 using Lumi.Models;
 
@@ -8,7 +9,25 @@ namespace Lumi.Services.LocalApi;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record LocalChatRequest(
     string? Message = null, Guid? SessionId = null, string? Project = null, string? Agent = null,
-    string? Cwd = null, LocalConnector[]? McpServers = null, bool WaitForInput = false);
+    string? Cwd = null, LocalConnector[]? McpServers = null, bool WaitForInput = false)
+{
+    public LocalConfigChange[]? ConfigOptions { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record LocalSessionRequest(Guid? SessionId = null, string? Cwd = null, string? Cursor = null,
+    string? Title = null, string? ConfigId = null, string? Value = null);
+
+internal sealed record LocalSessionInfo(Guid SessionId, string Cwd, string Title, DateTimeOffset UpdatedAt);
+internal sealed record LocalSessionResult(Guid? SessionId = null, LocalSessionInfo[]? Sessions = null,
+    string? NextCursor = null, string? Title = null, LocalConfigOption[]? ConfigOptions = null);
+
+internal sealed record LocalConfigChange(string ConfigId, string Value);
+internal sealed record LocalConfigChoice(string Value, string Name);
+internal sealed record LocalConfigOption(string Id, string Name, string Category, string CurrentValue, LocalConfigChoice[] Options)
+{
+    public string Type => "select";
+}
 
 internal sealed record LocalConnector(string Name, string Command, string[] Args, LocalVariable[] Env, string? Type)
 {
@@ -37,12 +56,7 @@ internal sealed record LocalConnector(string Name, string Command, string[] Args
 internal sealed record LocalVariable(string Name, string Value);
 internal sealed record LocalChatReply(Guid SessionId, string Text, string StopReason)
 {
-    public string AsResultEvent()
-    {
-        var result = JsonSerializer.SerializeToNode(this, LocalChatJson.Default.LocalChatReply)!.AsObject();
-        result["type"] = "result";
-        return result.ToJsonString();
-    }
+    public string AsResultEvent() => LocalChatJson.ResultEvent(this, LocalChatJson.Default.LocalChatReply);
 }
 
 internal sealed record LocalChatUpdate(string Type, Guid SessionId, Guid? TurnId = null, string? Text = null,
@@ -51,11 +65,21 @@ internal sealed record LocalChatUpdate(string Type, Guid SessionId, Guid? TurnId
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(LocalChatRequest))]
+[JsonSerializable(typeof(LocalSessionRequest))]
+[JsonSerializable(typeof(LocalSessionResult))]
 [JsonSerializable(typeof(LocalChatReply))]
 [JsonSerializable(typeof(LocalChatUpdate))]
 [JsonSerializable(typeof(AcpAccessRequest))]
 [JsonSerializable(typeof(AcpAccessReply))]
-internal partial class LocalChatJson : JsonSerializerContext;
+internal partial class LocalChatJson : JsonSerializerContext
+{
+    public static string ResultEvent<T>(T value, JsonTypeInfo<T> type)
+    {
+        var result = JsonSerializer.SerializeToNode(value, type)!.AsObject();
+        result["type"] = "result";
+        return result.ToJsonString();
+    }
+}
 
 internal sealed class LocalApiException(int status, string code, string message) : Exception(message)
 {

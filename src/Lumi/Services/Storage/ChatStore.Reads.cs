@@ -88,6 +88,19 @@ internal sealed partial class ChatStore
     public Task<List<ChatMessage>> ReadAllAsync(Guid chatId, long beforeSeq = long.MaxValue)
         => ReadRangeAsync(chatId, long.MinValue, beforeSeq);
 
+    /// <summary>Root conversation in order, with tool names and status but never the tool arguments or output.</summary>
+    public Task<List<ChatMessage>> ReadConversationPageAsync(Guid chatId, long after, long before, int limit)
+        => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection, """
+            SELECT seq, CASE WHEN role = 'tool' THEN json_object(
+                'id', json_extract(body, '$.id'), 'role', role, 'toolName', tool_name,
+                'toolCallId', tool_call_id, 'toolStatus', json_extract(body, '$.toolStatus'))
+                ELSE body END
+            FROM messages
+            WHERE chat_key = $chat AND seq > $after AND seq < $before AND parent_tool_call_id IS NULL
+              AND role IN ('user', 'assistant', 'tool')
+            ORDER BY seq LIMIT $limit;
+            """, chatKey, ("$after", after), ("$before", before), ("$limit", limit)), new List<ChatMessage>());
+
     /// <summary>
     /// The conversation outline: every user, assistant, system and error message's position, id,
     /// role, time and text length, read from an index without touching message bodies — except a

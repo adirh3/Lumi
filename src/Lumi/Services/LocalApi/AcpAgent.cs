@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Lumi.Services.LocalApi;
 
-/// <summary>ACP v1 over newline-delimited JSON-RPC. Only explicitly opened sessions belong to this connection.</summary>
+/// <summary>ACP v1 over newline-delimited JSON-RPC. Prompts require a session opened on this connection.</summary>
 internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
 {
     private const string AuthMethod = "lumi";
@@ -106,7 +106,16 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                             ["version"] = typeof(Program).Assembly.GetName().Version?.ToString(3) },
                         ["agentCapabilities"] = new JsonObject
                         {
-                            ["sessionCapabilities"] = new JsonObject { ["resume"] = new JsonObject() }
+                            ["loadSession"] = true,
+                            ["sessionCapabilities"] = new JsonObject
+                            {
+                                ["list"] = new JsonObject(),
+                                ["resume"] = new JsonObject(),
+                                ["close"] = new JsonObject(),
+                                ["title"] = new JsonObject(),
+                                ["options"] = new JsonObject(),
+                                ["delete"] = new JsonObject()
+                            }
                         },
                         ["authMethods"] = new JsonArray(new JsonObject
                         {
@@ -128,26 +137,62 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                     _signIn = client.ConnectAgentAsync(_clientInfo with { Interactive = true }, _signInCancellation.Token);
                     _signInReply = ReplyToSignInAsync(_signInId, _signIn, _signInCancellation.Token, ct);
                     break;
+                case "session/list":
+                    var query = new LocalSessionRequest(Cwd: OptionalString(parameters, "cwd"), Cursor: OptionalString(parameters, "cursor"));
+                    await ConnectForSessionAsync(null, ct);
+                    ReplySession(id, await client.SessionAsync("list", query, ct));
+                    break;
+                case "session/set_title":
+                    var rename = new LocalSessionRequest(SessionId(parameters) ?? throw UnknownSession(),
+                        Title: String(parameters, "title") ?? throw new JsonException());
+                    await ConnectForSessionAsync(null, ct);
+                    ReplySession(id, await client.SessionAsync("title", rename, ct));
+                    break;
+                case "session/options":
                 case "session/new":
+                case "session/load":
                 case "session/resume":
-                    Guid? resume = method == "session/resume" ? SessionId(parameters) : null;
-                    var cwd = String(parameters, "cwd");
-                    if (!Path.IsPathFullyQualified(cwd ?? ""))
-                        throw new JsonException();
-                    if (resume is { } known && _sessions.TryGetValue(known, out var active) && !active.Pending.IsCompleted)
-                        throw LocalChatTurn.Busy();
-                    var servers = resume.HasValue && !parameters.TryGetProperty("mcpServers", out _)
-                        ? []
-                        : Array(parameters, "mcpServers").Deserialize(LocalChatJson.Default.LocalConnectorArray)!;
-                    if (!_signIn.IsCompleted)
-                        throw new LocalApiException(401, "auth_required", "Finish connecting in Lumi Desktop.");
-                    await client.ConnectAgentAsync(_clientInfo, ct);
-                    var opened = await client.OpenAsync(new(SessionId: resume, Cwd: cwd, McpServers: servers, WaitForInput: true), ct);
-                    _sessions[opened] = new Session(servers);
-                    Reply(id, resume is null ? new() { ["sessionId"] = opened } : new());
+                    await SetupAsync(method, id, parameters, ct);
+                    break;
+                case "session/set_mode":
+                case "session/set_config_option":
+                    var configured = SessionId(parameters) ?? throw UnknownSession();
+                    if (!_sessions.ContainsKey(configured))
+                        throw UnknownSession();
+                    var mode = method == "session/set_mode";
+                    var selection = mode
+                        ? new LocalConfigChange("mode", String(parameters, "modeId") ?? throw new JsonException())
+                        : ConfigChange(parameters) ?? throw new JsonException();
+                    var result = await client.SessionAsync("configure",
+                        new(configured, ConfigId: selection.ConfigId, Value: selection.Value), ct);
+                    if (mode)
+                        Reply(id, new());
+                    else
+                        ReplySession(id, result);
+                    break;
+                case "session/close":
+                    if (SessionId(parameters) is { } closeId && _sessions.TryGetValue(closeId, out var closing))
+                    {
+                        closing.Cancel?.TrySetResult();
+                        await closing.Pending;
+                        await client.SessionAsync("close", new(closeId), ct);
+                        _sessions.Remove(closeId);
+                    }
+                    Reply(id, new());
+                    break;
+                case "session/delete":
+                    var deleting = SessionId(parameters);
+                    await ConnectForSessionAsync(deleting, ct);
+                    // An editor may delete from history without first resuming on this connection.
+                    if (deleting is { } deleteId)
+                    {
+                        await client.SessionAsync("delete", new(deleteId), ct);
+                        _sessions.Remove(deleteId);
+                    }
+                    Reply(id, new());
                     break;
                 case "session/prompt":
-                    var target = SessionId(parameters);
+                    var target = SessionId(parameters) ?? throw UnknownSession();
                     if (!_sessions.TryGetValue(target, out var current))
                         throw UnknownSession();
                     if (!current.Pending.IsCompleted)
@@ -178,6 +223,90 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
         }
     }
 
+    private async Task SetupAsync(string method, JsonElement id, JsonElement parameters, CancellationToken ct)
+    {
+        var cwd = String(parameters, "cwd");
+        if (!Path.IsPathFullyQualified(cwd ?? "")
+            || parameters.TryGetProperty("systemPrompt", out var system) && system.ValueKind != JsonValueKind.Null
+            || parameters.TryGetProperty("additionalDirectories", out _) && Array(parameters, "additionalDirectories").GetArrayLength() != 0)
+            throw new JsonException();
+
+        if (method == "session/options")
+        {
+            Guid? existing = OptionalString(parameters, "sessionId") is null ? null : SessionId(parameters) ?? throw UnknownSession();
+            await ConnectForSessionAsync(null, ct);
+            ReplySession(id, await client.SessionAsync("options", new(existing, cwd), ct), withModes: true);
+            return;
+        }
+
+        Guid? resume = method == "session/new" ? null : SessionId(parameters) ?? throw UnknownSession();
+        var servers = method == "session/resume" && !parameters.TryGetProperty("mcpServers", out _)
+            ? []
+            : Array(parameters, "mcpServers").Deserialize(LocalChatJson.Default.LocalConnectorArray)!;
+        var request = new LocalChatRequest(SessionId: resume, Cwd: cwd, McpServers: servers, WaitForInput: true)
+        {
+            ConfigOptions = InitialConfig(parameters)
+        };
+        await ConnectForSessionAsync(resume, ct);
+        var setup = await client.OpenAsync(request, method == "session/load" ? item => Update(item, replay: true) : null, ct);
+        var opened = setup.SessionId ?? throw new InvalidDataException("Lumi returned no session.");
+        _sessions[opened] = new Session(servers);
+        ReplySession(id, resume is null ? setup : setup with { SessionId = null }, withModes: true);
+    }
+
+    private static LocalConfigChange[] InitialConfig(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("configOptions", out _))
+            return [];
+        var changes = new List<LocalConfigChange>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Array(parameters, "configOptions").EnumerateArray())
+        {
+            if (!seen.Add(String(entry, "configId") ?? throw new JsonException()))
+                throw new JsonException();
+            if (ConfigChange(entry) is { } change)
+                changes.Add(change);
+        }
+        return [.. changes];
+    }
+
+    private static LocalConfigChange? ConfigChange(JsonElement entry)
+    {
+        var key = String(entry, "configId") ?? throw new JsonException();
+        if (!entry.TryGetProperty("value", out var value))
+            throw new JsonException();
+        return (OptionalString(entry, "type") ?? "select", value.ValueKind) switch
+        {
+            ("select", JsonValueKind.String) => new(key, value.GetString()!),
+            // A well-formed initial choice of an unsupported type is ignored, not a malformed request.
+            ("boolean", JsonValueKind.True or JsonValueKind.False) => null,
+            _ => throw new JsonException()
+        };
+    }
+
+    private void ReplySession(JsonElement id, LocalSessionResult result, bool withModes = false)
+    {
+        var body = JsonSerializer.SerializeToNode(result, LocalChatJson.Default.LocalSessionResult)!.AsObject();
+        // Older editors use modes instead of configOptions. Both must describe the same selection.
+        if (withModes && result.ConfigOptions?.FirstOrDefault(option => option.Category == "mode") is { } mode)
+            body["modes"] = new JsonObject
+            {
+                ["currentModeId"] = mode.CurrentValue,
+                ["availableModes"] = new JsonArray([.. mode.Options.Select(choice =>
+                    new JsonObject { ["id"] = choice.Value, ["name"] = choice.Name })])
+            };
+        Reply(id, body);
+    }
+
+    private Task ConnectForSessionAsync(Guid? sessionId, CancellationToken ct)
+    {
+        if (sessionId is { } id && _sessions.TryGetValue(id, out var active) && !active.Pending.IsCompleted)
+            throw LocalChatTurn.Busy();
+        if (!_signIn.IsCompleted)
+            throw new LocalApiException(401, "auth_required", "Finish connecting in Lumi Desktop.");
+        return client.ConnectAgentAsync(_clientInfo, ct);
+    }
+
     // Keep reading stdin while the user decides, so a cancelled login or a closed
     // editor also dismisses its request in the desktop app.
     private async Task ReplyToSignInAsync(JsonElement id, Task signIn, CancellationToken ct, CancellationToken connection)
@@ -202,7 +331,7 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
     {
         try
         {
-            var reply = await client.AskAsync(request, Update, ct, cancel);
+            var reply = await client.AskAsync(request, item => Update(item), ct, cancel);
             Reply(id, new() { ["stopReason"] = reply.StopReason });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -212,23 +341,23 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
         }
     }
 
-    private void Update(LocalChatUpdate item)
+    private void Update(LocalChatUpdate item, bool replay = false)
     {
         JsonObject update;
         if (item.Type == "tool")
         {
             update = new()
             {
-                ["sessionUpdate"] = item.Status == "in_progress" ? "tool_call" : "tool_call_update",
+                ["sessionUpdate"] = replay || item.Status == "in_progress" ? "tool_call" : "tool_call_update",
                 ["toolCallId"] = item.ToolCallId, ["title"] = item.Name, ["status"] = item.Status
             };
         }
-        else if (item.Type is "text" or "input")
+        else if (item.Type is "text" or "input" or "user")
         {
             var text = item.Type == "input" ? $"\nOpen Lumi to respond: {item.Text}\n" : item.Text;
             update = new()
             {
-                ["sessionUpdate"] = "agent_message_chunk",
+                ["sessionUpdate"] = item.Type == "user" ? "user_message_chunk" : "agent_message_chunk",
                 ["content"] = new JsonObject { ["type"] = "text", ["text"] = text }
             };
             if (item.MessageId is { } messageId)
@@ -269,14 +398,26 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var field)
         && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
 
+    private static string? OptionalString(JsonElement obj, string name)
+    {
+        if (obj.ValueKind == JsonValueKind.Undefined)
+            return null;
+        if (obj.ValueKind != JsonValueKind.Object)
+            throw new JsonException();
+        return obj.TryGetProperty(name, out var field) && field.ValueKind != JsonValueKind.Null
+            ? field.ValueKind == JsonValueKind.String ? field.GetString() : throw new JsonException()
+            : null;
+    }
+
     private static JsonElement Array(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var field)
         && field.ValueKind == JsonValueKind.Array ? field : throw new JsonException();
 
-    private static Guid SessionId(JsonElement parameters)
+    private static Guid? SessionId(JsonElement parameters)
     {
         var value = String(parameters, "sessionId") ?? throw new JsonException();
-        return Guid.TryParse(value, out var id) && id.ToString() == value ? id : throw UnknownSession();
+        // Session IDs are opaque: a different spelling is unknown, not an alias we can delete.
+        return Guid.TryParse(value, out var id) && id.ToString() == value ? id : null;
     }
 
     private static LocalApiException UnknownSession() => new(404, "session_not_found", "Create or resume this session first.");

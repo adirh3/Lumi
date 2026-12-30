@@ -77,10 +77,40 @@ internal sealed class LocalChatServer(ChatOrchestrationService chats, int port) 
     {
         if (request.Method != "POST")
             throw new LocalApiException(405, "invalid_method", "Use POST.");
-        if (request.Path is not ("/chats" or "/sessions" or "/cancel") || request.Query.Length != 0)
+        if (request.Path is not ("/chats" or "/sessions" or "/cancel" or "/sessions/load" or "/sessions/list"
+            or "/sessions/title" or "/sessions/close" or "/sessions/delete" or "/sessions/options" or "/sessions/configure")
+            || request.Query.Length != 0)
             throw new LocalApiException(404, "not_found", "Unknown API route.");
         if (!string.Equals(request.Header("Content-Type")?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
             throw new LocalApiException(400, "invalid_request", "Expected application/json.");
+    }
+
+    private async Task<LocalSessionResult> SessionAsync(LocalApiKey key, string path, LocalSessionRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (path == "/sessions/list")
+            return chats.ListLocalSessions(key, request.Cwd, request.Cursor);
+        if (path == "/sessions/options")
+            return new(ConfigOptions: chats.GetLocalOptions(key, request.SessionId, request.Cwd));
+
+        var id = request.SessionId ?? throw new LocalApiException(400, "invalid_request", "Expected a sessionId.");
+        switch (path)
+        {
+            case "/sessions/title":
+                return await chats.SetLocalTitleAsync(key, id, request.Title, ct);
+            case "/sessions/configure":
+                if (request.ConfigId is null || request.Value is null)
+                    throw new LocalApiException(400, "invalid_config", "Expected a configId and value.");
+                return new(ConfigOptions: await chats.ConfigureLocalSessionAsync(key, id, new(request.ConfigId, request.Value), ct));
+            case "/sessions/close":
+                await chats.CloseLocalSessionAsync(key, id, ct);
+                return new();
+            case "/sessions/delete":
+                await chats.DeleteLocalSessionAsync(key, id, ct);
+                return new();
+            default:
+                throw new LocalApiException(404, "not_found", "Unknown session operation.");
+        }
     }
 
     private async Task HandleAsync(RemoteHttpContext context, CancellationToken lifetime)
@@ -93,6 +123,14 @@ internal sealed class LocalChatServer(ChatOrchestrationService chats, int port) 
         {
             var key = Authorize(context);
             ValidateRequest(request);
+            if (request.Path.StartsWith("/sessions/", StringComparison.Ordinal) && request.Path != "/sessions/load")
+            {
+                var command = JsonSerializer.Deserialize(request.Body, LocalChatJson.Default.LocalSessionRequest) ?? throw new JsonException();
+                sessionId = command.SessionId;
+                var result = await Dispatcher.UIThread.InvokeAsync(() => SessionAsync(key, request.Path, command, lifetime));
+                await context.WriteJsonAsync(JsonSerializer.Serialize(result, LocalChatJson.Default.LocalSessionResult), lifetime);
+                return;
+            }
             if (request.Path == "/cancel")
             {
                 using var json = JsonDocument.Parse(request.Body);
@@ -110,15 +148,31 @@ internal sealed class LocalChatServer(ChatOrchestrationService chats, int port) 
             }
 
             var input = JsonSerializer.Deserialize(request.Body, LocalChatJson.Default.LocalChatRequest);
-            var open = request.Path == "/sessions";
+            var load = request.Path == "/sessions/load";
+            var open = request.Path == "/sessions" || load;
             if (input is null || (open ? input.Message is not null : string.IsNullOrWhiteSpace(input.Message)))
                 throw new LocalApiException(400, "invalid_request", open ? "Expected session options." : "A message is required.");
+            if (load && input.SessionId is null)
+                throw new LocalApiException(400, "invalid_request", "Expected a sessionId.");
+            if (input.ConfigOptions is not null && (!open || input.Cwd is null))
+                throw new LocalApiException(400, "invalid_config", "Supply configOptions only during session setup with a cwd.");
 
             var chat = await Dispatcher.UIThread.InvokeAsync(() => chats.OpenLocalSessionAsync(key, input, lifetime));
             sessionId = chat.Id;
             if (open)
             {
-                await context.WriteJsonAsync(new JsonObject { ["sessionId"] = chat.Id }.ToJsonString(), lifetime);
+                var options = input.ConfigOptions is null ? null
+                    : await Dispatcher.UIThread.InvokeAsync(() => chats.GetLocalOptions(key, chat.Id, input.Cwd));
+                var setup = new LocalSessionResult(SessionId: chat.Id, ConfigOptions: options);
+                if (!load)
+                {
+                    await context.WriteJsonAsync(JsonSerializer.Serialize(setup, LocalChatJson.Default.LocalSessionResult), lifetime);
+                    return;
+                }
+                events = await context.BeginEventStreamAsync(lifetime);
+                await foreach (var item in chats.ReplayLocalSessionAsync(key, chat, lifetime))
+                    await WriteEventAsync(events, JsonSerializer.Serialize(item, LocalChatJson.Default.LocalChatUpdate), lifetime);
+                await WriteEventAsync(events, LocalChatJson.ResultEvent(setup, LocalChatJson.Default.LocalSessionResult), lifetime);
                 return;
             }
 
@@ -181,6 +235,8 @@ internal sealed class LocalChatServer(ChatOrchestrationService chats, int port) 
         Task ErrorAsync(LocalApiException error)
         {
             var body = new JsonObject { ["type"] = "error", ["code"] = error.Code, ["error"] = error.Message };
+            if (events is not null)
+                body["status"] = error.Status;
             if (sessionId.HasValue)
                 body["sessionId"] = sessionId.Value;
             return events is null

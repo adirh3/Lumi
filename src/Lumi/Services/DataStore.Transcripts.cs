@@ -343,7 +343,10 @@ public partial class DataStore
             .ToHashSet();
         var removed = _data.Chats.RemoveAll(chat =>
         {
-            // Registered chats may not have received their first message yet.
+            // A saved integration can list, name and reopen a session before its first prompt.
+            if (chat.LocalApiKeyId is { } key && (_data.Settings.LocalApiKeys.Exists(item => item.Id == key)
+                || _data.Settings.AcpGrants.Exists(grant => grant.Id == key)))
+                return false;
             if (!IsEmpty(chat) || heldParents.Contains(chat.Id) || _chatDocuments.ContainsKey(chat.Id)
                 || ChatStrategies.Usage(this, chat) is not null)
                 return false;
@@ -1118,6 +1121,39 @@ public partial class DataStore
             return [];
 
         return await _chatStore.ReadAllAsync(chatId).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Captures the live tail on the caller's thread, then reads the preceding conversation a page at a time.
+    /// The pages contain tool summaries, not messages to attach or save.
+    /// </summary>
+    internal IAsyncEnumerable<IReadOnlyList<ChatMessage>> ReadConversationPages(Chat chat, CancellationToken cancellationToken)
+    {
+        var (window, tail) = SnapshotTail(chat, trackUnopened: false);
+        var before = window.IsLoaded ? window.TailStartSeq : _chatStore?.GetNextSeq(chat.Id) ?? 1;
+        // Before the tail is loaded it contains only appends, some of which may already be stored.
+        if (!window.IsLoaded && tail.FirstOrDefault() is { StorageSeq: > 0 } first)
+            before = first.StorageSeq;
+        return Pages();
+
+        async IAsyncEnumerable<IReadOnlyList<ChatMessage>> Pages()
+        {
+            const int pageSize = 128;
+            long after = 0;
+            while (_chatStore is not null && after + 1 < before)
+            {
+                var page = await _chatStore.ReadConversationPageAsync(chat.Id, after, before, pageSize)
+                    .WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (page.Count == 0)
+                    break;
+                after = page[^1].StorageSeq;
+                yield return MapAttached(chat, page);
+                if (page.Count < pageSize)
+                    break;
+            }
+            foreach (var page in tail.Chunk(pageSize))
+                yield return page;
+        }
     }
 
     /// <summary>

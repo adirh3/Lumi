@@ -1241,6 +1241,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     /// <summary>ACP's working directory for a text-only chat. It grants no project or tool access.</summary>
     public string? LocalApiWorkingDirectory { get; set; }
 
+    /// <summary>The mode for prompts from the owning program, separate from the desktop's next-message draft.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ChatRunOptions LocalApiRunOptions { get; set; }
+
     public string Title
     {
         get => _title;

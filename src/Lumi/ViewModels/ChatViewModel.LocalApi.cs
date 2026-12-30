@@ -10,6 +10,42 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
+    internal IEnumerable<string> LocalModelsFor(Chat chat)
+    {
+        var models = CurrentChat == chat ? ComposerModels() : NewChatModels;
+        return models.Where(model => !string.IsNullOrWhiteSpace(model)
+            && _modelOptionMetadata.GetValueOrDefault(model)?.RequiresOptIn != true
+            && !IsModelBlockedByByokOnlyFlag(model) && !ResolveModelRouteForChat(model).IsInvalidByok
+            && RuntimeBlockReason(chat, model, ChatRunOptions.None) is null);
+    }
+
+    internal Task ApplyLocalModelAsync(Chat chat)
+    {
+        // A pick by an editor must never change the user's new-chat defaults.
+        if (CurrentChat == chat && !IsEditingMessage)
+        {
+            CancelPendingMidSessionModelSync();
+            ApplyModelSelection(chat.LastModelUsed, chat.LastReasoningEffortUsed, chat.LastContextWindowTierUsed);
+        }
+        return SwitchChatModelMidSessionAsync(chat, chat.LastModelUsed, chat.LastReasoningEffortUsed, chat.LastContextWindowTierUsed);
+    }
+
+    internal Task CloseLocalSessionAsync(Chat chat, CancellationToken ct)
+    {
+        // The adapter has already cancelled its own prompt. Another client or the desktop may have taken over.
+        if (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || runtime.LocalTurn is not null
+            || chat.IsPaused || IsChatBusyForSend(chat.Id))
+            return Task.CompletedTask;
+
+        if (runtime.HasActiveWork)
+        {
+            runtime.ReleaseLocalSessionWhenIdle = true;
+            return Task.CompletedTask;
+        }
+        ReleaseCachedSessionForSameIdResume(chat);
+        return AwaitPendingSessionReleaseAsync(chat.Id, ct);
+    }
+
     internal async Task<LocalChatReply> SendLocalTurnAsync(LocalChatTurn turn, string prompt, Action validate)
     {
         var chat = turn.Chat;
@@ -33,7 +69,9 @@ public partial class ChatViewModel
 
         try
         {
-            await SendExternalMessageAsync(chat, prompt, "API", turn.Token,
+            var options = CapabilitiesFor(chat, ResolveSelectedModelForChat(chat)).HasRunOptions
+                ? chat.LocalApiRunOptions : ChatRunOptions.None;
+            await SendExternalMessageAsync(chat, prompt, "API", turn.Token, runOptions: options,
                 reservationToken: reservation.Token, reservedProjectId: chat.ProjectId,
                 reservedProjectDirectory: project?.WorkingDirectory, validateBeforeSend: CheckAdmission,
                 onTurnStarted: () =>
@@ -90,6 +128,12 @@ public partial class ChatViewModel
 
     private void ReleaseLocalConnectors(Chat chat, ChatRuntimeState runtime)
     {
+        if (runtime.ReleaseLocalSessionWhenIdle && !runtime.HasActiveWork)
+        {
+            runtime.ReleaseLocalSessionWhenIdle = false;
+            ReleaseCachedSessionForSameIdResume(chat);
+            return;
+        }
         if (chat.LocalApiKeyId is null || !_sessionMcpPlans.TryGetValue(chat.Id, out var plan) || plan.Servers.Count == 0)
             return;
 

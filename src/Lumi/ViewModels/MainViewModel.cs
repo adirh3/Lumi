@@ -540,9 +540,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Backs the manage_chats tool ("Lumi as a manager"): create/list/status/send/edit across chats.
         // The backend is owned by the (possibly shared) session store for the store's whole lifetime,
-        // so every window observes the same instance and none disposes it per-window. We only subscribe.
+        // so every window observes the same instance. Only the primary window handles deletion.
         _chatOrchestrationService = _chatSessionStore.OrchestrationService;
         _chatOrchestrationService.ChatsChanged += OnOrchestrationChatsChanged;
+        _chatOrchestrationService.DeleteLocalChat ??= DeleteChatKeepingWorktreeAsync;
 
         var settings = _dataStore.Data.Settings;
         _isDarkTheme = settings.IsDarkTheme;
@@ -1358,6 +1359,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _chatSessionStore.SurfaceApprovalsRemembered -= OnChatApprovalsRemembered;
         _chatSessionStore.SurfaceChatChanged -= OnSurfaceChatChanged;
         _chatOrchestrationService.ChatsChanged -= OnOrchestrationChatsChanged;
+        if (_chatOrchestrationService.DeleteLocalChat == DeleteChatKeepingWorktreeAsync)
+            _chatOrchestrationService.DeleteLocalChat = null;
         if (_ownsBackgroundJobService)
             _backgroundJobService.Dispose();
         LoginVM.CancelSignIn();
@@ -2232,11 +2235,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The main window shows a new chat's draft: no chat, or one with nothing sent yet. A sub-chat, or its
-    /// parent, isn't one even then: it is a chat of its family, in the sidebar before its first message.
+    /// An empty chat owned by an integration or belonging to a family is already a distinct
+    /// conversation. New Chat must not reuse it as the user's private draft.
     /// </summary>
     private bool IsDraftOpen => ChatVM.CurrentChat is not { } chat
-        || chat.Messages.Count == 0 && chat.ParentChatId is null && _dataStore.GetSubChats(chat.Id).Count == 0;
+        || chat is { LocalApiKeyId: null, ParentChatId: null, Messages.Count: 0 }
+            && _dataStore.GetSubChats(chat.Id).Count == 0;
 
     private async Task<bool> LoadChatAndShowAsync(Chat chat)
     {

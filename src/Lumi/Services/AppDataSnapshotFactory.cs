@@ -494,6 +494,7 @@ internal static class AppDataSnapshotFactory
             Instructions = source.Instructions,
             LocalApiKeyId = source.LocalApiKeyId,
             LocalApiWorkingDirectory = source.LocalApiWorkingDirectory,
+            LocalApiRunOptions = source.LocalApiRunOptions,
             Title = source.Title,
             ProjectId = source.ProjectId,
             AgentId = source.AgentId,
