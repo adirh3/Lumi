@@ -490,6 +490,31 @@ public sealed class FactoryTests : IDisposable
         env.Sessions.Release(vm);
     });
 
+    [Fact]
+    public Task Team_KeepsItsToolsLoadedInMinimal() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching");
+        var outside = new Chat { Title = "Outside" };
+        using var env = new Env(manager, [.. team, outside]);
+        var vm = await env.Sessions.AcquireChatAsync(manager);
+        var build = typeof(ChatViewModel).GetMethod("BuildCustomTools", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        HashSet<string> Loaded(Chat chat)
+        {
+            var tools = ((IEnumerable<AIFunction>)build.Invoke(vm, [chat.Id, TestProfile.Root, null, null])!).ToList();
+            var config = SessionConfigBuilder.Build("sys", null, null, null, [], [], tools, null, null, null, null,
+                promptDetail: PromptDetailLevel.Minimal);
+            return config.Tools.Definitions!
+                .Where(static tool => CopilotToolDefer.Never.Equals(tool.AdditionalProperties["defer"]))
+                .Select(static tool => tool.Name).ToHashSet();
+        }
+
+        Assert.Superset(new FactoryTools(env.Factory, team[0]).ForWorker().Select(static tool => tool.Name).ToHashSet(), Loaded(team[0]));
+        Assert.Superset(new FactoryTools(env.Factory, manager).ForManager().Select(static tool => tool.Name).ToHashSet(), Loaded(manager));
+        // The manage_chats of every other chat is a much larger tool, which can wait.
+        Assert.DoesNotContain("manage_chats", Loaded(outside));
+        env.Sessions.Release(vm);
+    });
+
     // ── The manager's chat ──
 
     [Fact]

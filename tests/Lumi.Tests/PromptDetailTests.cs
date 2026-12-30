@@ -167,7 +167,7 @@ public sealed class PromptDetailTests
             new UserSettings { UserName = "Jeremy", Language = "en" }, null, null, [], [], [],
             promptDetail: PromptDetailLevel.Minimal);
 
-        // Minimal defers these tools, so one its index doesn't name is one the model never looks up.
+        // Minimal defers most of these tools, so one its index doesn't name is one the model never looks up.
         var unnamed = ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(viewModel)
             .Select(static tool => tool.Name)
             .Where(name => !Regex.IsMatch(prompt, $@"`{Regex.Escape(name)}\b"));
@@ -231,12 +231,12 @@ public sealed class PromptDetailTests
     public async Task SessionConfigBuilder_MinimalDefersLumiToolsWithoutDisablingCapabilitiesOrAlteringSchemas(
         PromptDetailLevel promptDetail)
     {
-        const string fetchDescription =
-            "Fetch a webpage and return its text content. Preserves the complete schema and behavior.";
-        var fetchTool = AIFunctionFactory.Create(
-            ([Description("The full URL to fetch.")] string url) => $"fetched:{url}",
-            name: "lumi_fetch",
-            description: fetchDescription);
+        const string openDescription =
+            "Open a URL in the browser. Preserves the complete schema and behavior.";
+        var openTool = AIFunctionFactory.Create(
+            ([Description("The full URL to open.")] string url) => $"opened:{url}",
+            name: "lumi_browser_open",
+            description: openDescription);
         var settingsTool = AIFunctionFactory.Create(
             ([Description("Action to run.")] string action) => $"settings:{action}",
             name: "manage_settings",
@@ -258,7 +258,7 @@ public sealed class PromptDetailTests
             mcpPlan: null,
             skillDirectories: [],
             customAgents: customAgents,
-            tools: [fetchTool, settingsTool, imageTool],
+            tools: [openTool, settingsTool, imageTool],
             reasoningEffort: null,
             userInputHandler: null,
             onPermission: null,
@@ -273,7 +273,7 @@ public sealed class PromptDetailTests
             mcpPlan: null,
             skillDirectories: [],
             customAgents: customAgents,
-            tools: [fetchTool, settingsTool, imageTool],
+            tools: [openTool, settingsTool, imageTool],
             reasoningEffort: null,
             userInputHandler: null,
             onPermission: null,
@@ -290,23 +290,23 @@ public sealed class PromptDetailTests
             Assert.Equal(pluginDirs, cfg.Plugins.Directories);
             Assert.Same(customAgents, cfg.Agents.Definitions);
 
-            var exposedFetch = Assert.IsAssignableFrom<AIFunction>(cfg.Tools.Definitions!.Single(t => t.Name == "lumi_fetch"));
+            var exposedOpen = Assert.IsAssignableFrom<AIFunction>(cfg.Tools.Definitions!.Single(t => t.Name == "lumi_browser_open"));
             var exposedSettings = Assert.IsAssignableFrom<AIFunction>(cfg.Tools.Definitions!.Single(t => t.Name == "manage_settings"));
 
             // Full descriptions, schemas, and execution remain completely intact (no truncation).
-            Assert.Equal(fetchDescription, exposedFetch.Description);
-            Assert.Equal(fetchTool.JsonSchema.GetRawText(), exposedFetch.JsonSchema.GetRawText());
-            var result = await exposedFetch.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
+            Assert.Equal(openDescription, exposedOpen.Description);
+            Assert.Equal(openTool.JsonSchema.GetRawText(), exposedOpen.JsonSchema.GetRawText());
+            var result = await exposedOpen.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
             {
                 ["url"] = "https://example.com"
             }));
-            Assert.Equal("fetched:https://example.com", result?.ToString());
+            Assert.Equal("opened:https://example.com", result?.ToString());
 
-            // In Minimal, all Lumi custom tools defer behind tool search; in Full, only progressive tools defer.
-            var expectedFetchDefer = promptDetail == PromptDetailLevel.Minimal
+            // In Minimal, most Lumi custom tools defer behind tool search; in Full, only progressive tools defer.
+            var expectedOpenDefer = promptDetail == PromptDetailLevel.Minimal
                 ? CopilotToolDefer.Auto
                 : CopilotToolDefer.Never;
-            Assert.Equal(expectedFetchDefer, Assert.IsType<CopilotToolDefer>(exposedFetch.AdditionalProperties["defer"]));
+            Assert.Equal(expectedOpenDefer, Assert.IsType<CopilotToolDefer>(exposedOpen.AdditionalProperties["defer"]));
             Assert.Equal(CopilotToolDefer.Auto, Assert.IsType<CopilotToolDefer>(exposedSettings.AdditionalProperties["defer"]));
 
             // It replaces Copilot's native tool of that name, which no level defers.
@@ -318,31 +318,62 @@ public sealed class PromptDetailTests
             Assert.Equal(0, cfg.Tools.Search.DeferThreshold);
         }
 
-        // With only everyday tools, Full does not enable Tools.Search while Minimal does.
-        var everydayOnlyConfig = SessionConfigBuilder.Build(
+        // With nothing of Lumi's to defer, only Minimal enables Tools.Search, for the chat's connectors.
+        foreach (var tools in new List<AIFunction>[] { [imageTool], [] })
+        {
+            var nothingToDeferConfig = SessionConfigBuilder.Build(
+                systemPrompt: "sys",
+                model: "gpt-6-luna",
+                workingDirectory: null,
+                mcpPlan: null,
+                skillDirectories: [],
+                customAgents: [],
+                tools: tools,
+                reasoningEffort: null,
+                userInputHandler: null,
+                onPermission: null,
+                hooks: null,
+                promptDetail: promptDetail);
+
+            if (promptDetail == PromptDetailLevel.Minimal)
+            {
+                Assert.NotNull(nothingToDeferConfig.Tools.Search);
+                Assert.True(nothingToDeferConfig.Tools.Search!.Enabled);
+                Assert.Equal(0, nothingToDeferConfig.Tools.Search.DeferThreshold);
+            }
+            else
+            {
+                Assert.Null(nothingToDeferConfig.Tools.Search);
+            }
+        }
+    }
+
+    [Fact]
+    public void SessionConfigBuilder_MinimalKeepsAFewSmallToolsLoaded()
+    {
+        using var viewModel = new ChatViewModel(new DataStore(new AppData()), TestCopilot.Shared);
+        var config = SessionConfigBuilder.Build(
             systemPrompt: "sys",
             model: "gpt-6-luna",
             workingDirectory: null,
             mcpPlan: null,
             skillDirectories: [],
             customAgents: [],
-            tools: [fetchTool],
+            tools: ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(viewModel),
             reasoningEffort: null,
             userInputHandler: null,
             onPermission: null,
             hooks: null,
-            promptDetail: promptDetail);
+            promptDetail: PromptDetailLevel.Minimal);
 
-        if (promptDetail == PromptDetailLevel.Minimal)
-        {
-            Assert.NotNull(everydayOnlyConfig.Tools.Search);
-            Assert.True(everydayOnlyConfig.Tools.Search!.Enabled);
-            Assert.Equal(0, everydayOnlyConfig.Tools.Search.DeferThreshold);
-        }
-        else
-        {
-            Assert.Null(everydayOnlyConfig.Tools.Search);
-        }
+        // These are the tools Lumi really offers, so renaming one can't quietly put it back behind tool search.
+        var loaded = config.Tools.Definitions!
+            .Where(static tool => CopilotToolDefer.Never.Equals(tool.AdditionalProperties["defer"]))
+            .Select(static tool => tool.Name)
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(
+            ["announce_file", "ask_input", "ask_question", "lumi_fetch", "read_chat", "recall_memory", "search_chats"],
+            loaded);
     }
 
     [Fact]

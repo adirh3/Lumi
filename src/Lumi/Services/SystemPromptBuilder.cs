@@ -1009,7 +1009,7 @@ public static class SystemPromptBuilder
 
     /// <summary>
     /// Names the tools of a Minimal chat and when to reach for them. How to use one is in its schema, which tool
-    /// search loads on demand.
+    /// search loads on demand for most of them.
     /// </summary>
     private static void AppendToolIndex(StringBuilder promptBuilder, PromptPlatform platform, bool offersSources,
         bool hasScopedChats, Func<string, bool> has)

@@ -1092,7 +1092,7 @@ public enum ResponseDetailLevel
     Detailed = 3
 }
 
-/// <summary>How much optional system prompt detail Lumi includes and whether Lumi custom tool schemas are deferred on demand.</summary>
+/// <summary>How much optional system prompt detail Lumi includes and whether most Lumi custom tool schemas are deferred on demand.</summary>
 public enum PromptDetailLevel
 {
     Full = 0,

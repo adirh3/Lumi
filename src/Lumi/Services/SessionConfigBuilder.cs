@@ -416,18 +416,24 @@ public sealed class LightweightSessionOptions
            && string.Equals(action.GetString()?.Trim(), "report_outcome", StringComparison.OrdinalIgnoreCase);
 
     // Keep everyday tools available across lookups and resumes in Full mode; only infrequent,
-    // explicitly requested operations go through Copilot's native tool search. In Minimal mode,
-    // defer all Lumi custom tools so their full schemas load on demand without shrinking or disabling them.
+    // explicitly requested operations go through Copilot's native tool search.
     private static bool IsProgressive(string name) => name is "manage_settings" or "manage_plugins";
 
-    // image_generation stands in for Copilot's native tool, which stays loaded at both levels.
-    private static bool ShouldDeferTool(string name, PromptDetailLevel promptDetail)
-        => (promptDetail == PromptDetailLevel.Minimal && name != GeneratedImageResults.ToolName) || IsProgressive(name);
+    // Minimal defers Lumi's other tools too, so their full schemas load on demand without shrinking or
+    // disabling them, except a few small ones: a local model that must look announce_file up often ends its
+    // reply without it, and every lookup changes the tool list, so the whole prompt is read again.
+    // image_generation stands in for Copilot's native tool, which stays loaded at both levels. A tool can also
+    // declare that it never defers, as a Factory's do.
+    private static bool ShouldDeferTool(AIFunction tool, PromptDetailLevel promptDetail)
+        => IsProgressive(tool.Name) || (promptDetail == PromptDetailLevel.Minimal
+            && tool.Name is not ("announce_file" or "ask_question" or "ask_input" or "lumi_fetch"
+                or "search_chats" or "read_chat" or "recall_memory" or GeneratedImageResults.ToolName)
+            && !CopilotToolDefer.Never.Equals(tool.AdditionalProperties.GetValueOrDefault("defer")));
 
     private static List<AIFunctionDeclaration> DescribeLumiTools(
         List<AIFunction> tools,
         PromptDetailLevel promptDetail = PromptDetailLevel.Full)
-        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool, ShouldDeferTool(tool.Name, promptDetail)));
+        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool, ShouldDeferTool(tool, promptDetail)));
 
     private sealed class LumiTool(AIFunction innerFunction, bool defer) : DelegatingAIFunction(innerFunction)
     {
@@ -619,12 +625,12 @@ public sealed class LightweightSessionOptions
             config.Agents.Definitions = customAgents;
 
         if (tools is { Count: > 0 })
-        {
             config.Tools.Definitions = DescribeLumiTools(tools, promptDetail);
-            // Auto alone still sends schemas below the runtime's default 30-tool threshold.
-            if (tools.Any(tool => ShouldDeferTool(tool.Name, promptDetail)))
-                config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
-        }
+
+        // Auto alone still sends schemas below the runtime's default 30-tool threshold. Minimal always lowers
+        // it: a chat with no Lumi tool to defer can still have connectors whose tools should wait.
+        if (promptDetail == PromptDetailLevel.Minimal || tools?.Any(static tool => IsProgressive(tool.Name)) == true)
+            config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
 
         if (mcpPlan is not null)
         {
