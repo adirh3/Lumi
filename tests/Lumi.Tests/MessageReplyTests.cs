@@ -612,6 +612,7 @@ public sealed class ChatViewReplyWiringTests
 
     [Theory]
     [InlineData("selection")]
+    [InlineData("table-selection")]
     [InlineData("message")]
     [InlineData("background")]
     public async Task AskLumi_RightClickOpensAnIndependentComposerEvenWhileBusy(string target)
@@ -619,6 +620,9 @@ public sealed class ChatViewReplyWiringTests
         using var session = HeadlessTestSession.Start();
         var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
         data.Settings.ShowAnimations = false;
+        if (target == "table-selection")
+            answer.Content = "| Change | Scope |\n|---|---|\n| Fix | small and focused |";
+        var hasSelection = target is "selection" or "table-selection";
         await session.Dispatch(async () =>
         {
             await WithChatViewAsync(data, chat, async (vm, view, window) =>
@@ -635,7 +639,7 @@ public sealed class ChatViewReplyWiringTests
                 const string words = "small and focused";
                 var block = AnswerText(message, words);
                 var start = StrataTextSelection.GetSelectableText(block).IndexOf(words, StringComparison.Ordinal);
-                if (target == "selection")
+                if (hasSelection)
                     DragSelect(window, block, start, start + words.Length);
                 var point = target == "background" ? shell.TranslatePoint(new Point(12, 160), window)!.Value
                     : block.TranslatePoint(block.TextLayout.HitTestTextPosition(start + 1).Center, window)!.Value;
@@ -649,14 +653,14 @@ public sealed class ChatViewReplyWiringTests
                 var ask = Assert.Single(items, item => item.Name == "AskLumiMenuItem");
                 if (target != "background")
                     Assert.Contains(items, item => item.Name == "CopyAsMenuItem");
-                if (target == "selection")
+                if (hasSelection)
                     Assert.Contains(items, item => item.Name == "CommentMenuItem");
                 ask.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 menu.Close();
                 await PumpAsync();
 
                 var side = Assert.IsType<SideChatViewModel>(host.Content);
-                Assert.Equal(target == "selection" ? words : null, side.Selection);
+                Assert.Equal(hasSelection ? words : null, side.Selection);
                 var composer = Assert.Single(host.GetVisualDescendants().OfType<StrataChatComposer>());
                 Assert.True(composer.IsEffectivelyVisible && composer.Bounds.Height > 0);
                 Assert.False(composer.IsBusy);
@@ -674,7 +678,7 @@ public sealed class ChatViewReplyWiringTests
                 await PumpAsync();
                 Assert.True(input.IsFocused);
                 Assert.Equal("Only a side question", input.Text);
-                Assert.Equal(target == "selection" ? words : null, side.Selection);
+                Assert.Equal(hasSelection ? words : null, side.Selection);
                 input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 await PumpAsync();
                 Assert.Null(host.Content);
@@ -689,11 +693,58 @@ public sealed class ChatViewReplyWiringTests
     }
 
     [Fact]
+    public async Task TableLinks_OpenTheMessageMenuAndCopyOnlyTheClickedAddress()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        answer.Content = """
+            | [Timetable](https://example.com/times) | Route |
+            | --- | --- |
+            | [Blue](https://example.com/blue) or [Green](https://example.com/green?day=1#stops) | Express |
+
+            See the [map](https://example.com/map).
+            """;
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (_, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                await WaitForScrollToSettleAsync(message.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                foreach (var (label, url, inTable) in new[]
+                {
+                    ("Green", "https://example.com/green?day=1#stops", true),
+                    ("Timetable", "https://example.com/times", true),
+                    ("map", "https://example.com/map", false)
+                })
+                {
+                    var block = AnswerText(message, label);
+                    var start = StrataTextSelection.GetSelectableText(block).IndexOf(label, StringComparison.Ordinal);
+                    var point = block.TranslatePoint(block.TextLayout.HitTestTextRange(start, label.Length).First().Center, window)!.Value;
+                    window.MouseDown(point, MouseButton.Right);
+                    window.MouseUp(point, MouseButton.Right);
+                    await PumpAsync();
+
+                    var menu = Assert.IsType<ContextMenu>(message.ContextMenu);
+                    Assert.True(menu.IsOpen);
+                    var items = menu.Items.OfType<MenuItem>().ToList();
+                    Assert.Contains(items, item => item.Name == "OpenLinkMenuItem");
+                    Assert.Equal(inTable, items.Any(item => item.Name == "CopyTableMenuItem"));
+                    Assert.Single(items, item => item.Name == "CopyLinkMenuItem")
+                        .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    menu.Close();
+                    await PumpAsync();
+                    Assert.Equal(url, await window.Clipboard!.TryGetTextAsync());
+                }
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AskLumi_TableMenuKeepsTheTableCopyFormatsAlongsideAsk()
     {
         using var session = HeadlessTestSession.Start();
         var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
-        answer.Content = "| Train | Time |\n|---|---|\n| Blue line | 17:20 |";
+        answer.Content = "Today's trains:\n\n| Train | Time |\n|---|---|\n| Blue line | 17:20 |";
         await session.Dispatch(async () =>
         {
             await WithChatViewAsync(data, chat, async (_, view, window) =>
@@ -707,14 +758,39 @@ public sealed class ChatViewReplyWiringTests
                 window.MouseUp(point, MouseButton.Right);
                 await PumpAsync();
 
-                var menu = Assert.IsType<ContextMenu>(table.ContextMenu);
+                var menu = Assert.IsType<ContextMenu>(message.ContextMenu);
                 Assert.True(menu.IsOpen);
-                var ask = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "AskLumiMenuItem");
+                var items = menu.Items.OfType<MenuItem>().ToList();
+                Assert.Contains(items, item => item.Name == "AskLumiMenuItem");
+                Assert.Contains(items, item => item.Name == "CopyAsMenuItem");
+                Assert.Contains(items, item => Equals(item.Header, message.SelectAllLabel));
+                Assert.Contains(items, item => Equals(item.Header, message.ReplyLabel));
+                Assert.DoesNotContain(items, item => item.Name == "CopyLinkMenuItem");
                 var copy = table.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_CopyTableButton");
-                var formats = copy.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header).ToArray();
+                var copyTable = Assert.Single(items, item => item.Name == "CopyTableMenuItem");
+                var formats = copyTable.Items.OfType<MenuItem>().ToArray();
                 Assert.Equal(3, formats.Length);
-                Assert.Equal(formats, menu.Items.OfType<MenuItem>().Except([ask]).Select(item => item.Header));
-                ask.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                formats[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                await PumpAsync();
+                Assert.Equal("Train\tTime\nBlue line\t17:20", (await window.Clipboard!.TryGetTextAsync())?.ReplaceLineEndings("\n"));
+
+                var buttonPoint = copy.TranslatePoint(new Rect(copy.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(buttonPoint, MouseButton.Right);
+                window.MouseUp(buttonPoint, MouseButton.Right);
+                await PumpAsync();
+                Assert.True(copy.ContextMenu!.IsOpen);
+                Assert.Equal(formats.Select(item => item.Header), copy.ContextMenu.Items.OfType<MenuItem>().Select(item => item.Header));
+                copy.ContextMenu.Close();
+                await PumpAsync();
+
+                Assert.True(table.Focus());
+                table.RaiseEvent(new ContextRequestedEventArgs());
+                await PumpAsync();
+                Assert.True(menu.IsOpen);
+                Assert.Contains(menu.Items.OfType<MenuItem>(), item => item.Name == "CopyTableMenuItem");
+                Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "AskLumiMenuItem")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 menu.Close();
                 await PumpAsync();
                 var host = view.FindControl<ContentControl>("SideChatHost")!;

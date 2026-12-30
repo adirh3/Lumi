@@ -193,8 +193,9 @@ public static class DebugAgentHarness
                 Console.WriteLine(string.Join(" ", words));
                 ```
 
-                | Content | Markdown / document |
+                | Content | [Markdown](https://example.com/markdown) / document |
                 | --- | --- |
+                | Links | [Open or copy this link](https://example.com/links#example) |
                 | Cards and comparisons | Headings and readable content |
                 | Charts | A table of every value |
                 | Interactive blocks | Lists and tables with current values |
