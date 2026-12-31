@@ -626,7 +626,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
         };
-        Hub = new(new Lumi.Services.Remote.DesktopHubDeviceStore(dataStore, _secureKeyStore, () => SettingsVM.RemoteInstanceId));
+        Hub = new(SettingsVM.ComputerStore);
         ConnectHub();
         _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;

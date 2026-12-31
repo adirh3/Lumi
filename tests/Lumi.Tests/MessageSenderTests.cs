@@ -46,6 +46,17 @@ public sealed class MessageSenderTests
     }
 
     [Fact]
+    public void AQuestionFromAnotherComputerNeverOpensALocalChatWithTheSameName()
+    {
+        _manager.Title = "Lumi · Office";
+        var message = new ChatMessage { Role = "user", Author = RemoteChatSender.AuthorForComputer("Office") };
+        var sender = MessageSenderItem.Of(message, _data, _ => { })!;
+        Assert.Equal("Lumi · Office", sender.Title);
+        Assert.False(sender.CanOpen);
+        Assert.Equal("From another chat", sender.Caption);
+    }
+
+    [Fact]
     public void ADeletedSender_KeepsItsName_AndOpensNothing()
     {
         var sender = MessageSenderItem.Of(Sent("Release checklist", Guid.NewGuid()), _data, _ => { })!;

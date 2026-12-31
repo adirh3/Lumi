@@ -768,6 +768,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _browserService = browserService;
         _updateService = updateService;
         _secureKeyStore = secureKeyStore;
+        ComputerStore = new(dataStore, secureKeyStore ?? Lumi.Services.Byok.SecureKeyStoreFactory.Instance, () => RemoteInstanceId);
         _mcpProxyRuntime = mcpProxyRuntime ?? McpProxyRuntime.Shared;
         _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         FeatureRunner = new(dataStore.Data.Settings, _agentRuntimes);

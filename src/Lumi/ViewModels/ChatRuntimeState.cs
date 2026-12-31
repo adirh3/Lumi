@@ -118,6 +118,9 @@ internal sealed class ChatRuntimeState
     /// <summary>The version of the sources this chat's session was last told about.</summary>
     public long? SourcesVersion { get; set; }
 
+    /// <summary>This session was opened without Ask Lumi so an incoming question couldn't forward itself.</summary>
+    public bool SessionForComputerQuestion { get; set; }
+
     public bool SessionDisableGitHubCapi { get; set; }
 
     /// <summary>BYOK model entry ids registered when the cached session opened; null when not tracked.</summary>

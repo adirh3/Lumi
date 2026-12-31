@@ -259,7 +259,7 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
     /// The network a computer's address belongs to, or null when it isn't an address of a computer on one of them.
     /// Loopback counts as Tailscale, which is how several Lumis on one machine try Devices.
     /// </summary>
-    internal static RemoteNetwork? NetworkOf(string? address)
+    public static RemoteNetwork? NetworkOf(string? address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Port <= 0
             || uri.UserInfo.Length != 0 || uri.PathAndQuery != "/" || uri.Fragment.Length != 0)

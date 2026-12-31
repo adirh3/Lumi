@@ -14,6 +14,7 @@ using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.Services.Permissions;
+using Lumi.Services.Remote;
 using Lumi.Services.Sources;
 using Microsoft.Extensions.AI;
 
@@ -158,6 +159,8 @@ public partial class ChatViewModel
         tools.Add(BuildAnnounceFileTool(chatId));
         tools.Add(BuildAskQuestionTool(chatId));
         tools.Add(BuildAskInputTool(chatId));
+        if (AskLumiTool.IsAvailable(_dataStore, chatId))
+            tools.Add(new AskLumiTool(_dataStore, chatId, () => SettingsWindows.FirstOrDefault()?.ComputerStore).Create());
         var sourceTools = Sources is { } sources ? new SourceTools(sources, new SourceChat(this, chatId)) : null;
         tools.AddRange(sourceTools?.Create() ?? []);
         tools.AddRange(BuildLumiManagementTools(chatId, workDir, skillProvider,

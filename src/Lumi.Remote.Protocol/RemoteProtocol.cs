@@ -431,6 +431,8 @@ public static class RemoteProtocol
         /// (<see cref="RemoteEventSubscription.WindowId"/>).
         /// </summary>
         public const string DevicesV1 = "devices-v1";
+        /// <summary>A paired computer can ask this Lumi a question and collect that turn's answer.</summary>
+        public const string AskLumiV1 = "ask-lumi-v1";
         /// <summary>Desktop file previews can request the document's explicitly shared resources.</summary>
         public const string FilePreviewV1 = "file-preview-v1";
 
@@ -489,6 +491,7 @@ public static class RemoteProtocol
             RepliesCommentsV1,
             SideQuestionsV1,
             DevicesV1,
+            AskLumiV1,
             FilePreviewV1,
             WorkCardsV1,
             ChatHeaderV1,
@@ -689,6 +692,10 @@ public static class RemoteProtocol
         /// <summary>Moves the sub-chat <c>chatId</c> out of its family to the top level, as Move to Top Level does.</summary>
         public const string PromoteSubChat = "promote_sub_chat";
         public const string SendMessage = "send_message";
+        /// <summary>Start a background conversation, or follow up on the last question from this computer.</summary>
+        public const string AskLumi = "ask_lumi";
+        /// <summary>Read just the answer to an Ask Lumi request, identified by its original request id.</summary>
+        public const string GetLumiReply = "get_lumi_reply";
         public const string QueueMessage = "queue_message";
         public const string SendSteeredNow = "send_steered_now";
         /// <summary>Steers a queued message (<c>messageId</c>) into the running reply now.</summary>

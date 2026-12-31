@@ -357,7 +357,8 @@ public sealed class RemoteCommandResult
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
     /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, or what
-    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads.
+    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads, or the answer from
+    /// <see cref="RemoteProtocol.Actions.GetLumiReply"/> (its state is in <see cref="Message"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }

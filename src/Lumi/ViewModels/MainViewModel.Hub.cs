@@ -28,6 +28,7 @@ public partial class MainViewModel
                 Hub.IsOpen = false;
             if (args.PropertyName != nameof(SettingsViewModel.HubEnabled))
                 return;
+            _chatSessionStore.ApplyToSurfaces(static surface => surface.InvalidateAgentSession());
             OnPropertyChanged(nameof(ShowHub));
             if (SettingsVM.HubEnabled)
                 return;

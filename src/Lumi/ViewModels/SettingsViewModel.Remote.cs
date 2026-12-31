@@ -39,6 +39,7 @@ public partial class SettingsViewModel
 {
     /// <summary>This window's switcher, which also lists the computers on this page.</summary>
     public HubViewModel? Devices { get; internal set; }
+    internal DesktopHubDeviceStore ComputerStore { get; }
     internal string? RemoteInstanceId => _remoteServer?.InstanceId;
     internal bool HasDevTunnelAddress => _remoteServer?.DevTunnelOrigin is not null;
 

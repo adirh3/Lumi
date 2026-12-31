@@ -129,6 +129,10 @@ public sealed class LocalizationCoverageTests
                 ToolDisplayHelper.GetFriendlyToolDisplay("manage_projects", null, """{"action":"list"}""").Name);
             Assert.Equal("ניהול הפרויקטים של Lumi", ToolDisplayHelper.FormatToolStatusName("manage_projects"));
             Assert.Equal("ניהול תוספים", ToolDisplayHelper.FormatToolStatusName("manage_plugins"));
+            Assert.Equal(("שואל את Lumi", "Office"),
+                ToolDisplayHelper.GetFriendlyToolDisplay("ask_lumi", null, """{"action":"ask","device":"Office"}"""));
+            Assert.Equal("בודק אם התקבלה תשובה מ-Lumi",
+                ToolDisplayHelper.FormatToolStatusName("ask_lumi", """{"action":"status"}"""));
             Assert.Equal(("ניהול הגדרות", "get: ShowTimestamps"),
                 ToolDisplayHelper.GetFriendlyToolDisplay("manage_settings", null, """{"action":"get","key":"ShowTimestamps"}"""));
             Assert.Equal("ברקע", ToolDisplayHelper.GetSubagentModeLabel("""{"mode":"background"}"""));

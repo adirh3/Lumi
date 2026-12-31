@@ -76,6 +76,8 @@ internal sealed partial class RemoteCommandRouter
             RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
             RemoteProtocol.Actions.PromoteSubChat => await PromoteSubChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
+            RemoteProtocol.Actions.AskLumi => await AskLumiAsync(command, readOnly: false, cancellationToken),
+            RemoteProtocol.Actions.GetLumiReply => await AskLumiAsync(command, readOnly: true, cancellationToken),
             RemoteProtocol.Actions.QueueMessage => await SendMessageAsync(command, cancellationToken, queue: true),
             RemoteProtocol.Actions.SendSteeredNow => await SendSteeredNowAsync(command),
             RemoteProtocol.Actions.SteerQueuedMessage => await SteerQueuedMessageAsync(command),

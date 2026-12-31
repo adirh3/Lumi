@@ -2255,6 +2255,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private SessionModelRoute ResolveModelRouteForChat(string? model)
         => ByokConfigHelper.ResolveSessionModelRoute(_dataStore.Data.Settings, model);
 
+    private SessionModelRoute RequireExternalModelRoute(string? model)
+    {
+        var route = ResolveModelRouteForChat(model);
+        if (route.IsInvalidByok)
+            throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
+        if (IsModelBlockedByByokOnlyFlag(route.SelectionToken))
+            throw new ByokOnlyRequestBlockedException(Loc.Byok_Error_ByokOnly);
+        return route;
+    }
+
+    internal async Task EnsureNewChatModelReadyAsync(string model, CancellationToken ct)
+    {
+        var service = _agentRuntimes.ForModel(model).RequireService();
+        RequireExternalModelRoute(model);
+        if (!service.IsConnected)
+            await service.ConnectAsync(ct);
+    }
+
     private bool IsModelBlockedByByokOnlyFlag(string? model)
     {
         // An agent runs on the user's account with its maker.
@@ -2472,6 +2490,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         var customAgents = localApi ? [] : BuildCustomAgents(capabilities, agentName, features.HasNativeSubagents);
         var skillProvider = localApi ? null : BuildLumiSkillProvider(activeAgent, capabilities);
+        var computerQuestion = _dataStore.Data.Settings.HubEnabled && Services.Remote.AskLumiTool.IsIncoming(chat);
         var customTools = localApi ? [] : BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
             customTools.AddRange(BuildCompanionTools(chat.Id));
@@ -2742,6 +2761,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 return false;
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
+            runtime.SessionForComputerQuestion = computerQuestion;
             // My Lumi can keep this runtime state while moving away from Copilot.
             runtime.ProviderSettingsVersion = features.AcceptsAccountModels ? providerSettingsVersion : null;
             runtime.SessionDisableGitHubCapi = features.AcceptsAccountModels && disableGitHubCapi;
@@ -3919,11 +3939,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             throw new InvalidOperationException(blocked);
         var runtimeOwner = _agentRuntimes.ForModel(requestedModel);
         var service = runtimeOwner.RequireService();
-        var modelRoute = ResolveModelRouteForChat(requestedModel);
-        if (modelRoute.IsInvalidByok)
-            throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
-        if (IsModelBlockedByByokOnlyFlag(modelRoute.SelectionToken))
-            throw new ByokOnlyRequestBlockedException(Loc.Byok_Error_ByokOnly);
+        var modelRoute = RequireExternalModelRoute(requestedModel);
         if ((runOptions & ChatRunOptions.Research) != 0
             && ResearchUnavailableReason(modelRoute.SelectionToken) is { } researchReason)
             throw new InvalidOperationException(researchReason);
@@ -3994,8 +4010,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             : null;
         reservationToken ??= receiptReservation?.Token;
 
-        // Jobs and other chats drive this turn; a message from the phone is still the user.
-        if (remoteDeviceId is null)
+        // A remote receipt can also belong to another Lumi, not the user at a remote composer.
+        if (remoteDeviceId is null || Remote.Protocol.RemoteChatSender.IsFromComputer(author))
             MarkTurnUnattended(targetChat.Id);
         else
             MarkTurnAttended(targetChat.Id);
@@ -7108,7 +7124,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 break;
         }
 
-        if (userIndex < 0)
+        if (userIndex < 0 || Remote.Protocol.RemoteChatSender.IsFromComputer(chat.Messages[userIndex].Author))
             return null;
 
         var userMessage = chat.Messages[userIndex];
@@ -7167,6 +7183,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     // A chat with automated turns can also contain cues, another chat's words and silent results.
     private bool IsMemoryConversation(Chat chat, ChatMessage message)
         => message.Role is "user" or "assistant"
+           && !Remote.Protocol.RemoteChatSender.IsFromComputer(message.Author)
            && MessageCommentFormatter.HasWords(message)
            && (!chat.IsCompanion && ChatStrategies.Usage(_dataStore, chat)?.VisibleHistoryOnly != true
                || Services.MyLumi.CompanionText.ShownText(message) is not null);

@@ -129,6 +129,11 @@ Choose Tailscale, Dev Tunnel or local Wi-Fi. Turn on **Make this computer availa
 want to reach. On first use, compare the numbers and approve on the destination
 computer. Then use the title bar to switch between computers. Choose **Off**
 to stop sharing and hide the switcher without forgetting pairings.
+
+You can also stay in your chat and say, “Ask Lumi on Home studio how much disk
+space is free.” The paired computer answers in a background chat using its own
+tools and permissions. You can follow up from here without switching computers.
+
 On Android and in the web app, tap the computer name above the chat list.
 The web app opens the selected computer’s own page and uses its separate pairing.
 Chats, jobs, customization, memories and chat defaults follow the selected

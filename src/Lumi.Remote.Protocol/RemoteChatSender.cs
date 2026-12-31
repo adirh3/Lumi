@@ -8,9 +8,15 @@ public static class RemoteChatSender
 {
     public const string AuthorPrefix = "Lumi Manager";
     private const string Separator = " · ";
+    private const string ComputerPrefix = AuthorPrefix + " (computer)" + Separator;
 
     public static string AuthorFor(string? chatTitle) =>
         string.IsNullOrWhiteSpace(chatTitle) ? AuthorPrefix : $"{AuthorPrefix}{Separator}{chatTitle.Trim()}";
+
+    // Older clients still recognize a relayed message. A computer never links to a same-named local chat.
+    public static string AuthorForComputer(string name) => $"{ComputerPrefix}Lumi{Separator}{name.Trim()}";
+
+    public static bool IsFromComputer(string? author) => author?.StartsWith(ComputerPrefix, StringComparison.Ordinal) == true;
 
     /// <summary>The title of the chat that sent a message, "" when that chat had none, or null when no chat sent it.</summary>
     public static string? TitleOf(string? author)

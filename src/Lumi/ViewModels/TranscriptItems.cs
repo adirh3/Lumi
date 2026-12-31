@@ -387,7 +387,8 @@ public sealed class MessageSenderItem : LinkedChatChipItem, IMessageSender
         if (Lumi.Remote.Protocol.RemoteChatSender.TitleOf(message.Author) is not { } sentAs)
             return null;
 
-        var chat = FindChat(message.SenderChatId, sentAs, data.Chats);
+        var chat = Lumi.Remote.Protocol.RemoteChatSender.IsFromComputer(message.Author)
+            ? null : FindChat(message.SenderChatId, sentAs, data.Chats);
         var title = string.IsNullOrWhiteSpace(chat?.Title) ? sentAs : chat.Title;
         var origin = chat?.IsCompanion == true ? Loc.Chat_SentFromMyLumi
             : chat is null && message.SenderChatId is not null ? Loc.Chat_SentFromDeletedChat

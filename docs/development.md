@@ -1776,6 +1776,23 @@ network, the search and the address field. Choosing one depends on the client:
 `HubDeviceStore` is where a client keeps its pairings with other computers: `DesktopHubDeviceStore` has
 their tokens in the system's credential store, `PhoneHubDeviceStore` in the phone's settings.
 
+**Asking another Lumi.** With Devices enabled, `ask_lumi` lists outgoing desktop pairings on the selected
+network (not discovery results), asks by exact name or listed ID and checks a question's status. The ID
+is the host ID unless the same PC is paired at several addresses; then each pairing has its own ID,
+so a follow-up can use the same connection without revealing addresses. It uses
+the switcher's store but its own `LumiRemoteClient`, never switches the window, and checks the paired
+host identity and `ask-lumi-v1` before sending. The tool belongs to the Paired computers permission group.
+`RemoteCommandRouter.AskLumiAsync` accepts only authenticated computers. `ask_lumi` checks the default
+model before it creates a background chat, then uses `StartExternalMessageAsync` for both the first
+question and follow-ups, with the chat's current project and working directory.
+`get_lumi_reply` waits briefly for the main assistant, returns early for input, approval or pause, and
+returns only the final answer, not the transcript. The question ID is the send's request ID: it must
+match both the pairing's last receipt in that chat and the most recent user message. A later user turn
+therefore takes the conversation out of reach of the old ID. An incoming message is attributed to the
+paired computer (`RemoteChatSender`), runs unattended, and cannot itself use `ask_lumi`. When the user
+takes over, the chat resumes with their own tools. The unrelated Ask Lumi popup still uses `SideQuestion`
+and a tool-free helper.
+
 **In a desktop window.** `HubSwitcher` is the title bar's picker. While a session is open,
 `MainWindow.Hub.cs` shows it in `RemoteChatHost` over the window's own chats, which stay as they were.
 `RemoteChatHost` gives the shared shell desktop type and measurements instead of `Density.Touch`, and

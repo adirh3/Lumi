@@ -477,6 +477,12 @@ public partial class ChatViewModel
         var selectedModel = requestedModel ?? ResolveSelectedModelForChat(chat);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
         {
+            // Resume with the user's tools on takeover, not between two questions from the same computer.
+            if (runtime.SessionForComputerQuestion && !runtime.IsBusy
+                && (!runtime.HasActiveWork || CachedSession(chatId)?.Capabilities.KeepsWorkOnReopen == true)
+                && _dataStore.Data.Settings.HubEnabled && !Services.Remote.AskLumiTool.IsIncoming(chat))
+                return false;
+
             if (runtime.ProviderSettingsVersion is { } version && (version != _providerSettingsVersion
                 || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly))
                 return false;

@@ -23,6 +23,23 @@ internal static class AssistantProgress
             _ => requestedTools,
         };
 
+    /// <summary>The answer to a particular live prompt, not a prior reply, progress, or a subagent's text.</summary>
+    internal static (ChatMessage? Last, string Text) AnswerAfter(List<ChatMessage> messages, int promptIndex)
+    {
+        if (promptIndex < 0)
+            return (null, "");
+        var answers = messages.Skip(promptIndex + 1).Where(m =>
+            m is { Role: "assistant", ParentToolCallId: null, IsProgress: not true, IsInterrupted: false }
+            && !string.IsNullOrWhiteSpace(m.Content));
+        var reply = answers.LastOrDefault();
+        // Reasoning can split one model call into several messages. Without a call id there's
+        // no evidence that an earlier message belongs to the same answer.
+        var text = reply?.ApiCallId is { Length: > 0 } callId
+            ? string.Join("\n\n", answers.Where(m => m.ApiCallId == callId).Select(m => m.Content))
+            : reply?.Content ?? "";
+        return (reply, text);
+    }
+
     /// <summary>
     /// A reply split around reasoning arrives as several messages of one model call, and only the
     /// last piece carries the tool requests. When an unphased piece requested tools, the earlier

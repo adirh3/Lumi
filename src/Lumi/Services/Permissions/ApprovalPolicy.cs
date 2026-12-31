@@ -25,6 +25,7 @@ public static class ApprovalPolicy
     public const string WebGroup = "web";
     public const string LumiDataGroup = "lumi";
     public const string ChatsGroup = "chats";
+    public const string DevicesGroup = "devices";
 
     /// <summary>
     /// Lumi tools that only read, or only talk to the user. They carry Copilot's native
@@ -49,9 +50,10 @@ public static class ApprovalPolicy
         [WebGroup] = ["lumi_fetch"],
         [LumiDataGroup] = ["manage_projects", "manage_skills", "manage_lumis", "manage_mcps", "manage_plugins", "manage_settings", "manage_jobs", "manage_memories", "manage_current_chat"],
         [ChatsGroup] = ["manage_chats"],
+        [DevicesGroup] = ["ask_lumi"],
     };
 
-    public static IReadOnlyList<string> LumiToolGroups { get; } = [BrowserGroup, DesktopGroup, WebGroup, LumiDataGroup, ChatsGroup];
+    public static IReadOnlyList<string> LumiToolGroups { get; } = [BrowserGroup, DesktopGroup, WebGroup, LumiDataGroup, ChatsGroup, DevicesGroup];
 
     public static bool SkipsApproval(string toolName) =>
         HarmlessTools.Contains(toolName) || ChatStrategies.Tool(toolName)?.SkipsApproval == true;

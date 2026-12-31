@@ -213,11 +213,13 @@ public sealed class PermissionControlsTests
     {
         foreach (var tool in new[] { "ask_question", "announce_file", "read_chat", "lumi_browser_look", "ui_inspect", "ui_screenshot" })
             Assert.True(ApprovalPolicy.SkipsApproval(tool), tool);
-        foreach (var tool in new[] { "lumi_browser_do", "lumi_browser_js", "ui_do", "ui_click_at", "ui_press_keys", "lumi_fetch", "manage_memories", "manage_chats" })
+        foreach (var tool in new[] { "lumi_browser_do", "lumi_browser_js", "ui_do", "ui_click_at", "ui_press_keys", "lumi_fetch", "manage_memories", "manage_chats", "ask_lumi" })
         {
             Assert.False(ApprovalPolicy.SkipsApproval(tool), tool);
             Assert.NotNull(ApprovalPolicy.GroupOf(tool));
         }
+        Assert.DoesNotContain("ask_lumi", ApprovalPolicy.ToolsInGroup(ApprovalPolicy.ChatsGroup));
+        Assert.Equal(ApprovalPolicy.DevicesGroup, ApprovalPolicy.GroupOf("ask_lumi"));
     }
 
     // ── Session configuration ──────────────────────────

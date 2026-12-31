@@ -443,6 +443,7 @@ public partial class AgentsViewModel : ObservableObject
         ("manage_memories", nameof(Loc.Lumis_ToolManageMemories), "Utility", nameof(Loc.Lumis_ToolManageMemoriesDesc)),
         ("manage_current_chat", nameof(Loc.Lumis_ToolManageCurrentChat), "Utility", nameof(Loc.Lumis_ToolManageCurrentChatDesc)),
         ("manage_chats", nameof(Loc.Lumis_ToolManageChats), "Utility", nameof(Loc.Lumis_ToolManageChatsDesc)),
+        ("ask_lumi", nameof(Loc.Chat_AskLumi), "Utility", nameof(Loc.Lumis_ToolAskLumiDesc)),
         ("search_chats", nameof(Loc.Lumis_ToolSearchChats), "Utility", nameof(Loc.Lumis_ToolSearchChatsDesc)),
         ("read_chat", nameof(Loc.Lumis_ToolReadChat), "Utility", nameof(Loc.Lumis_ToolReadChatDesc)),
     ];

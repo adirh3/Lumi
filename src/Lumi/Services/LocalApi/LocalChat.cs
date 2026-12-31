@@ -170,17 +170,9 @@ internal sealed class LocalChatTurn(Chat chat, LocalChatRequest request, bool st
         // The current exchange is still live here, before the tail rolls into storage. Never
         // substitute a prior answer, progress alongside a tool call, or a subagent's text.
         var first = chat.Messages.FindLastIndex(m => m.Id == _promptId);
-        var answers = chat.Messages.Skip(first + 1).Where(m =>
-            m is { Role: "assistant", ParentToolCallId: null, IsProgress: not true, IsInterrupted: false }
-            && !string.IsNullOrWhiteSpace(m.Content));
-        var reply = first < 0 ? null : answers.LastOrDefault();
+        var (reply, text) = AssistantProgress.AnswerAfter(chat.Messages, first);
         if (reply is not null)
             Text(reply);
-        // Reasoning can split one model call into several answer messages. Without a call
-        // id there's no evidence that an earlier message belongs to the same answer.
-        var text = reply?.ApiCallId is { Length: > 0 } callId
-            ? string.Join("\n\n", answers.Where(m => m.ApiCallId == callId).Select(m => m.Content))
-            : reply?.Content ?? "";
         _completion.TrySetResult(new(chat.Id, text, "end_turn"));
     }
 

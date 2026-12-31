@@ -1641,6 +1641,25 @@ and an unavailable computer never redirects your message to another one.
 If a chat there needs a [tool approval](#tool-approvals), its card is here too: answer it
 on either computer or on your phone, and it is settled on all of them.
 
+**Ask Lumi on another computer.** Stay in your current chat and say, for example,
+“Ask Lumi on Office PC which build finished last” or “Ask my laptop how much space is free.”
+Lumi can list the computers you've paired on the selected network. If two have the same
+name, tell Lumi which one you mean. The other computer must be available and both copies
+of Lumi must support this feature. You don't need to make the asking computer available.
+
+The other Lumi gets the message, not a copy of this chat. It answers in a new chat there,
+labelled with the sending computer, using its own tools, model and permissions. Its answer
+comes back here. You can follow up in the same conversation or ask whether it's finished.
+If you send your own message in that chat, the asking Lumi can no longer use the old
+question to read the next reply or send a follow-up there.
+If it needs your input or approval, open that computer in **Devices**. Stopping the wait
+doesn't stop work it already accepted. In **Settings → Permissions → Rules**, choose
+**Use one of Lumi's abilities → Paired computers** to control access separately from local chats.
+For an agent with a limited tool set, select **Ask Lumi** under **Customize → Agents → Tools**.
+
+This is different from **Ask Lumi** on selected text, which stays a temporary, tool-free
+side conversation about the open chat.
+
 Another computer's chats look and work as this one's do: the same new chat, header,
 composer, menus and keys, and My Lumi's own setup. The **Workspace** button in the header opens
 the chat's Workspace beside it, with its plan, agents, Git changes, files and sources, and it stays
@@ -2956,7 +2975,7 @@ keep Full access until the user changes something.
 **Rules** (Settings → Permissions, everywhere or for one project): **Always allow** and **Never**
 become native session rules for a command prefix, file edits or reads (optionally a path), a
 connector or one of its tools, or a Lumi ability (browser, desktop apps, web pages, Lumi's settings
-and data, other chats). Never wins even in Full access. **Always ask** becomes the native
+and data, other chats, paired computers). Never wins even in Full access. **Always ask** becomes the native
 managed-settings Ask layer, which requires a person even in Full access; it is fixed when a session
 starts, so changing one rebuilds that chat's session before its next turn.
 

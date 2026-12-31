@@ -94,6 +94,12 @@ public static partial class ToolDisplayHelper
             "manage_current_chat" => string.Equals(ExtractJsonField(argsJson, "action"), "get", StringComparison.OrdinalIgnoreCase)
                 ? Loc.Tool_InspectingCurrentChat : Loc.Tool_UpdatingCurrentChat,
             "manage_chats" => Loc.Tool_OrchestratingChats,
+            "ask_lumi" => ExtractJsonField(argsJson, "action")?.Trim().ToLowerInvariant() switch
+            {
+                "list" => Loc.Tool_ListingComputers,
+                "status" => Loc.Tool_CheckingLumiReply,
+                _ => Loc.Tool_AskingLumi
+            },
             _ when ChatStrategies.Tool(toolName) is { } info => info.Label(),
             "search_chats" => Loc.Tool_SearchingChats,
             "read_chat" => Loc.Tool_ReadingChat,

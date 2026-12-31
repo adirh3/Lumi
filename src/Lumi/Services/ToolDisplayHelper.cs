@@ -69,7 +69,7 @@ public static partial class ToolDisplayHelper
         ImageGenerationToolName => "🎨",
         "web_search" or "search" => "🔎",
         "web_fetch" or "lumi_fetch" => "📚",
-        "ui_inspect" or "ui_do" or "ui_find" or "ui_click" or "ui_type" or "ui_read" or "ui_screenshot" or "ui_click_at" => "🖥",
+        "ui_inspect" or "ui_do" or "ui_find" or "ui_click" or "ui_type" or "ui_read" or "ui_screenshot" or "ui_click_at" or "ask_lumi" => "🖥",
         "save_memory" or "update_memory" or "recall_memory" or "delete_memory" => "🧠",
         "fetch_skill" or "skill" => "⚡",
         "manage_projects" => "📁",
@@ -111,7 +111,7 @@ public static partial class ToolDisplayHelper
             or BrowserTabsToolName or "read_source" or "act_on_source" or "manage_sources" => TranscriptIcons.Web,
         "web_fetch" or "lumi_fetch" or "explain_code" => TranscriptIcons.Page,
         "ui_inspect" or "ui_do" or "ui_find" or "ui_click" or "ui_type" or "ui_read" or "ui_click_at" or "ui_list_windows"
-            or "ui_press_keys" => TranscriptIcons.Desktop,
+            or "ui_press_keys" or "ask_lumi" => TranscriptIcons.Desktop,
         "save_memory" or "update_memory" or "recall_memory" or "delete_memory" or "manage_memories" => TranscriptIcons.Memory,
         "fetch_skill" or "skill" or "manage_skills" => TranscriptIcons.Skill,
         "manage_projects" => TranscriptIcons.Project,
@@ -310,6 +310,8 @@ public static partial class ToolDisplayHelper
             }
             case "read_chat":
                 return (Loc.Tool_ReadingChat, ExtractJsonField(argsJson, "chat"));
+            case "ask_lumi":
+                return (FormatToolStatusName(toolName, argsJson), ExtractJsonField(argsJson, "device"));
             case "ask_question":
             case "ask_input":
                 return (Loc.Tool_AskingQuestion, null);

@@ -529,16 +529,249 @@ public sealed class RemoteEndToEndTests
     }
 
     /// <summary>Opens <paramref name="host"/> in the window with the code it shows.</summary>
-    private static async Task OpenComputerAsync(HubViewModel hub, Rig host)
+    private static async Task OpenComputerAsync(HubViewModel hub, Rig host, string? address = null)
     {
         hub.Open();
-        hub.Address = host.BaseUrl;
+        hub.Address = address ?? host.BaseUrl;
         await hub.ConnectCommand.ExecuteAsync(null);
         Assert.True(hub.PairTarget is not null, hub.Error);
         hub.Code = host.Server.BeginComputerPairing();
         await hub.PairCommand.ExecuteAsync(null);
         Assert.Null(hub.Error);
     }
+
+    private static Rig CreateAnsweringComputer()
+    {
+        var agent = new AgentRuntime("local", "Local", AcpPeer.Service());
+        return CreateRig(data =>
+        {
+            data.Settings.DeviceName = "Office";
+            data.Settings.HubEnabled = true;
+            data.Settings.DefaultAgentModel = agent.Selection("flash");
+            data.Settings.SuggestFollowUps = false;
+            data.Settings.NotificationsEnabled = false;
+        }, null, agent: agent);
+    }
+
+    [SkippableFact]
+    public Task AskLumiToolReturnsOnlyTheOtherComputersAnswerAndFollowsUpWithoutSwitchingWindows() => RunAsync(async viewer =>
+    {
+        await using var host = CreateAnsweringComputer();
+        var hub = viewer.Main.Hub;
+        await OpenComputerAsync(hub, host);
+        await WaitAsync(() => hub.Session?.IsConnected == true, "the paired computer");
+        await hub.LocalCommand.ExecuteAsync(null);
+        var desktop = host.Main.ChatVM;
+        desktop.PromptText = "Unsent at work";
+        viewer.Main.ChatVM.PromptText = "Local draft";
+        var tool = Assert.Single(ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(viewer.Main.ChatVM), t => t.Name == "ask_lumi");
+        Assert.DoesNotContain(ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(viewer.Main.ChatVM,
+            new LumiAgent { ToolNames = ["read_chat"] }), t => t.Name == "ask_lumi");
+
+        var listed = await Call("list");
+        var paired = Assert.Single(viewer.DataStore.Data.Settings.HubComputers);
+        Assert.Contains("Office", listed);
+        Assert.Contains(paired.HostId.ToString(), listed);
+        Assert.DoesNotContain(host.BaseUrl, listed);
+        Assert.DoesNotContain(Assert.Single(host.DataStore.SnapshotRemotePairedDevices()).Token, listed);
+
+        const string request = "js{ think('private'); state.build = '42'; say(offered.lumi.includes('ask_lumi') ? 'loop' : 'Build passed.'); }js";
+        var result = await Call("ask", "office", request);
+        Assert.EndsWith("Build passed.", result);
+        Assert.DoesNotContain("private", result);
+        var conversation = Assert.Single(host.DataStore.Data.Chats);
+        var first = Assert.IsType<string>(conversation.LastRemoteRequestId);
+        Assert.Contains(first, result);
+        var sent = Assert.Single(conversation.Messages, m => m.Role == "user");
+        Assert.Equal(request, sent.Content);
+        Assert.Null(sent.SenderChatId);
+        Assert.Equal("Lumi · Home", RemoteChatSender.TitleOf(sent.Author));
+        Assert.Equal(paired.DeviceId, conversation.LastRemoteDeviceId);
+        Assert.Null(typeof(ChatViewModel).GetMethod("CreateMemoryCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(desktop, [conversation]));
+
+        var accepted = await Call("ask", paired.HostId.ToString(), "js{ say('Build ' + state.build); }js", first, 0);
+        Assert.Contains("accepted", accepted);
+        var second = Assert.IsType<string>(conversation.LastRemoteRequestId);
+        Assert.NotEqual(first, second);
+        Assert.Contains(second, accepted);
+        Assert.EndsWith("Build 42", await Call("status", "Office", questionId: second, waitSeconds: 20));
+        Assert.DoesNotContain("Build 42", await Call("status", "Office", questionId: first, failure: true));
+        Assert.Single(host.DataStore.Data.Chats);
+        Assert.Equal(2, conversation.Messages.Count(m => m.Role == "user"));
+        Assert.Same(desktop, host.Main.ChatVM);
+        Assert.NotEqual(conversation.Id, host.Main.ActiveChatId);
+        Assert.Equal("Unsent at work", desktop.PromptText);
+        Assert.Equal("Local draft", viewer.Main.ChatVM.PromptText);
+        Assert.Null(hub.Session);
+
+        // The user's own turn gets the tool back, but the old question cannot see or follow it.
+        Assert.True(await host.Main.OpenChatByIdAsync(conversation.Id));
+        var owner = host.Main.ChatVM;
+        owner.PromptText = "js{ say(offered.lumi.includes('ask_lumi') ? 'Ask Lumi restored' : 'Ask Lumi missing'); }js";
+        await owner.SendMessageCommand.ExecuteAsync(null);
+        await WaitAsync(() => !conversation.IsRunning, "the user's own reply");
+        Assert.Equal("Ask Lumi restored", ChatViewModel.LatestAnswerText(conversation));
+        Assert.DoesNotContain("Ask Lumi restored", await Call("status", "Office", questionId: second, failure: true));
+        await Call("ask", "Office", "More", second, failure: true);
+        Assert.Equal("Ask Lumi restored", conversation.Messages[^1].Content);
+        Assert.True(await host.Server.RevokeDeviceAsync(paired.DeviceId));
+        await Call("ask", "Office", "No longer paired", failure: true);
+        Assert.Single(host.DataStore.Data.Chats);
+
+        async Task<string> Call(string action, string? device = null, string? message = null, string? questionId = null,
+            int? waitSeconds = null, bool failure = false)
+        {
+            var response = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new Microsoft.Extensions.AI.AIFunctionArguments
+            {
+                ["action"] = action, ["device"] = device, ["message"] = message,
+                ["questionId"] = questionId, ["waitSeconds"] = waitSeconds
+            }));
+            Assert.True(response.Result.ResultType == (failure ? "failure" : "success"), response.Result.TextResultForLlm);
+            return response.Result.TextResultForLlm!;
+        }
+    }, data =>
+    {
+        data.Settings.HubEnabled = true;
+        data.Settings.DeviceName = "Home";
+    });
+
+    [SkippableFact]
+    public Task AskLumiFollowsUpInTheProjectTheUserMovedTheConversationTo() => RunAsync(async viewer =>
+    {
+        await using var host = CreateAnsweringComputer();
+        var project = new Project { Name = "Builds", WorkingDirectory = TestProfile.Root, Instructions = "BUILD_CONTEXT" };
+        host.DataStore.Data.Projects.Add(project);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        await WaitAsync(() => viewer.Main.Hub.Session?.IsConnected == true, "the paired computer");
+        var client = viewer.Main.Hub.Session!.Client;
+        var first = new RemoteCommand(RemoteProtocol.Actions.AskLumi).With("message", "js{ say('Ready'); }js");
+        var accepted = await client.SendCommandAsync(first, default);
+        Assert.True(accepted.Ok, accepted.Error);
+        var chat = Assert.Single(host.DataStore.Data.Chats);
+        await WaitAsync(() => !chat.IsSessionActive, "the first question to finish");
+        Assert.True(await host.Main.OpenChatByIdAsync(chat.Id));
+        host.Main.ChatVM.SetProjectId(project.Id);
+
+        var next = new RemoteCommand(RemoteProtocol.Actions.AskLumi).With("questionId", first.RequestId)
+            .With("message", "js{ say(setup._meta.instructions.includes('BUILD_CONTEXT') ? 'In Builds' : 'Wrong project'); }js");
+        var result = await client.SendCommandAsync(next, default);
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal(chat.Id, result.ChatId);
+        await WaitAsync(() => !chat.IsRunning, "the follow-up in the project");
+        Assert.Equal("In Builds", ChatViewModel.LatestAnswerText(chat));
+    });
+
+    [SkippableFact]
+    public Task AskLumiCanAddressEachPairingOfTheSameComputer() => RunAsync(async viewer =>
+    {
+        await using var host = CreateAnsweringComputer();
+        var hub = viewer.Main.Hub;
+        await OpenComputerAsync(hub, host);
+        await WaitAsync(() => hub.Session?.IsConnected == true, "the first pairing");
+        await OpenComputerAsync(hub, host, host.BaseUrl.Replace("127.0.0.1", "localhost"));
+        await WaitAsync(() => hub.Session?.IsConnected == true, "the second pairing");
+        await hub.LocalCommand.ExecuteAsync(null);
+        var tool = Assert.Single(ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(viewer.Main.ChatVM), t => t.Name == "ask_lumi");
+        var listed = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new() { ["action"] = "list" }));
+        var ids = System.Text.RegularExpressions.Regex.Matches(listed.Result.TextResultForLlm!, @"\(id: ([^)]+)\)")
+            .Select(match => match.Groups[1].Value).ToArray();
+        Assert.Equal(2, ids.Length);
+        Assert.NotEqual(ids[0], ids[1]);
+        Assert.DoesNotContain("http", listed.Result.TextResultForLlm);
+        var ask = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new()
+            { ["action"] = "ask", ["device"] = ids[1], ["message"] = "js{ say('Here'); }js" }));
+        Assert.EndsWith("Here", ask.Result.TextResultForLlm);
+        var receipt = Assert.Single(host.DataStore.Data.Chats).LastRemoteRequestId;
+        foreach (var id in ids)
+        {
+            var status = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new()
+                { ["action"] = "status", ["device"] = id, ["questionId"] = receipt }));
+            Assert.Equal(id == ids[1] ? "success" : "failure", status.Result.ResultType);
+        }
+    }, data => data.Settings.HubEnabled = true);
+
+    [Theory]
+    [InlineData("agent:disconnected")]
+    [InlineData(null)]
+    public Task AskLumiDoesNotCreateAnEmptyChatWhenTheDefaultModelIsUnavailable(string? agentModel) => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(data => data.Settings.HubEnabled = true, null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        await WaitAsync(() => viewer.Main.Hub.Session?.IsConnected == true, "the paired computer");
+        var settings = host.DataStore.Data.Settings;
+        settings.DefaultAgentModel = agentModel;
+        settings.PreferredModel = "gpt-6-luna";
+        settings.UseBYOKOnly = agentModel is null;
+        var result = await viewer.Main.Hub.Session!.Client.SendCommandAsync(
+            new RemoteCommand(RemoteProtocol.Actions.AskLumi).With("message", "Hello"), default);
+        Assert.False(result.Ok);
+        Assert.NotEmpty(result.Error!);
+        Assert.Empty(host.DataStore.Data.Chats);
+    });
+
+    [SkippableFact]
+    public Task AskLumiDoesNotRepeatDeliveryOrAnswerOverTheUserWhenTheOtherComputerNeedsInput() => RunAsync(async viewer =>
+    {
+        await using var host = CreateAnsweringComputer();
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        await WaitAsync(() => viewer.Main.Hub.Session?.IsConnected == true, "the paired computer");
+        var client = viewer.Main.Hub.Session!.Client;
+        var send = new RemoteCommand(RemoteProtocol.Actions.AskLumi).With("message",
+            "js{ const answer = await call('ask_question', {question:'Which build?',options:['Debug','Release']}); say('Selected: ' + answer); }js");
+        var accepted = await client.SendCommandAsync(send, default);
+        Assert.True(accepted.Ok, accepted.Error);
+        Assert.Equal(accepted.ChatId, (await client.SendCommandAsync(send, default)).ChatId);
+        var chat = Assert.Single(host.DataStore.Data.Chats);
+        Task<RemoteCommandResult> Read() => client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.GetLumiReply)
+            .With("questionId", send.RequestId).With("waitSeconds", "10"), default);
+        var pending = await Read();
+        Assert.Equal("needs_input", pending.Message);
+        Assert.Null(pending.Text);
+        var followUp = new RemoteCommand(RemoteProtocol.Actions.AskLumi)
+            .With("message", "Don't interrupt").With("questionId", send.RequestId);
+        Assert.False((await client.SendCommandAsync(followUp, default)).Ok);
+        Assert.Single(chat.Messages, m => m.Role == "user");
+        Assert.True(host.Main.ChatSurfaceRegistry.TryGetLiveOwner(chat.Id, out var owner));
+        var question = Assert.Single(owner.GetPendingBlockingQuestions(chat));
+        Assert.True(owner.TryAnswerPendingQuestion(question.QuestionId!, "Debug"));
+        await WaitAsync(() => !chat.IsAwaitingInput, "the receiving chat to settle its question card");
+        var reply = await Read();
+        Assert.Equal("answered", reply.Message);
+        Assert.Contains("Debug", reply.Text);
+    });
+
+    [Fact]
+    public Task AskLumiRejectsAmbiguousAndOffNetworkDestinationsAndPhoneRequests() => RunAsync(async rig =>
+    {
+        var settings = rig.DataStore.Data.Settings;
+        var tools = ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(rig.Main.ChatVM);
+        Assert.DoesNotContain(tools, t => t.Name == "ask_lumi");
+        rig.Main.SettingsVM.HubEnabled = true;
+        settings.HubComputers.AddRange([
+            new("Office", "http://100.81.1.1:47653", "one", Guid.NewGuid()),
+            new("Office", "http://100.81.1.2:47653", "two", Guid.NewGuid()),
+            new("Excluded", "http://192.168.1.2:47653", "three", Guid.NewGuid()),
+            new("This computer", rig.BaseUrl, "four", settings.RemoteHostId)
+        ]);
+        var tool = Assert.Single(ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(rig.Main.ChatVM), t => t.Name == "ask_lumi");
+        var result = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new() { ["action"] = "list" }));
+        var listing = result.Result.TextResultForLlm!;
+        Assert.DoesNotContain("Excluded", listing);
+        Assert.DoesNotContain("This computer", listing);
+        var ambiguous = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new()
+            { ["action"] = "ask", ["device"] = "Office", ["message"] = "Hello" }));
+        Assert.Equal("failure", ambiguous.Result.ResultType);
+        Assert.Contains("More than one", ambiguous.Result.TextResultForLlm);
+
+        await PairAsync(rig);
+        var phone = new RemoteCommand(RemoteProtocol.Actions.AskLumi) { KeepHostInBackground = true }.With("message", "Hello");
+        Assert.False((await rig.Client.SendCommandAsync(phone, default)).Ok);
+        Assert.Empty(rig.DataStore.Data.Chats);
+        rig.Main.SettingsVM.HubEnabled = false;
+        var disabled = Assert.IsType<ToolResultAIContent>(await tool.InvokeAsync(new() { ["action"] = "list" }));
+        Assert.Equal("failure", disabled.Result.ResultType);
+    });
 
     [Fact]
     public Task HubSwitchKeepsDesktopDensityAndTheWindowsSidebarWidth() => RunAsync(async viewer =>
