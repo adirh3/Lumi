@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -318,7 +319,10 @@ internal readonly record struct NativeTextInputOverlayOptions(
     bool IsDark,
     bool ForwardEnterKey,
     bool DrawUnfocusedText,
-    string AccessibleName);
+    string AccessibleName)
+{
+    public Func<MobileChatViewModel.AttachmentTarget?>? ImagePasteTarget { get; init; }
+}
 
 internal interface INativeTextInputOverlaySession : IDisposable
 {

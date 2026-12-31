@@ -264,6 +264,9 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
             session.CompletionEligibilityChanged?.Invoke(ready);
     }
 
+    internal MobileChatViewModel.AttachmentTarget? ImagePasteTarget(int id) =>
+        _sessions.TryGetValue(id, out var session) ? session.ImagePasteTarget?.Invoke() : null;
+
     private void Remove(int id)
     {
         _sessions.Remove(id);
@@ -291,6 +294,7 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
         public int CaretIndex => _disposed ? 0 : BrowserInterop.GetNativeTextInputCaretIndex(id);
 
         public Action<bool>? CompletionEligibilityChanged { get; private set; }
+        public Func<MobileChatViewModel.AttachmentTarget?>? ImagePasteTarget { get; private set; }
 
         public bool CanCompletePrompt(string draft) => !_disposed && BrowserInterop.CanCompleteNativePrompt(id, draft);
 
@@ -305,6 +309,7 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
             if (_disposed)
                 return;
 
+            ImagePasteTarget = options.ImagePasteTarget;
             BrowserInterop.ShowNativeTextInput(
                 id,
                 bounds.X,
@@ -341,11 +346,13 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
                 BrowserRevision,
                 options.ForwardEnterKey,
                 options.DrawUnfocusedText,
-                options.AccessibleName);
+                options.AccessibleName,
+                ImagePasteTarget is not null);
         }
 
         public void Hide()
         {
+            ImagePasteTarget = null;
             if (!_disposed)
                 BrowserInterop.HideNativeTextInput(id);
         }
@@ -741,7 +748,40 @@ internal static partial class BrowserInterop
         int browserRevision,
         bool forwardEnterKey,
         bool drawUnfocusedText,
-        string accessibleName);
+        string accessibleName,
+        bool acceptsImages);
+
+    [JSImport("readPastedImage", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.Object>>]
+    private static partial Task<JSObject> ReadPastedImage(JSObject file);
+
+    private static AttachmentSource PastedImage(JSObject file) => new(
+        AttachmentSource.PastedImageName(file.GetPropertyAsString("name"), file.GetPropertyAsString("type")),
+        () => Task.FromResult(checked((long)file.GetPropertyAsDouble("size"))),
+        () => OpenPastedImageAsync(file));
+
+    private static async Task<Stream> OpenPastedImageAsync(JSObject file)
+    {
+        using var image = await ReadPastedImage(file);
+        var bytes = image.GetPropertyAsByteArray("bytes") ?? throw new IOException("Missing pasted image data.");
+        return new MemoryStream(bytes, writable: false);
+    }
+
+    [JSExport]
+    internal static async Task PasteNativeImages(int id, JSObject[] files)
+    {
+        try
+        {
+            await BrowserUiThread.InvokeAsync(() =>
+                NativeTextInputOverlayPresenter?.ImagePasteTarget(id)?.AddAsync(files.Select(PastedImage))
+                ?? Task.CompletedTask).Unwrap();
+        }
+        finally
+        {
+            foreach (var file in files)
+                file.Dispose();
+        }
+    }
 
     [JSImport("hideNativeTextInput", "./browserHost.js")]
     internal static partial void HideNativeTextInput(int id);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -6,6 +7,23 @@ namespace Lumi.Mobile.ViewModels;
 /// <summary>A file of this device to attach: what it is called, how large it is, and how it is read.</summary>
 public sealed record AttachmentSource(string Name, Func<Task<long>> GetSizeAsync, Func<Task<Stream>> OpenReadAsync)
 {
+    internal static string PastedImageName(string? name, string? mimeType)
+    {
+        var extension = mimeType?.ToLowerInvariant() switch
+        {
+            "image/png" => ".png",
+            "image/jpeg" => ".jpg",
+            "image/gif" => ".gif",
+            "image/webp" => ".webp",
+            "image/bmp" => ".bmp",
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(name))
+            return $"clipboard-{DateTime.Now:yyyyMMdd-HHmmssfff}{extension}";
+        return extension is null || string.Equals(RemoteMarkdownImages.ImageContentType(name), mimeType, StringComparison.OrdinalIgnoreCase)
+            ? name : Path.ChangeExtension(name, extension);
+    }
+
     public static AttachmentSource FromPath(string path) => new(
         Path.GetFileName(path),
         () => Task.FromResult(new FileInfo(path).Length),

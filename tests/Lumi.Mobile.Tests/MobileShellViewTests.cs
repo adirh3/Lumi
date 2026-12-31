@@ -1556,6 +1556,8 @@ public sealed class MobileShellViewTests
                 Assert.True(NativeTextInputOverlay.GetForwardEnterKey(composerBox));
                 Assert.Equal("enter", composerSession.Options.EnterKeyHint);
                 Assert.True(composerSession.Options.IsMultiline);
+                Assert.NotNull(composerSession.Options.ImagePasteTarget?.Invoke());
+                Assert.Single(presenter.Sessions, session => session.Options.ImagePasteTarget is not null);
                 var emptyComposerBounds = composerSession.Bounds;
                 composerSession.SimulateText("שלום");
                 await Task.Delay(340);

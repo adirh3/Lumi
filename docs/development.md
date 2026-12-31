@@ -1530,6 +1530,12 @@ An Android composer tap requests the IME as soon as its native editor has focus,
 before queued composer layout, with a guarded posted fallback if Android has not
 established the input connection yet. Focus versions still invalidate requests
 after dismissal or navigation.
+Pasting an image in the phone composer stages it like a picked file. Android handles
+the native Paste action and keyboard `commitContent` (keeping the temporary read
+grant through the read); the web app takes files from the composer's `paste` event,
+without asking for clipboard access. Both capture `AttachHere()` before reading
+the images so they stay with the original draft. Text paste stays native, including
+when a spreadsheet supplies both editable text and a preview image on the web.
 The Android composer's placeholder and draft use the same body font size as the
 shared mobile UI, including the system and Lumi text-size settings. The native
 editor converts that size to pixels using the host window's display scale so

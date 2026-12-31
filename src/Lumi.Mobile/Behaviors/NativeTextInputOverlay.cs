@@ -226,6 +226,7 @@ public sealed class NativeTextInputOverlay
         private readonly TextBox _textBox;
         private readonly List<(ScrollViewer Viewer, Size Viewport)> _scrollViewers = [];
         private INativeTextInputOverlaySession? _session;
+        private Func<MobileChatViewModel.AttachmentTarget?>? _imagePasteTarget;
         private ShownState? _shown;
         private bool _hidden;
         private bool _isAttached;
@@ -305,6 +306,9 @@ public sealed class NativeTextInputOverlay
                 OnNativeKeyPressed,
                 OnNativeFocusChanged);
             _session.ObserveCompletionEligibility(ready => _textBox.Classes.Set("native-completion-ready", ready));
+            if (_textBox is { Name: "PART_Input", TemplatedParent: StrataChatComposer { Name: "Composer" } }
+                && _textBox.FindAncestorOfType<ChatDetailView>() is { } chat)
+                _imagePasteTarget = chat.GetImagePasteTarget;
             foreach (var scrollViewer in _textBox.GetVisualAncestors().OfType<ScrollViewer>())
             {
                 scrollViewer.ScrollChanged += OnScrollChanged;
@@ -321,6 +325,7 @@ public sealed class NativeTextInputOverlay
                 return;
 
             _isAttached = false;
+            _imagePasteTarget = null;
             foreach (var (scrollViewer, _) in _scrollViewers)
                 scrollViewer.ScrollChanged -= OnScrollChanged;
             _scrollViewers.Clear();
@@ -468,7 +473,10 @@ public sealed class NativeTextInputOverlay
                     _textBox.ActualThemeVariant == ThemeVariant.Dark,
                     GetForwardEnterKey(_textBox),
                     _textBox.Classes.Contains("native-input-text"),
-                    AutomationProperties.GetName(_textBox) ?? ""));
+                    AutomationProperties.GetName(_textBox) ?? "")
+                {
+                    ImagePasteTarget = _imagePasteTarget
+                });
 
             // Every layout pass in the app lands here; an unchanged input needs no browser work.
             if (_shown == shown)

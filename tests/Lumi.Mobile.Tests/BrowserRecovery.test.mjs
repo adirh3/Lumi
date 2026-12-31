@@ -279,6 +279,43 @@ test('resizing a multiline edit from Windows preserves selection and does not re
     assert.equal(browserHost.getNativeTextInputCaretIndex(1), input.value.length);
 });
 
+test('only the composer takes pasted images, before any read, without replacing the selected draft', async t => {
+    const changed = t.mock.fn();
+    const pasted = t.mock.fn();
+    browserHost.configureNativeTextInputs(changed, undefined, undefined, undefined, undefined, pasted);
+    const show = accepts => browserHost.showNativeTextInput(7, 0, 0, 200, 80, 0, 0, 200, 80,
+        'Draft', '', true, 0, 'text', 'enter', false, false, false,
+        true, 'Inter', 16, 400, 'normal', 24, 0, 4, 4, 4, 4, 'start', 'ltr', false, 0, false, false, '', accepts);
+    show(false);
+    const input = bodyChildren.find(item => item.tagName === 'TEXTAREA');
+    input.focus();
+    input.setSelectionRange(1, 4);
+    const image = { type: 'image/png', arrayBuffer: t.mock.fn(async () => new Uint8Array([137, 80, 78, 71]).buffer) };
+    const second = { type: 'image/jpeg' };
+    const preventDefault = t.mock.fn();
+    const paste = (files, text = '') => input.dispatch('paste', {
+        clipboardData: { files, getData: type => type === 'text/plain' ? text : '' }, preventDefault
+    });
+    paste([image]);
+    show(true);
+    paste([]);
+    paste([{ type: 'application/pdf' }]);
+    paste([image], 'Name\tCount\nApples\t3');
+    assert.equal(preventDefault.mock.callCount(), 0);
+    assert.equal(pasted.mock.callCount(), 0);
+    paste([image, { type: 'text/plain' }, second]);
+    assert.equal(preventDefault.mock.callCount(), 1);
+    assert.deepEqual(pasted.mock.calls[0].arguments, [7, [image, second]]);
+    assert.equal(image.arrayBuffer.mock.callCount(), 0);
+    assert.equal(changed.mock.callCount(), 0);
+    assert.deepEqual([input.value, input.selectionStart, input.selectionEnd], ['Draft', 1, 4]);
+    assert.deepEqual((await browserHost.readPastedImage(image)).bytes, new Uint8Array([137, 80, 78, 71]));
+    input.dispatch('paste', { clipboardData: { files: [], getData: () => '', items: [
+        { kind: 'file', type: image.type, getAsFile: () => image }
+    ] }, preventDefault });
+    assert.deepEqual(pasted.mock.calls[1].arguments, [7, [image]]);
+});
+
 test('composer forwards Enter but leaves Shift+Enter and IME composition to the browser', t => {
     const keyed = t.mock.fn(() => true);
     browserHost.configureNativeTextInputs(t.mock.fn(), keyed, t.mock.fn());

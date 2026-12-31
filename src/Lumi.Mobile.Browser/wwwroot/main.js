@@ -267,7 +267,8 @@ async function start() {
         notify(workerAssets ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey),
         notify(interop.SetNativeTextInputFocus),
         notify(interop.SetNativeCompletionEligibility),
-        tryApplyAppUpdate);
+        tryApplyAppUpdate,
+        notify(interop.PasteNativeImages));
     configureMediaPreviews(notify(interop.MediaPreviewFailed));
     configureDocumentPreviews(notify(interop.DocumentPreviewEvent));
     configureMicrophone(notify(interop.MicrophoneAudio));

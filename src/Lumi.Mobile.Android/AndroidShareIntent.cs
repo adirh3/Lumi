@@ -1,6 +1,8 @@
 using Android.Content;
 using Android.Provider;
+using Android.Views.InputMethods;
 using Lumi.Mobile.Services;
+using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Uri = Android.Net.Uri;
 
@@ -77,6 +79,47 @@ internal static class AndroidShareIntent
             textParts.Count == 0 ? null : string.Join("\n\n", textParts),
             files,
             errors.Count == 0 ? null : string.Join("\n", errors));
+    }
+
+    internal static async Task PasteImagesAsync(MobileChatViewModel.AttachmentTarget target,
+        Context context, Uri[] uris, ClipDescription description, InputContentInfo? grant = null)
+    {
+        InputContentInfo? acquired = null;
+        async Task<IEnumerable<AttachmentSource>> CollectAsync()
+        {
+            grant?.RequestPermission();
+            acquired = grant;
+            return await Task.Run(() => ReadImages(context, uris, description));
+        }
+
+        try
+        {
+            await target.AddAsync(CollectAsync());
+        }
+        finally
+        {
+            // The keyboard grants access to the URI, not just to its metadata.
+            acquired?.ReleasePermission();
+        }
+    }
+
+    private static List<AttachmentSource> ReadImages(Context context, Uri[] uris, ClipDescription description)
+    {
+        var resolver = context.ContentResolver ?? throw new IOException("No content resolver.");
+        var declaredType = Enumerable.Range(0, description.MimeTypeCount).Select(description.GetMimeType)
+            .FirstOrDefault(type => type?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
+        var images = new List<AttachmentSource>();
+        foreach (var uri in uris)
+        {
+            var file = ReadFile(uri, resolver, context.PackageName!);
+            var type = resolver.GetType(uri) ?? declaredType;
+            if (type?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+                continue;
+            images.Add(new AttachmentSource(AttachmentSource.PastedImageName(file.Name, type),
+                () => Task.FromResult(file.Size ?? 0),
+                () => file.OpenReadAsync(CancellationToken.None)));
+        }
+        return images.Count > 0 ? images : throw new InvalidDataException("No image in the clipboard content.");
     }
 
     private static MobileSharedFile ReadFile(Uri uri, ContentResolver resolver, string packageName)

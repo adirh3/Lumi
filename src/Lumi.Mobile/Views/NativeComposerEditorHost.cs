@@ -6,6 +6,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Data;
 using Avalonia.Platform;
 using Lumi.Mobile.Services;
+using Lumi.Mobile.ViewModels;
 using StrataTheme.Controls;
 
 namespace Lumi.Mobile.Views;
@@ -95,6 +96,7 @@ public sealed class NativeComposerEditorHost
     internal event Action<bool>? InputFocusChanged;
     internal event Action? InputSelectionChanged;
     internal event Func<bool>? EnterRequested;
+    internal Func<MobileChatViewModel.AttachmentTarget?>? ImagePasteTarget { get; set; }
 
     internal bool CanCompletePrompt => IsInputFocused && Factory.CanCompletePrompt(this);
 

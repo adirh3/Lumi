@@ -553,6 +553,7 @@ export function configureFilePickerCancellation({ StorageProvider }) {
 let nativeTextInputChanged;
 let nativeTextInputKeyPressed;
 let nativeTextInputFocusChanged;
+let nativeImagesPasted;
 let nativeInputSettled;
 let nativeCompletionEligibilityChanged;
 let activeNativeTextInputId;
@@ -647,12 +648,17 @@ function applyInputClip(input, x, y, width, height, clipX, clipY, clipWidth, cli
     input.style.webkitClipPath = clip;
 }
 
-export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onCompletionEligibility, onSettled) {
+export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onCompletionEligibility, onSettled, onImagesPasted) {
     nativeTextInputChanged = onChanged;
     nativeTextInputKeyPressed = onKeyPressed;
     nativeTextInputFocusChanged = onFocusChanged;
     nativeCompletionEligibilityChanged = onCompletionEligibility;
     nativeInputSettled = onSettled;
+    nativeImagesPasted = onImagesPasted;
+}
+
+export async function readPastedImage(file) {
+    return { bytes: new Uint8Array(await file.arrayBuffer()) };
 }
 
 function createNativeTextInput(id, multiline, browserRevision) {
@@ -662,6 +668,23 @@ function createNativeTextInput(id, multiline, browserRevision) {
     input.className = 'lumi-native-text-input-overlay';
     if (!multiline)
         input.type = 'text';
+    input.addEventListener('paste', event => {
+        if (!state.acceptsImages || !nativeImagesPasted || browserRecoveryActive || input.disabled
+            || document.activeElement !== input || !event.clipboardData)
+            return;
+        const { files, items } = event.clipboardData;
+        const images = files?.length
+            ? Array.from(files).filter(file => file.type.startsWith('image/'))
+            : Array.from(items ?? []).filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+                .map(item => item.getAsFile()).filter(Boolean);
+        // Office can include a PNG preview of editable text, such as copied spreadsheet cells.
+        if (!images.length || event.clipboardData.getData('text/plain').trim())
+            return;
+        event.preventDefault();
+        // Capture the draft before reading any bytes: Send and navigation can follow immediately.
+        publishNativeTextInput(id, input);
+        nativeImagesPasted(id, images);
+    });
     input.addEventListener('selectionchange', () => publishCompletionEligibility(id, input));
     input.addEventListener('beforeinput', event => {
         if (event.isComposing || event.inputType === 'insertCompositionText')
@@ -788,7 +811,8 @@ export function showNativeTextInput(
     browserRevision = 0,
     forwardEnterKey = false,
     drawUnfocusedText = false,
-    accessibleName = '') {
+    accessibleName = '',
+    acceptsImages = false) {
     if (browserRecoveryActive)
         return;
     let input = nativeTextInputs.get(id);
@@ -798,6 +822,7 @@ export function showNativeTextInput(
         input = undefined;
     }
     input ??= createNativeTextInput(id, multiline, browserRevision);
+    nativeEditState.get(input).acceptsImages = acceptsImages;
 
     input.style.display = 'block';
     input.style.left = `${x}px`;

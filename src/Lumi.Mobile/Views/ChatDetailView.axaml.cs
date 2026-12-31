@@ -422,6 +422,7 @@ public partial class ChatDetailView : UserControl
             VerticalAlignment = VerticalAlignment.Stretch,
             Placeholder = composer.Placeholder,
             Text = composer.PromptText ?? "",
+            ImagePasteTarget = GetImagePasteTarget,
             SendWithEnter = composer.SendWithEnter
         };
         _nativeComposerEditor = editor;
@@ -473,6 +474,7 @@ public partial class ChatDetailView : UserControl
             _sharedComposerInput.Classes.CollectionChanged -= OnSharedEditorClassesChanged;
         if (_nativeComposerEditor is not null)
         {
+            _nativeComposerEditor.ImagePasteTarget = null;
             _nativeComposerEditor.PropertyChanged -= OnNativeComposerEditorPropertyChanged;
             _nativeComposerEditor.InputFocusChanged -= OnNativeInputFocusChanged;
             _nativeComposerEditor.InputSelectionChanged -= OnNativeInputSelectionChanged;
@@ -1353,6 +1355,13 @@ public partial class ChatDetailView : UserControl
     // Ask Lumi keeps the main composer's layout, but its browser input must not sit over the card.
     internal bool IsCoveredComposerInput(Control input) =>
         ReferenceEquals(input, _sharedComposerInput) && !_composerLayer.IsHitTestVisible;
+
+    internal MobileChatViewModel.AttachmentTarget? GetImagePasteTarget() =>
+        _composer is { CanAttach: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+        && _composerLayer.IsHitTestVisible && ShouldShowNativeComposerEditor(_shell)
+        && _shell is { IsPaired: true, Chat: { AwaitsPc: false, IsLoading: false, IsEditingMessage: false } chat }
+            ? chat.AttachHere()
+            : null;
 
     private void UpdateNativeComposerVisibility()
     {

@@ -12,7 +12,9 @@ using Avalonia.Android;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Lumi.Mobile.Services;
+using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
+using ClipboardManager = Android.Content.ClipboardManager;
 using TopLevel = Avalonia.Controls.TopLevel;
 
 namespace Lumi.Mobile.Android;
@@ -72,6 +74,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         editor.SetMaxLines(8);
         editor.SetSelection(editor.Text?.Length ?? 0);
         editor.SelectionChanged = host.NotifyInputSelectionChanged;
+        editor.ImagePasteTarget = host.ImagePasteTarget;
 
         var state = new EditorState(
             editor,
@@ -275,6 +278,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         if (state.Editor.PeerReference.IsValid)
         {
             state.Editor.SelectionChanged = null;
+            state.Editor.ImagePasteTarget = null;
             state.Editor.TextChanged -= state.TextChangedHandler;
             state.Editor.KeyPress -= state.KeyHandler;
             state.Editor.EditorAction -= state.EditorActionHandler;
@@ -481,6 +485,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         private string? _completion;
         public bool HasCompletion => _completion is not null;
         public Action? SelectionChanged { get; set; }
+        public Func<MobileChatViewModel.AttachmentTarget?>? ImagePasteTarget { get; set; }
         public bool IsInsertionAtEnd => Text is { } text
             && SelectionStart == text.Length && SelectionEnd == text.Length;
 
@@ -532,9 +537,33 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
             return (caret + (rtl ? -gap : gap), baseline, available, rtl);
         }
 
+        public override bool OnTextContextMenuItem(int id)
+        {
+            if (id == global::Android.Resource.Id.Paste && HasFocus
+                && Context?.GetSystemService(Context.ClipboardService)?.JavaCast<ClipboardManager>()?.PrimaryClip is { } clip
+                && TryPasteImages(clip))
+                return true;
+            return base.OnTextContextMenuItem(id);
+        }
+
+        private bool TryPasteImages(ClipData clip)
+        {
+            if (clip.Description?.HasMimeType("image/*") != true || Context is not { } context
+                || ImagePasteTarget?.Invoke() is not { } target)
+                return false;
+            var uris = Enumerable.Range(0, clip.ItemCount)
+                .Select(i => clip.GetItemAt(i)?.Uri).OfType<global::Android.Net.Uri>().ToArray();
+            if (uris.Length == 0)
+                return false;
+            _ = AndroidShareIntent.PasteImagesAsync(target, context, uris, clip.Description);
+            return true;
+        }
+
         public override IInputConnection? OnCreateInputConnection(EditorInfo? outAttrs)
         {
             var connection = base.OnCreateInputConnection(outAttrs);
+            if (outAttrs is not null)
+                outAttrs.ContentMimeTypes = ["image/*"];
             // TextView adds NoEnterAction for multiline inputs, even when the IME action is Send.
             if (outAttrs is not null && (ImeOptions & ImeAction.ImeMaskAction) == ImeAction.Send)
                 outAttrs.ImeOptions &= ~ImeFlags.NoEnterAction;
@@ -544,6 +573,18 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         private sealed class CompletionInputConnection(IInputConnection connection, ComposerEditText editor)
             : InputConnectionWrapper(connection, false)
         {
+            public override bool CommitContent(InputContentInfo? content, InputContentFlags flags, global::Android.OS.Bundle? opts)
+            {
+                if (content?.Description?.HasMimeType("image/*") != true || content.ContentUri is not { } uri)
+                    return base.CommitContent(content, flags, opts);
+                if (!editor.HasFocus || editor.Context is not { } context || editor.ImagePasteTarget?.Invoke() is not { } target)
+                    return false;
+
+                _ = AndroidShareIntent.PasteImagesAsync(target, context, [uri], content.Description,
+                    flags.HasFlag(InputContentFlags.GrantReadUriPermission) ? content : null);
+                return true;
+            }
+
             public override bool FinishComposingText() => RefreshAfter(base.FinishComposingText());
 
             public override bool CommitText(Java.Lang.ICharSequence? text, int newCursorPosition) =>

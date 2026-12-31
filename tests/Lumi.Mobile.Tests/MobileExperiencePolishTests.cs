@@ -1995,6 +1995,29 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         }, nativeFactory: new FocusEditorFactory());
 
     [Fact]
+    public Task NativeComposerImagePasteWaitsForTheImageAndKeepsDraftText() =>
+        RunUiAsync(412, async (shell, view, window) =>
+        {
+            var composer = Required<StrataChatComposer>(view, "Composer");
+            var editor = Assert.IsType<NativeComposerEditorHost>(composer.EditorContent);
+            editor.SetTextFromNative("Keep this draft");
+            Pump(window);
+            var target = Assert.IsType<MobileChatViewModel.AttachmentTarget>(editor.ImagePasteTarget?.Invoke());
+            var opening = new TaskCompletionSource<Stream>();
+            var paste = target.AddAsync([new AttachmentSource(
+                AttachmentSource.PastedImageName("screenshot", "image/png"), () => Task.FromResult(0L), () => opening.Task)]);
+            Assert.True(shell.Chat.IsUploading);
+            Assert.False(shell.Chat.SendCommand.CanExecute(null));
+            opening.SetException(new IOException("Read permission expired"));
+            await paste;
+            Assert.Equal(ChatSessionStrings.Get("AttachFileFailed"), shell.Chat.ErrorText);
+            Assert.False(shell.Chat.IsUploading);
+            Assert.Equal("Keep this draft", shell.Chat.PromptText);
+            shell.Chat.IsLoading = true;
+            Assert.Null(editor.ImagePasteTarget?.Invoke());
+        }, nativeFactory: new FocusEditorFactory());
+
+    [Fact]
     public Task NativeComposerEnterUsesTheSharedSendActionOnlyWhenEnabled() =>
         RunUiAsync(412, (shell, view, window) =>
         {
