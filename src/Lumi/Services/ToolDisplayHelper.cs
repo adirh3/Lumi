@@ -39,6 +39,10 @@ public static partial class ToolDisplayHelper
     public static IReadOnlyList<string> ToRuntimeToolNames(IEnumerable<string> toolNames)
         => [.. toolNames.Select(ToRuntimeToolName).Distinct(StringComparer.Ordinal)];
 
+    /// <summary>Whether the agent allows a Lumi tool. Decides both what a chat registers and what its prompt describes.</summary>
+    internal static bool IsAllowed(LumiAgent? agent, string tool)
+        => agent is not { HasToolRestrictions: true } || agent.ToolNames.Any(name => ToRuntimeToolName(name) == tool);
+
     public static bool IsSubagentTool(string? toolName)
         => string.Equals(toolName, "task", StringComparison.Ordinal)
            || toolName?.StartsWith("agent:", StringComparison.Ordinal) == true;

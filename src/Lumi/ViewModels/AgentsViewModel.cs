@@ -405,7 +405,7 @@ public partial class AgentsViewModel : ObservableObject
         NotifySelectionCounts();
     }
 
-    private static readonly (string Name, string DisplayNameKey, string Group, string DescriptionKey)[] KnownTools =
+    internal static readonly (string Name, string DisplayNameKey, string Group, string DescriptionKey)[] KnownTools =
     [
         ("lumi_fetch", nameof(Loc.Lumis_ToolFetch), "Web", nameof(Loc.Lumis_ToolFetchDesc)),
         (ToolDisplayHelper.BrowserOpenToolName, nameof(Loc.Lumis_ToolBrowserOpen), "Browser", nameof(Loc.Lumis_ToolBrowserOpenDesc)),
