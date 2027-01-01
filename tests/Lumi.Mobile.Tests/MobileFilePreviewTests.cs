@@ -1679,10 +1679,13 @@ public sealed class MobileFilePreviewTests
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
         {
             using var files = new TempFiles();
+            var chat = Find<ContentControl>(view, "ChatIsland");
             var preview = Show(shell, files, "keyboard-gap-report.md", "# Keyboard gap\n\nFixed on **resume**."u8.ToArray());
+            Assert.NotNull(chat.CacheMode);
             await preview.LoadAsync();
             await SettleAsync(window, () => !shell.IsFilePreviewMoving && preview.ShowMarkdown);
 
+            Assert.Null(chat.CacheMode);
             Assert.True(shell.IsFilePreviewCoveringChat);
             var host = Find<Panel>(view, "FilePreviewHost");
             var conversation = Find<Border>(view, "ConversationFrame");
@@ -1694,7 +1697,7 @@ public sealed class MobileFilePreviewTests
             Assert.Same(preview, pane.DataContext);
             // It lands where the chat is: alone on a phone, the whole pane, its content clear of the bars.
             var surface = Find<ContentControl>(view, "FilePreviewSurface");
-            Assert.Equal(Find<ContentControl>(view, "ChatIsland").Bounds.Size, surface.Bounds.Size);
+            Assert.Equal(chat.Bounds.Size, surface.Bounds.Size);
             Assert.Equal(default, surface.CornerRadius);
             Assert.Equal(shell.ChatIslandPadding, surface.Padding);
             Assert.False(ChatDetailView.ShouldShowNativeComposerEditor(shell), "the native editor would draw over the file");
@@ -1712,8 +1715,10 @@ public sealed class MobileFilePreviewTests
             Tap(window, back);
             Assert.False(shell.Chat.IsFilePreviewOpen);
             Assert.True(host.IsVisible, "the file slides away rather than vanishing");
+            Assert.NotNull(chat.CacheMode);
             Assert.True(File.Exists(preview.LocalPath), "the sliding pane still shows its file");
             await SettleAsync(window, () => !host.IsVisible);
+            Assert.Null(chat.CacheMode);
             Assert.False(File.Exists(preview.LocalPath));
             Assert.Null(pane.DataContext);
             Assert.True(NativeTextInputOverlay.GetVisiblePlacement(composerInput, window) is not null,
@@ -1734,7 +1739,7 @@ public sealed class MobileFilePreviewTests
             Assert.Same(second, pane.DataContext);
             Assert.Equal(conversation.Bounds, host.Bounds);
             AssertNoBindingErrors(logs);
-        });
+        }, retainCoveredPages: true);
 
 #if DEBUG
     /// <summary>
@@ -1937,6 +1942,7 @@ public sealed class MobileFilePreviewTests
 
             using var files = new TempFiles();
             var preview = Show(shell, files, "fold-layout-metrics.csv", "Device,Width\nFold7,984\nPixel,412\n"u8.ToArray());
+            Assert.Null(Find<ContentControl>(view, "ChatIsland").CacheMode);
             await preview.LoadAsync();
             await SettleAsync(window, () => !shell.IsFilePreviewMoving && !shell.IsDrawerMoving && preview.ShowCsv);
 
@@ -1969,7 +1975,7 @@ public sealed class MobileFilePreviewTests
             Assert.Equal(listEdge, X(conversation, window), 1);
             Assert.False(File.Exists(preview.LocalPath));
             AssertNoBindingErrors(logs);
-        }, posture, hingeSize, hingePosition);
+        }, posture, hingeSize, hingePosition, retainCoveredPages: true);
 
     [Fact]
     public Task FoldingShutKeepsTheFileInViewAndUnfoldingPutsItBack() =>
@@ -2221,7 +2227,8 @@ public sealed class MobileFilePreviewTests
         FoldPosture posture = FoldPosture.Flat,
         double hingeSize = 0,
         double hingePosition = 0,
-        bool desktopClient = false)
+        bool desktopClient = false,
+        bool retainCoveredPages = false)
     {
         using var session = HeadlessMobileSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -2245,7 +2252,7 @@ public sealed class MobileFilePreviewTests
                 shell.IsHostReady = true;
                 shell.HostName = "Preview PC";
                 shell.Chat.Reset(Guid.NewGuid(), "Fold layout check");
-                var view = new MobileShellView
+                var view = new MobileShellView(retainCoveredPages)
                 {
                     DataContext = shell,
                     Posture = posture,

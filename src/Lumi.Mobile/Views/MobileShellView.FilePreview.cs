@@ -472,6 +472,7 @@ public partial class MobileShellView
     {
         if (_previewSource is { } shell)
             shell.IsFilePreviewMoving = moving;
+        UpdateRetainedPage();
     }
 
     private void DetachFilePreview()

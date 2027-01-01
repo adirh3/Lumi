@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.UI;
 using Lumi.Views.Controls;
@@ -14,6 +17,7 @@ public partial class MobileDrawerView : IChatListHost
 {
     private ChatList? _list;
     private MobileShellViewModel? _shell;
+    private Guid? _pendingOpen;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -48,6 +52,7 @@ public partial class MobileDrawerView : IChatListHost
             list.Stop();
         }
 
+        _pendingOpen = null;
         _shell = shell;
         if (shell is null)
             return;
@@ -64,16 +69,58 @@ public partial class MobileDrawerView : IChatListHost
     private void OnChatsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ChatListViewModel.SelectedChatId))
+        {
+            _pendingOpen = null;
             _list!.QueueSync();
+        }
         else if (e.PropertyName == nameof(ChatListViewModel.ProjectFilterId))
             _list!.ArmReveal();
     }
 
-    Guid? IChatListHost.OpenChatId => _shell?.ChatList.SelectedChatId is { } id && id != Guid.Empty ? id : null;
+    Guid? IChatListHost.OpenChatId
+    {
+        get
+        {
+            var id = _pendingOpen ?? _shell?.ChatList.SelectedChatId;
+            return id == Guid.Empty ? null : id;
+        }
+    }
 
     bool IChatListHost.IsCovered => _shell is not { IsModalSheetPresented: false };
 
-    void IChatListHost.Open(IChatRow chat) => _shell?.OpenListedChatCommand.Execute(chat);
+    void IChatListHost.Open(IChatRow chat)
+    {
+        if (_shell is not { } shell)
+            return;
+
+        if (MobilePlatformServices.HasRenderWorker && !UIMotion.GetIsOff(this)
+            && shell is { IsDrawerDocked: true, IsChatPage: true, HasPendingShare: false }
+            && ElementComposition.GetElementVisual(this) is { } visual)
+        {
+            // Hand the slide to the worker before building the chat. A Loaded post alone can
+            // outrun the compositor. If several rows are picked before the commit, open only the last.
+            if (_pendingOpen is null)
+                visual.Compositor.RequestCompositionUpdate(() =>
+                    Dispatcher.UIThread.Post(OpenMarkedChat, DispatcherPriority.Loaded));
+            _pendingOpen = chat.Id;
+            return;
+        }
+
+        _pendingOpen = null;
+        shell.OpenListedChatCommand.Execute(chat);
+    }
+
+    private void OpenMarkedChat()
+    {
+        if (_pendingOpen is not { } id || _shell is not { } shell)
+            return;
+
+        _pendingOpen = null;
+        if (shell is { IsPaired: true, IsChatPage: true, HasPendingShare: false } && shell.ChatList.FindChat(id) is { } row)
+            shell.OpenListedChatCommand.Execute(row);
+        else
+            _list!.QueueSync();
+    }
 
     // A page may lie over the chat, or on a phone the list itself.
     void IChatListHost.Revisit(IChatRow chat)

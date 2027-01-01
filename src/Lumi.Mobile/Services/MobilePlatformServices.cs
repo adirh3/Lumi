@@ -490,6 +490,9 @@ public static class MobilePlatformServices
     /// </summary>
     public static Func<bool>? IsMotionReduced { get; set; }
 
+    /// <summary>The web app can keep drawing a committed animation while its UI thread opens a chat.</summary>
+    internal static bool HasRenderWorker { get; set; }
+
     /// <summary>
     /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
     /// web app.

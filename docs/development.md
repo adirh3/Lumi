@@ -1690,6 +1690,18 @@ not the thread that renders the app. Serve `workerFramePresenter.js` with the
 shell's `Cross-Origin-Embedder-Policy: require-corp` even though it's outside
 the versioned worker directory. Otherwise Chromium blocks the clock worker.
 
+On the web, `MobileShellView.UpdateRetainedPage` keeps at most one device-scale
+`BitmapCache` on the stationary page under a sheet, sliding drawer, message menu
+or full-screen preview in motion. Changes to the page still redraw it. Never
+cache the scroll extent, a resizing docked pane or the overlay itself. Avalonia
+12.2.2 needs explicit invalidation both when adding and when removing the cache.
+`WebChatReusesTheLayerOnlyWhileCoveredAndStillDrawsChanges` counts actual replays.
+
+With a render worker, the docked chat list commits the selection slide before
+opening the chat (`MobileDrawerView.OpenMarkedChat`). The worker plays it while
+the UI thread builds the last chat picked before that commit. A full-screen
+list, a share destination or reduced motion still opens the chat immediately.
+
 Once the app starts, `prepareAppCache` asks the service worker to fill gaps in
 its entire versioned inventory. It repairs the active renderer and language
 first, then saves the other renderer and remaining fonts at low priority.

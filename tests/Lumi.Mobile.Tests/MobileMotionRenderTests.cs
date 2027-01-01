@@ -10,6 +10,8 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Behaviors;
@@ -26,6 +28,165 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileMotionRenderTests
 {
+    [Fact]
+    public Task WebChatReusesTheLayerOnlyWhileCoveredAndStillDrawsChanges() =>
+        WithWebLayersAsync(async (model, view, window) =>
+        {
+            var chat = view.FindControl<ChatDetailView>("ChatSurface")!;
+            var probe = new DrawProbe { Width = 24, Height = 24 };
+            chat.FindControl<Panel>("ChatIslandContent")!.Children.Add(probe);
+            var overlay = new Border { Width = 48, Height = 48, Background = Brushes.Red };
+            chat.FindControl<Panel>("ChatRoot")!.Children.Add(overlay);
+            await PumpAsync(window, TimeSpan.FromMilliseconds(500));
+            Assert.True(probe.Draws > 0);
+
+            model.Chat.IsRunSettingsSheetOpen = true;
+            await PumpAsync(window, StrataBottomSheet.OpenDuration * 2);
+            Assert.True(model.IsModalSheetPresented);
+            var draws = probe.Draws;
+            overlay.Background = Brushes.Blue;
+            using var moved = window.CaptureRenderedFrame();
+            Assert.Equal(draws, probe.Draws);
+
+            probe.Opacity = .5;
+            using var updated = window.CaptureRenderedFrame();
+            Assert.True(probe.Draws > draws);
+
+            model.Chat.IsRunSettingsSheetOpen = false;
+            await PumpAsync(window, StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(100));
+            Assert.False(model.IsModalSheetPresented);
+            draws = probe.Draws;
+            overlay.Background = Brushes.Red;
+            using var uncovered = window.CaptureRenderedFrame();
+            Assert.True(probe.Draws > draws);
+        });
+
+    [Fact]
+    public Task DockedWebListCommitsSelectionBeforeOpeningOnlyTheLastPickedChat() =>
+        WithWebLayersAsync(async (model, view, window) =>
+        {
+            var initial = model.Chat.ChatId;
+            var next = Guid.NewGuid();
+            var last = Guid.NewGuid();
+            window.Width = 984;
+            model.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats =
+            [
+                new() { Id = initial, Title = "First" },
+                new() { Id = next, Title = "Second" },
+                new() { Id = last, Title = "Third" }
+            ] }]);
+            model.ChatList.SelectedChatId = initial;
+            await PumpAsync(window, TimeSpan.FromMilliseconds(350));
+            Assert.True(model.IsDrawerDocked);
+            var list = view.FindControl<MobileDrawerView>("DrawerContent")!.GetVisualDescendants()
+                .OfType<ListBox>().Single(box => box.Classes.Contains("chat-list"));
+            var opened = new List<Guid>();
+            model.Chat.ChatSurfaceReset += () => opened.Add(model.Chat.ChatId);
+            var previous = MobilePlatformServices.HasRenderWorker;
+            try
+            {
+                MobilePlatformServices.HasRenderWorker = true;
+                list.SelectedItem = model.ChatList.FindChat(next);
+                list.SelectedItem = model.ChatList.FindChat(last);
+                (Guid Chat, object? Mark)? atCommit = null;
+                ElementComposition.GetElementVisual(list)!.Compositor.RequestCompositionUpdate(() =>
+                    atCommit = (model.Chat.ChatId, list.SelectedItem));
+                await PumpAsync(window, TimeSpan.FromMilliseconds(300));
+                Assert.Equal(initial, atCommit?.Chat);
+                Assert.Same(model.ChatList.FindChat(last), atCommit?.Mark);
+                Assert.Equal([last], opened);
+
+                list.SelectedItem = model.ChatList.FindChat(next);
+                window.Content = null;
+                await PumpAsync(window, TimeSpan.FromMilliseconds(100));
+                Assert.Equal([last], opened);
+            }
+            finally
+            {
+                MobilePlatformServices.HasRenderWorker = previous;
+            }
+        });
+
+    [Fact]
+    public Task WebLayerFollowsTheCoveredPageAndLeavesDockedPanesAlone() =>
+        WithWebLayersAsync(async (model, view, window) =>
+        {
+            var chat = view.FindControl<ChatDetailView>("ChatSurface")!.FindControl<Control>("ChatIsland")!;
+            var list = view.FindControl<Border>("DrawerPane")!;
+            var drawer = view.FindControl<StrataNavigationDrawer>("NavDrawer")!;
+            model.IsNavigationOpen = true;
+            drawer.CompleteMotion();
+            model.OpenProjectPickerCommand.Execute(null);
+            await PumpAsync(window, StrataBottomSheet.OpenDuration);
+            Assert.NotNull(list.CacheMode);
+            Assert.Null(chat.CacheMode);
+
+            model.GoBackCommand.Execute(null);
+            Assert.NotNull(list.CacheMode);
+            await PumpAsync(window, StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(100));
+            Assert.Null(list.CacheMode);
+
+            model.IsNavigationOpen = false;
+            drawer.CompleteMotion();
+            model.Page = MobilePage.Library;
+            model.Library.IsRowActionsOpen = true;
+            await PumpAsync(window, StrataBottomSheet.OpenDuration);
+            var panes = view.FindControl<LibraryView>("LibraryPage")!.FindControl<Control>("LibraryPanes")!;
+            Assert.NotNull(panes.CacheMode);
+            Assert.Null(chat.CacheMode);
+
+            window.Width = 984;
+            await PumpAsync(window, TimeSpan.FromMilliseconds(100));
+            Assert.True(model.IsTwoPane && model.IsModalSheetPresented);
+            Assert.Null(panes.CacheMode);
+            window.Width = 390;
+            await PumpAsync(window, TimeSpan.FromMilliseconds(100));
+            Assert.NotNull(panes.CacheMode);
+            window.Content = null;
+            Assert.Null(panes.CacheMode);
+        });
+
+    private static async Task WithWebLayersAsync(Func<MobileShellViewModel, MobileShellView, Window, Task> test)
+    {
+        using var session = HeadlessMobileSession.Start(typeof(MobileMotionRenderApp));
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            await using var model = new MobileShellViewModel(store: session.NewStore());
+            model.IsPaired = true;
+            model.Glow = MobileShellViewModel.GlowPreference.Off;
+            model.Chat.Reset(Guid.NewGuid(), "Covered chat");
+            var view = new MobileShellView(retainCoveredPages: true) { DataContext = model };
+            var window = new Window { Width = 390, Height = 844, Content = view };
+            try
+            {
+                window.Show();
+                await test(model, view, window);
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
+    }
+
+    // Count actual replays on the render thread, not UI-thread creation of the draw list.
+    private sealed class DrawProbe : Control, ICustomDrawOperation
+    {
+        public int Draws { get; private set; }
+        public override void Render(DrawingContext context) => context.Custom(this);
+        Rect ICustomDrawOperation.Bounds => new(Bounds.Size);
+        void ICustomDrawOperation.Render(ImmediateDrawingContext context) => Draws++;
+        bool ICustomDrawOperation.HitTest(Point p) => false;
+        public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+        public void Dispose() { }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

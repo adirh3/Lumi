@@ -27,6 +27,7 @@ internal static class Program
         var hostAssets = new Uri(entry, ".").AbsolutePath;
 #if LUMI_PWA_RENDER_WORKER
         BrowserRenderWorker.ConfigureSkia();
+        MobilePlatformServices.HasRenderWorker = true;
         var assets = args.Length > 1 ? new Uri(entry, args[1]).AbsoluteUri : hostAssets;
 #endif
         await Task.WhenAll(

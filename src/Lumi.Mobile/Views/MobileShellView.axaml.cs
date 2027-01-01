@@ -52,6 +52,8 @@ public partial class MobileShellView : UserControl
     private readonly HashSet<StrataBottomSheet> _presentedSheets = [];
     private readonly StrataNavigationDrawer? _navigationDrawer;
     private readonly Border? _navigationSpacer;
+    private readonly Island? _chatIsland;
+    private Control? _retainedPage;
 
     /// <summary>Posture pushed in by the host (Android hinge info, or the desktop simulator).</summary>
     public static readonly StyledProperty<FoldPosture> PostureProperty =
@@ -73,7 +75,9 @@ public partial class MobileShellView : UserControl
         HingePositionProperty.Changed.AddClassHandler<MobileShellView>((view, _) => view.PushLayout());
     }
 
-    public MobileShellView()
+    public MobileShellView() : this(retainCoveredPages: OperatingSystem.IsBrowser()) { }
+
+    internal MobileShellView(bool retainCoveredPages)
     {
         InitializeComponent();
         FollowMotionPreference();
@@ -101,6 +105,12 @@ public partial class MobileShellView : UserControl
         {
             if (this.FindControl<StrataBottomSheet>(name) is { } sheet)
                 sheet.PropertyChanged += OnChatSettingsSheetPropertyChanged;
+        }
+        if (retainCoveredPages)
+        {
+            var chat = this.GetControl<ChatDetailView>("ChatSurface");
+            _chatIsland = chat.GetControl<Island>("ChatIsland");
+            chat.GetControl<Panel>("MessageMenuLayer").PropertyChanged += OnPageVisibilityChanged;
         }
     }
 
@@ -257,6 +267,7 @@ public partial class MobileShellView : UserControl
         if (this.FindControl<ChatDetailView>("ChatSurface") is { } chat)
             chat.Opacity = drawer.IsModal && drawer.Progress >= 1
                 && Bounds.Width > 0 && drawer.PanelWidth >= Bounds.Width ? 0 : 1;
+        UpdateRetainedPage();
     }
 
     private void OnSheetPresentationChanged(object? sender, RoutedEventArgs e)
@@ -291,6 +302,61 @@ public partial class MobileShellView : UserControl
         if (DataContext is MobileShellViewModel shell)
             shell.IsModalSheetPresented = _presentedSheets.Any(sheet =>
                 sheet.IsEffectivelyVisible && !sheet.Classes.Contains("side-panel"));
+        UpdateRetainedPage();
+    }
+
+    // Cache only the stationary page under moving glass, never the glass or a scroll extent.
+    private void UpdateRetainedPage()
+    {
+        if (_chatIsland is null)
+            return;
+
+        var page = CoveredPage();
+        if (ReferenceEquals(page, _retainedPage))
+            return;
+
+        // Avalonia 12.2.2 doesn't invalidate on CacheMode changes, including removal.
+        if (_retainedPage is { } previous)
+        {
+            previous.ClearValue(CacheModeProperty);
+            previous.InvalidateVisual();
+        }
+
+        _retainedPage = page;
+        if (page is not null)
+        {
+            page.CacheMode = new Avalonia.Media.BitmapCache { EnableClearType = true, SnapsToDevicePixels = true };
+            page.InvalidateVisual();
+        }
+    }
+
+    private Control? CoveredPage()
+    {
+        // Docked panes reflow as they move. Only flat, opaque pages keep their usual subpixel text.
+        if (_topLevel is null || _navigationDrawer is not { IsModal: true } drawer
+            || DataContext is not MobileShellViewModel { IsPaired: true, IsSinglePane: true } shell)
+            return null;
+
+        if (drawer.Progress >= 1)
+            return shell.IsModalSheetPresented ? this.FindControl<Border>("DrawerPane") : null;
+
+        // A closing preview has already left the view model, but still covers the chat until it lands.
+        if (shell.IsChatPage && shell.IsFilePreviewMoving)
+            return _previewBeside ? null : _chatIsland;
+        if (shell.IsFilePreviewCoveringChat)
+            return null;
+
+        if (!shell.IsModalSheetPresented && drawer.Progress <= 0 && !shell.Chat.IsMessageMenuOpen)
+            return null;
+
+        return shell.Page switch
+        {
+            MobilePage.Chat when shell.ChatIslandFrame == 0 => _chatIsland,
+            MobilePage.Library => this.FindControl<LibraryView>("LibraryPage")?.FindControl<ListDetailPanel>("LibraryPanes"),
+            MobilePage.Settings => this.FindControl<MobileSettingsView>("SettingsPage")?.FindControl<ListDetailPanel>("SettingsPanes"),
+            MobilePage.Search => this.FindControl<MobileSearchView>("SearchPage"),
+            _ => null
+        };
     }
 
     private void OnPageVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -551,6 +617,7 @@ public partial class MobileShellView : UserControl
         _insets = null;
         _inputPane = null;
         _topLevel = null;
+        UpdateRetainedPage();
 
         base.OnDetachedFromVisualTree(e);
     }
