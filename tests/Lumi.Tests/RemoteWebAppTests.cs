@@ -101,6 +101,37 @@ public sealed class RemoteWebAppTests
     }
 
     [Fact]
+    public async Task HomeScreenIconIsAnOpaquePngAtBothTheDeclaredAndAppleFallbackPaths()
+    {
+        var assets = Path.Combine(AppContext.BaseDirectory, "BrowserAssets");
+        var html = File.ReadAllText(Path.Combine(assets, "index.html"));
+        var link = Assert.Single(Regex.Matches(html, """<link\b[^>]*rel="apple-touch-icon"[^>]*>"""));
+        Assert.Contains("sizes=\"180x180\"", link.Value);
+        var href = Regex.Match(link.Value, "href=\"([^\"]+)\"").Groups[1].Value;
+        Assert.StartsWith("/app/", href);
+
+        using var fixture = new WebFixture();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "icons"));
+        var icon = Path.Combine("icons", "apple-touch-icon.png");
+        var bytes = File.ReadAllBytes(Path.Combine(assets, icon));
+        using var bitmap = SkiaSharp.SKBitmap.Decode(bytes);
+        Assert.NotNull(bitmap);
+        Assert.Equal(180, bitmap.Width);
+        Assert.Equal(180, bitmap.Height);
+        Assert.All(bitmap.Pixels, pixel => Assert.Equal(255, pixel.Alpha));
+
+        File.WriteAllBytes(Path.Combine(fixture.Root, icon), bytes);
+        foreach (var path in new[] { href, "/apple-touch-icon.png" })
+        {
+            Assert.True(RemoteWebAppHandler.IsWebPath(path));
+            var response = await fixture.RequestAsync("GET", path);
+            Assert.StartsWith("HTTP/1.1 200 OK", response.Headers);
+            Assert.Equal("image/png", response.Header("Content-Type"));
+            Assert.Equal(bytes, response.Bytes);
+        }
+    }
+
+    [Fact]
     public void PwaUsesAndroidArtworkAndSeparateMaskableIcons()
     {
         var assets = Path.Combine(AppContext.BaseDirectory, "BrowserAssets");
@@ -452,7 +483,7 @@ public sealed class RemoteWebAppTests
             Assert.True(headerEnd >= 0);
             return new Response(
                 Encoding.UTF8.GetString(bytes, 0, headerEnd),
-                Encoding.UTF8.GetString(bytes, headerEnd + separator.Length, bytes.Length - headerEnd - separator.Length));
+                bytes[(headerEnd + separator.Length)..]);
         }
 
         public void Dispose()
@@ -462,8 +493,10 @@ public sealed class RemoteWebAppTests
         }
     }
 
-    private sealed record Response(string Headers, string Body)
+    private sealed record Response(string Headers, byte[] Bytes)
     {
+        public string Body => Encoding.UTF8.GetString(Bytes);
+
         public string Header(string name) =>
             Headers.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Split(':', 2))

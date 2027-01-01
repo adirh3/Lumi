@@ -65,6 +65,7 @@ internal static class AppIconAssets
         WriteFile(Path.Combine(web, "lumi-512.png"), Png(AppIconArt.Render(colors, 512)));
         WriteFile(Path.Combine(web, "lumi-maskable-512.png"),
             Png(AppIconArt.Render(colors, 512, AppIconArt.Shape.Square, MaskableMarkScale)));
+        WriteFile(Path.Combine(web, "apple-touch-icon.png"), Png(AppIconArt.Render(colors, 180, AppIconArt.Shape.Square)));
         return 0;
     }
 

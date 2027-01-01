@@ -2722,11 +2722,11 @@ error. Only GET document navigations receive that handoff; API fetches, streams,
 and commands still require the paired-device token, and the tunnel/network
 checks still run first.
 
-The PWA uses the Android app's launcher artwork, with separate normal and opaque
-maskable icons so Android does not crop a transparent rounded-square icon as if
-it were full-bleed artwork. Installed launchers can cache old icons; remove the
-old PWA shortcut and install again from the current `/app/` link if the icon has
-not refreshed after updating Lumi.
+Lumi uses a dedicated Home Screen icon on iPhone and iPad, and separate normal
+and maskable icons on Android. If an existing shortcut keeps an old or generic
+icon after you update Lumi on your computer, open the current `/app/` link in
+your browser and add it to the Home Screen again. Check the new shortcut before
+removing the old one.
 
 On HTTPS or localhost, Lumi automatically saves the web app on your device the
 first time you open each version. It prioritizes the renderer and language you're

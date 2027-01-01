@@ -6,6 +6,7 @@ namespace Lumi.Services.Remote;
 internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
 {
     private const string AppPrefix = "/app/";
+    private const string AppleTouchIcon = "/apple-touch-icon.png";
     private const string RenderWorkerPrefix = "render-worker/";
     private const string HtmlPreviewPolicy =
         "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'; " +
@@ -34,7 +35,7 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
     public bool HasAndroidSignIn => assets is { HasAndroidSignIn: true };
 
     public static bool IsWebPath(string path) =>
-        path is "/" or "/app"
+        path is "/" or "/app" or AppleTouchIcon
         || path.StartsWith(AppPrefix, StringComparison.Ordinal);
 
     // A sign-in return can navigate to an API URL, but a document cannot carry the PWA's device header.
@@ -76,7 +77,8 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             return;
         }
 
-        var relative = context.Request.Path[AppPrefix.Length..];
+        // iOS also looks at the site root when it doesn't use the page's touch-icon link.
+        var relative = path.TrimEnd('/') == AppleTouchIcon ? "icons" + AppleTouchIcon : path[AppPrefix.Length..];
         if (relative.Length == 0)
             relative = "index.html";
         if (relative == "index.html" && context.Request.QueryValue("lumi-refresh") is not null)
