@@ -61,7 +61,7 @@ internal sealed class UiResponsivenessHarness
         long UiAllocatedBytes,
         int Gen2Collections,
         double GcPauseMs,
-        double FirstResponseMs);
+        double DispatcherAvailableMs);
 
     public UiResponsivenessHarness(
         MainViewModel mainVm,
@@ -1236,7 +1236,7 @@ internal sealed class UiResponsivenessHarness
                 samples.UiAllocatedBytes.Add(measurement.UiAllocatedBytes);
                 samples.Gen2CollectionsByIteration.Add(measurement.Gen2Collections);
                 samples.GcPausesMs.Add(measurement.GcPauseMs);
-                samples.FirstResponsesMs.Add(measurement.FirstResponseMs);
+                samples.DispatcherAvailableMs.Add(measurement.DispatcherAvailableMs);
                 if (_frameRun is not null) samples.TranscriptFrames.Add(_frameRun);
                 ok++;
             }
@@ -1287,7 +1287,7 @@ internal sealed class UiResponsivenessHarness
         var postStopwatch = Stopwatch.StartNew();
         await DrainLayoutAsync();
         await DrainAsync(DispatcherPriority.Background);
-        var firstResponseMs = await execution.Probe;
+        var dispatcherAvailableMs = await execution.Probe;
         var allocatedAfter = await OnUiAsync(GC.GetAllocatedBytesForCurrentThread);
         var postActionMs = postStopwatch.Elapsed.TotalMilliseconds;
         var end = _probe.NowMs;
@@ -1297,7 +1297,7 @@ internal sealed class UiResponsivenessHarness
             throw new InvalidOperationException("No dispatcher samples were captured for the action.");
         return new RawMeasurement(runMs, postActionMs, latencies,
             allocatedAfter - execution.AllocatedBefore, GC.CollectionCount(2) - gen2Before,
-            (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds, firstResponseMs);
+            (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds, dispatcherAvailableMs);
     }
 
     private async Task DrainLayoutAsync()

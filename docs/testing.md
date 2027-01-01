@@ -765,8 +765,10 @@ more. A page that builds its editor only when something opens has to win that ba
 `settings-pages` opens each page of Settings and types into its search. The report's JSON has
 one value per iteration in `interactionMs`, and beside it:
 
-- `firstResponsesMs`, from the action until its first reaction was drawn and the UI thread was
-  free again. Read this one for an action that goes on in steps, as the search does.
+- `dispatcherAvailableMs`, how long a `Background` callback posted just before the action waited:
+  when the UI thread first had room for other work. It doesn't show that anything was drawn, and
+  an action that paces its input can let it run before the first of it. `interactionMs` covers
+  the whole action, and only `transcriptFrames` records what was drawn.
 - `gcPausesMs`, how long the garbage collector stopped the app. One pause can cost more than
   the action it lands on.
 

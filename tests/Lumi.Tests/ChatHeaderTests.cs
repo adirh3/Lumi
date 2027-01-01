@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -57,6 +58,25 @@ public sealed class ChatHeaderTests
         Assert.NotNull(mark);
         Assert.Equal("H", mark.Glyph);
         Assert.Equal(ChatMark.HueFor(project.Id), mark.Hue);
+    }
+
+    [Theory]
+    [InlineData("en-US", "ışık", "I")]
+    [InlineData("he-IL", "ışık", "I")]
+    [InlineData("tr-TR", "ışık", "I")]
+    [InlineData("tr-TR", "istanbul", "İ")]
+    public void Mark_CapitalizesTheProjectInitialInTheUsersLanguage(string language, string project, string initial)
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+            Assert.Equal(initial, ChatMark.InitialOf(project));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Fact]

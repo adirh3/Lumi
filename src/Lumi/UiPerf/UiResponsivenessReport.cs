@@ -45,10 +45,11 @@ public sealed class UiActionSamples
     public List<double> GcPausesMs { get; } = new();
 
     /// <summary>
-    /// Time from the action until its first reaction was drawn and the UI thread was free again. An action
-    /// that goes on in steps answers here long before it is done.
+    /// How long a Background-priority callback posted just before the action waited: when the UI thread first had
+    /// room for other work. It doesn't show that anything was drawn, and an action that paces its input can let it
+    /// run before the first of it.
     /// </summary>
-    public List<double> FirstResponsesMs { get; } = new();
+    public List<double> DispatcherAvailableMs { get; } = new();
     internal List<TranscriptFrameRun> TranscriptFrames { get; } = [];
 
     /// <summary>UI-thread latency samples captured from action start through the post-action drain.</summary>
@@ -72,7 +73,7 @@ public sealed class UiActionResult
     public IReadOnlyList<int> Gen2CollectionsByIteration { get; init; } = Array.Empty<int>();
     public IReadOnlyList<double> InteractionMs { get; init; } = Array.Empty<double>();
     public IReadOnlyList<double> GcPausesMs { get; init; } = Array.Empty<double>();
-    public IReadOnlyList<double> FirstResponsesMs { get; init; } = Array.Empty<double>();
+    public IReadOnlyList<double> DispatcherAvailableMs { get; init; } = Array.Empty<double>();
     internal IReadOnlyList<TranscriptFrameRun> TranscriptFrames { get; init; } = [];
 
     /// <summary>Mean post-action layout/dispatcher settle time (ms), without fixed quiet padding.</summary>
@@ -159,7 +160,7 @@ public sealed class UiResponsivenessReport
                 Gen2CollectionsByIteration = sample.Gen2CollectionsByIteration.ToArray(),
                 InteractionMs = sample.InteractionDurationsMs.ToArray(),
                 GcPausesMs = sample.GcPausesMs.ToArray(),
-                FirstResponsesMs = sample.FirstResponsesMs.ToArray(),
+                DispatcherAvailableMs = sample.DispatcherAvailableMs.ToArray(),
                 TranscriptFrames = sample.TranscriptFrames.ToArray(),
                 MeanPostActionMs = Mean(sample.PostActionDurationsMs),
                 MaxPostActionMs = sample.PostActionDurationsMs.Count > 0 ? sample.PostActionDurationsMs.Max() : 0d,
@@ -386,7 +387,7 @@ public sealed class UiResponsivenessReport
                 ["gen2CollectionsByIteration"] = new JsonArray(action.Gen2CollectionsByIteration.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
                 ["interactionMs"] = new JsonArray(action.InteractionMs.Select(value => (JsonNode?)JsonValue.Create(Round(value))).ToArray()),
                 ["gcPausesMs"] = new JsonArray(action.GcPausesMs.Select(value => (JsonNode?)JsonValue.Create(Round(value))).ToArray()),
-                ["firstResponsesMs"] = new JsonArray(action.FirstResponsesMs.Select(value => (JsonNode?)JsonValue.Create(Round(value))).ToArray()),
+                ["dispatcherAvailableMs"] = new JsonArray(action.DispatcherAvailableMs.Select(value => (JsonNode?)JsonValue.Create(Round(value))).ToArray()),
                 ["meanPostActionMs"] = Round(action.MeanPostActionMs),
                 ["maxPostActionMs"] = Round(action.MaxPostActionMs),
                 ["iterationsWithStall"] = action.IterationsWithStall,

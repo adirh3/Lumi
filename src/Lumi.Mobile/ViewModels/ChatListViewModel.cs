@@ -1107,11 +1107,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             else if (!ReferenceEquals(Groups[i], existingGroup))
                 Groups.Move(Groups.IndexOf(existingGroup), i);
 
+            // The search page lists these rows. The chat list shows the sections below, which follow in the same way.
             var target = Groups[i].Chats;
-            var shown = chats.Select(chat => chat.Id).ToHashSet();
-            for (var j = target.Count - 1; j >= 0; j--)
-                if (!shown.Contains(target[j].Id))
-                    target.RemoveAt(j);
+            if (!target.Select(row => row.Id).SequenceEqual(chats.Select(chat => chat.Id)))
+            {
+                var shown = chats.Select(chat => chat.Id).ToHashSet();
+                for (var j = target.Count - 1; j >= 0; j--)
+                    if (!shown.Contains(target[j].Id))
+                        target.RemoveAt(j);
+            }
             for (var j = 0; j < chats.Count; j++)
             {
                 var sourceChat = chats[j];

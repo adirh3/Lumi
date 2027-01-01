@@ -262,7 +262,7 @@ public class UiResponsivenessReportTests
         samples.InteractionDurationsMs.Clear();
         samples.InteractionDurationsMs.AddRange(new[] { 9d, 310d });
         samples.GcPausesMs.AddRange(new[] { 0d, 31.5 });
-        samples.FirstResponsesMs.AddRange(new[] { 4d, 12.5 });
+        samples.DispatcherAvailableMs.AddRange(new[] { 4d, 12.5 });
         samples.Iterations = 2;
         var report = UiResponsivenessReport.Build(
             UiHarnessOptions.Parse(new[] { "--ui-perf-harness" }), new[] { samples });
@@ -276,7 +276,7 @@ public class UiResponsivenessReportTests
         Assert.Equal(1, action.GetProperty("gen2CollectionsByIteration")[1].GetInt32());
         Assert.Equal(310d, action.GetProperty("interactionMs")[1].GetDouble());
         Assert.Equal(31.5, action.GetProperty("gcPausesMs")[1].GetDouble());
-        Assert.Equal(12.5, action.GetProperty("firstResponsesMs")[1].GetDouble());
+        Assert.Equal(12.5, action.GetProperty("dispatcherAvailableMs")[1].GetDouble());
         Assert.Equal(2048d, action.GetProperty("meanUiAllocatedBytes").GetDouble());
     }
 
