@@ -926,7 +926,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             _dataStore.TouchRemotePairedDevice(device.DeviceId, DateTimeOffset.Now);
 
             if (device.IsComputer && path is RemoteProtocol.Routes.TunnelAccess or RemoteProtocol.Routes.Notifications
-                    or RemoteProtocol.Routes.Computers or RemoteProtocol.Routes.BrowserTicket or RemoteProtocol.Routes.BrowserDownload)
+                    or RemoteProtocol.Routes.Computers)
             {
                 await WriteErrorAsync(context, 403, Loc.Get("Hub_NotAllowed"), cancellationToken).ConfigureAwait(false);
                 return;

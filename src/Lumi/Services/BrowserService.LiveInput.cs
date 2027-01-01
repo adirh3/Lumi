@@ -132,6 +132,8 @@ public sealed partial class BrowserService
                 if (Current(input) && !Watching)
                     await page.CallDevToolsProtocolMethodAsync(method, arguments).WaitAsync(TimeSpan.FromSeconds(3), _lifetime);
             }
+            Task Mouse(string type, bool pressed) => Dispatch("Input.dispatchMouseEvent",
+                $$"""{"type":"{{type}}",{{point}},"button":"left","buttons":{{(pressed ? 1 : 0)}},"clickCount":1}""");
 
             switch (input.Action)
             {
@@ -193,8 +195,16 @@ public sealed partial class BrowserService
                         }
                         return;
                     }
-                    await Dispatch("Input.dispatchTouchEvent", "{\"type\":\"touchStart\",\"touchPoints\":[{" + point + ",\"id\":1}]}");
-                    await Dispatch("Input.dispatchTouchEvent", """{"type":"touchEnd","touchPoints":[]}""");
+                    if (_device.IsComputer)
+                    {
+                        await Mouse("mousePressed", true);
+                        await Mouse("mouseReleased", false);
+                    }
+                    else
+                    {
+                        await Dispatch("Input.dispatchTouchEvent", "{\"type\":\"touchStart\",\"touchPoints\":[{" + point + ",\"id\":1}]}");
+                        await Dispatch("Input.dispatchTouchEvent", """{"type":"touchEnd","touchPoints":[]}""");
+                    }
                     await UpdateEditorAsync(input);
                     break;
                 case "select" when _state.Options is { } items && int.TryParse(input.Value, CultureInfo.InvariantCulture, out var index)
@@ -234,13 +244,17 @@ public sealed partial class BrowserService
                     await Dispatch("Input.dispatchMouseEvent",
                         FormattableString.Invariant($$"""{"type":"mouseWheel",{{point}},"deltaX":{{dx}},"deltaY":{{dy}}}"""));
                     break;
+                case "move" when _device.IsComputer && !_dragging:
+                    await Dispatch("Input.dispatchMouseEvent", $$"""{"type":"mouseMoved",{{point}}}""");
+                    break;
                 case "down" or "move" or "up":
                     if (!_dragging && input.Action != "down")
                         return;
                     _dragging = input.Action != "up";
                     var type = input.Action switch { "down" => "mousePressed", "up" => "mouseReleased", _ => "mouseMoved" };
-                    await Dispatch("Input.dispatchMouseEvent",
-                        $$"""{"type":"{{type}}",{{point}},"button":"left","buttons":{{(_dragging ? 1 : 0)}},"clickCount":1}""");
+                    await Mouse(type, _dragging);
+                    if (_device.IsComputer && input.Action == "up")
+                        await UpdateEditorAsync(input);
                     break;
                 case "text" when input.Value is { Length: > 0 and <= 4096 } text:
                     await Dispatch("Input.insertText", "{\"text\":" + JsonQuote(text) + "}");

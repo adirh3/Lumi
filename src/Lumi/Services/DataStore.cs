@@ -489,7 +489,7 @@ public partial class DataStore : IChatContentSearch
         {
             var device = _data.Settings.RemotePairedDevices.FirstOrDefault(d =>
                 d.DeviceId == deviceId && d.PairedAt == pairedAt);
-            if (device is null || (allowed && device.IsComputer))
+            if (device is null)
                 return false;
             device.AllowLiveBrowser = allowed;
         }

@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -1336,6 +1337,145 @@ public sealed class MobileFilePreviewTests
         });
 
     [Fact]
+    public Task AReconnectedWorkspaceCanOpenItsLiveBrowserWhileItCoversTheUnconfirmedChat() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            var id = shell.Chat.ChatId;
+            await using var host = new FakeLumiDesktop
+            {
+                ChatDetailsFactory = _ => new RemoteChatDetails { ChatId = id, Workspace = new() { HasBrowser = true } }
+            };
+            host.Capabilities.AddRange([RemoteProtocol.Capabilities.ScopedPayloadsV1,
+                RemoteProtocol.Capabilities.WorkspaceV1, RemoteProtocol.Capabilities.LiveBrowserV1]);
+            host.Start();
+            await shell.Client.HelloAsync(host.BaseUrl, default);
+            Assert.True((await shell.Client.PairAsync(host.BaseUrl, "123456", default)).Ok);
+            shell.IsConnected = false;
+            shell.Chat.ShowFromCopy(new RemoteTranscript { ChatId = id, Status = new() { ChatId = id } });
+            shell.Chat.ToggleWorkspaceCommand.Execute(null);
+            await SettleAsync(window, () => shell.IsFilePreviewCoveringChat && !shell.IsFilePreviewMoving);
+
+            shell.IsConnected = true;
+            await shell.RefreshTranscriptAsync();
+            await SettleAsync(window, () => shell.Chat.Workspace is { IsRead: true, Overview.HasBrowser: true });
+            Assert.True(shell.Chat.AwaitsPc);
+            Assert.False(shell.Chat.OpenLiveBrowserCommand.CanExecute(null));
+            var chip = await WaitForSheetButtonAsync(window, button =>
+                button.Name == "WsCategoryChip" && button.CommandParameter is Lumi.ViewModels.WorkspaceCategory.Browser);
+            Tap(window, chip);
+            Assert.NotNull(shell.Chat.LiveBrowser);
+            Assert.True(shell.Chat.AwaitsPc);
+            AssertNoBindingErrors(logs);
+        });
+
+    private static async Task SendBrowserFrameAsync(WebSocket socket, int epoch, int number, CancellationToken token)
+    {
+        var header = new byte[RemoteBrowser.FrameHeader];
+        var image = ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png");
+        RemoteBrowser.WriteFrameHeader(header, epoch, number);
+        await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
+        await socket.SendAsync(image.AsMemory(), WebSocketMessageType.Binary, true, token);
+    }
+
+    private static async Task<RemoteBrowserInput> ReadBrowserInputAsync(WebSocket socket, CancellationToken token)
+    {
+        var buffer = new byte[RemoteBrowser.MaxInputBytes];
+        while (true)
+        {
+            var (type, length) = await RemoteBrowser.ReceiveAsync(socket, buffer, token);
+            Assert.Equal(WebSocketMessageType.Text, type);
+            var input = JsonSerializer.Deserialize(buffer.AsSpan(0, length), RemoteJsonContext.Default.RemoteBrowserInput)!;
+            if (input.Action is not ("ping" or "size"))
+                return input;
+        }
+    }
+
+    [Fact]
+    public Task DesktopBrowserWaitsForSupportAndConfirmationThenSendsMouseAndKeyboardToTheDisplayedPage() =>
+        RunShellAsync(1250, 800, async (shell, view, window, logs) =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var token = timeout.Token;
+            await using var host = new FakeLumiDesktop { BrowserSocket = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+            host.Capabilities.AddRange([RemoteProtocol.Capabilities.DevicesV1, RemoteProtocol.Capabilities.LiveBrowserV1]);
+            host.Start();
+            var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true };
+            await shell.Client.HelloAsync(host.BaseUrl, token);
+            shell.Chat.ApplyStatus(status);
+            Assert.False(shell.Chat.HasBrowser);
+
+            host.Capabilities.Add(RemoteProtocol.Capabilities.DesktopLiveBrowserV1);
+            await shell.Client.HelloAsync(host.BaseUrl, token);
+            Assert.True((await shell.Client.PairAsync(host.BaseUrl, "123456", token)).Ok);
+            shell.Chat.IsConfirmingTranscript = true;
+            shell.Chat.ApplyStatus(status);
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            Assert.Null(shell.Chat.LiveBrowser);
+            shell.Chat.IsConfirmingTranscript = false;
+            view.DesktopBrowserChromeFactory = _ => new Border { Height = 74 };
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            var browser = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            using var socket = await host.BrowserSocket.Task.WaitAsync(token);
+            var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 5, Tabs = [new("tab-A", "Sample")] };
+            Task<RemoteBrowserInput> Input() => ReadBrowserInputAsync(socket, token);
+            ValueTask State(RemoteBrowserState next) => socket.SendAsync(
+                JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState).AsMemory(),
+                WebSocketMessageType.Text, true, token);
+            await State(state);
+            await SendBrowserFrameAsync(socket, state.Epoch, 7, token);
+            Assert.Equal("ack", (await Input()).Action);
+            await SettleAsync(window, () => browser.CanInteract && !shell.IsFilePreviewMoving);
+            var viewport = Find<Panel>(view, "BrowserViewport");
+            var centre = viewport.TranslatePoint(new Point(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(centre);
+            var hover = await Input();
+            Assert.Equal(("move", 5, 7), (hover.Action, hover.Epoch, hover.Frame));
+            Assert.Equal(0.5, hover.X, 2);
+            Assert.Equal(0.5, hover.Y, 2);
+            window.MouseDown(centre, MouseButton.Left);
+            window.MouseUp(centre, MouseButton.Left);
+            Assert.Equal("tap", (await Input()).Action);
+            await State(state with { Editor = "text" });
+            await SettleAsync(window, () => browser.State.Editor == "text");
+            Assert.True(viewport.IsFocused);
+            Assert.False(browser.KeyboardOpen);
+            window.KeyTextInput("Hello");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            var text = await Input();
+            var enter = await Input();
+            Assert.Equal(("text", "Hello"), (text.Action, text.Value));
+            Assert.Equal(("key", "Enter"), (enter.Action, enter.Value));
+            var copy = new DataTransfer();
+            copy.Add(DataTransferItem.CreateText("Pasted words"));
+            await window.Clipboard!.SetDataAsync(copy);
+            window.KeyPressQwerty(PhysicalKey.V, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+            var paste = await Input();
+            Assert.Equal(("text", "Pasted words"), (paste.Action, paste.Value));
+            Assert.Empty(shell.Chat.PromptText);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.Same(browser, shell.Chat.LiveBrowser);
+            var escape = await Input();
+            Assert.Equal(("key", "Escape"), (escape.Action, escape.Value));
+
+            var end = centre + new Vector(40, 20);
+            window.MouseDown(centre, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.Equal("down", (await Input()).Action);
+            Assert.Equal("move", (await Input()).Action);
+            Assert.Equal("up", (await Input()).Action);
+            browser.NewTabCommand.Execute(null);
+            Assert.Equal("new", (await Input()).Action);
+            await State(state with { TabId = "tab-B", Epoch = 6, Tabs = [.. state.Tabs, new("tab-B", "")] });
+            await SettleAsync(window, () => Find<TextBox>(view, "DesktopBrowserAddress").IsFocused);
+            Assert.False(browser.AddressSheetOpen);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Assert.False(browser.AddressOpen);
+            Assert.Same(browser, shell.Chat.LiveBrowser);
+            AssertNoBindingErrors(logs);
+        }, desktopClient: true);
+
+    [Fact]
     public Task LiveBrowserUsesTheDisplayedFrameForTouchAndReleasesItOnBackground() =>
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
         {
@@ -1360,21 +1500,10 @@ public sealed class MobileFilePreviewTests
             using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
             var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
             var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };
-            async Task State(RemoteBrowserState next) => await socket.SendAsync(
+            ValueTask State(RemoteBrowserState next) => socket.SendAsync(
                 JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState).AsMemory(),
                 WebSocketMessageType.Text, true, token);
-            async Task<RemoteBrowserInput> Input()
-            {
-                var buffer = new byte[RemoteBrowser.MaxInputBytes];
-                while (true)
-                {
-                    var (type, length) = await RemoteBrowser.ReceiveAsync(socket, buffer, token);
-                    Assert.Equal(WebSocketMessageType.Text, type);
-                    var input = JsonSerializer.Deserialize(buffer.AsSpan(0, length), RemoteJsonContext.Default.RemoteBrowserInput)!;
-                    if (input.Action is not ("ping" or "size"))
-                        return input;
-                }
-            }
+            Task<RemoteBrowserInput> Input() => ReadBrowserInputAsync(socket, token);
             await State(state with { TabId = "local", Epoch = 6, Tabs = [new("local", ""), .. state.Tabs], Error = "protected" });
             await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
             Assert.False(Find<Button>(view, "BrowserAddress").IsEnabled);
@@ -1385,11 +1514,7 @@ public sealed class MobileFilePreviewTests
             var change = await Input();
             Assert.Equal(("switch", "tab-A"), (change.Action, change.Value));
             await State(state);
-            var header = new byte[RemoteBrowser.FrameHeader];
-            var image = ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png");
-            RemoteBrowser.WriteFrameHeader(header, 7, 12);
-            await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
-            await socket.SendAsync(image.AsMemory(), WebSocketMessageType.Binary, true, token);
+            await SendBrowserFrameAsync(socket, state.Epoch, 12, token);
             Assert.Equal("ack", (await Input()).Action);
             await SettleAsync(window, () => viewer.CanInteract && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
             var viewport = Find<Panel>(view, "BrowserViewport");
@@ -2039,7 +2164,8 @@ public sealed class MobileFilePreviewTests
         Func<MobileShellViewModel, MobileShellView, Window, BindingLogSink, Task> test,
         FoldPosture posture = FoldPosture.Flat,
         double hingeSize = 0,
-        double hingePosition = 0)
+        double hingePosition = 0,
+        bool desktopClient = false)
     {
         using var session = HeadlessMobileSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -2050,7 +2176,8 @@ public sealed class MobileFilePreviewTests
             Window? window = null;
             try
             {
-                shell = new MobileShellViewModel(store: session.NewStore(), post: action =>
+                var client = desktopClient ? new LumiRemoteClient("computer", "Laptop") { IsDesktop = true } : null;
+                shell = new MobileShellViewModel(client, store: session.NewStore(), post: action =>
                 {
                     if (Dispatcher.UIThread.CheckAccess())
                         action();

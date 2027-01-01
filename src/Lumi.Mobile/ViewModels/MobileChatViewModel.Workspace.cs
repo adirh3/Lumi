@@ -236,6 +236,7 @@ public sealed partial class MobileChatViewModel
                 break;
             case nameof(AwaitsPc):
                 OpenParticipantCommand.NotifyCanExecuteChanged();
+                OpenLiveBrowserCommand.NotifyCanExecuteChanged();
                 break;
             case nameof(ChatId) or nameof(IsCompanion) or nameof(IsConnected):
                 if (changed == nameof(ChatId))

@@ -351,6 +351,14 @@ public partial class BrowserView : UserControl
 
     private async Task RunTabActionAsync(string action, string? tabId = null)
     {
+        if (_liveBrowser is { } live)
+        {
+            if (action == "new")
+                live.NewTabCommand.Execute(null);
+            else if (live.State.Tabs.FirstOrDefault(t => t.Id == tabId) is { } tab)
+                (action == "close" ? live.CloseTabCommand : live.ActivateTabCommand).Execute(tab);
+            return;
+        }
         var service = _browserService;
         if (service is null)
             return;

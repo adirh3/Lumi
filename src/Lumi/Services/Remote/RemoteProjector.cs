@@ -487,7 +487,8 @@ internal static class RemoteProjector
 
     internal static List<string> ServerCapabilities(DataStore store) =>
         OffersLiveBrowser(store)
-            ? [.. RemoteProtocol.Capabilities.Server, RemoteProtocol.Capabilities.LiveBrowserV1]
+            ? [.. RemoteProtocol.Capabilities.Server, RemoteProtocol.Capabilities.LiveBrowserV1,
+                RemoteProtocol.Capabilities.DesktopLiveBrowserV1]
             : [.. RemoteProtocol.Capabilities.Server];
 
     internal static bool OffersLiveBrowser(DataStore store) =>

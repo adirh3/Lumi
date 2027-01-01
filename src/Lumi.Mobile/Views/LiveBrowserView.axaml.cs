@@ -3,6 +3,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -20,16 +21,24 @@ public partial class LiveBrowserView : UserControl
     private readonly Dictionary<IPointer, Point> _contacts = [];
     private readonly MatrixTransform _transform = new();
     private LiveBrowserViewModel? _browser;
-    private IDisposable? _resize, _hold, _scroll;
+    private IDisposable? _resize, _hold, _scroll, _mouseMove;
     private Point _start, _last;
     private Vector _pan, _wheel;
     private double _zoom = 1;
     private int _pressEpoch;
     private bool _moved, _dragging, _pinching;
 
-    public LiveBrowserView()
+    public LiveBrowserView() : this(null) { }
+
+    internal LiveBrowserView(Control? desktopChrome)
     {
         InitializeComponent();
+        if (desktopChrome is not null)
+        {
+            DesktopBrowserChrome.Child = desktopChrome;
+            BrowserViewport.KeyDown += PageKeyDown;
+            BrowserViewport.TextInput += PageTextInput;
+        }
         BrowserImageTransform.RenderTransform = _transform;
         BrowserViewport.SizeChanged += (_, _) => QueueResize();
         BrowserViewport.PointerPressed += Press;
@@ -48,6 +57,7 @@ public partial class LiveBrowserView : UserControl
         _resize?.Dispose();
         _scroll?.Dispose();
         _hold?.Dispose();
+        CancelMouseMove();
         _browser = next;
         if (_browser is not null)
         {
@@ -66,6 +76,7 @@ public partial class LiveBrowserView : UserControl
         {
             _hold?.Dispose();
             _scroll?.Dispose();
+            CancelMouseMove();
             _scroll = null;
             _wheel = default;
             _contacts.Clear();
@@ -90,7 +101,16 @@ public partial class LiveBrowserView : UserControl
                 NativeTextInputOverlay.Blur(BrowserInput);
         }
         if (args.PropertyName == nameof(browser.AddressOpen) && browser.AddressOpen)
-            FocusAfterLayout(BrowserAddressInput);
+        {
+            if (browser.ShowsLikePc)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (DesktopBrowserAddress.IsEffectivelyVisible && DesktopBrowserAddress.Focus())
+                        DesktopBrowserAddress.SelectAll();
+                }, DispatcherPriority.Loaded);
+            else
+                FocusAfterLayout(BrowserAddressInput);
+        }
         if (args.PropertyName == nameof(browser.DateOpen) && browser.DateOpen && browser.State.Date is { } date)
         {
             var min = date.Minimum?.ToDateTime(TimeOnly.MinValue);
@@ -173,9 +193,15 @@ public partial class LiveBrowserView : UserControl
     {
         if (_browser is not { HasPicture: true } browser || _contacts.Count >= 2)
             return;
+        var mouse = browser.ShowsLikePc && e.Pointer.Type == PointerType.Mouse;
+        if (mouse && !e.GetCurrentPoint(BrowserViewport).Properties.IsLeftButtonPressed)
+            return;
         var point = e.GetPosition(BrowserViewport);
         if (_contacts.Count == 0 && !PageBounds.Contains(point))
             return;
+        CancelMouseMove();
+        if (browser.ShowsLikePc)
+            BrowserViewport.Focus();
         e.Handled = true;
         e.Pointer.Capture(BrowserViewport);
         _contacts[e.Pointer] = point;
@@ -191,7 +217,7 @@ public partial class LiveBrowserView : UserControl
         _start = _last = point;
         _moved = _pinching = _dragging = false;
         _pressEpoch = browser.State.Epoch;
-        if (browser.CanInteract && !browser.Picking)
+        if (!mouse && browser.CanInteract && !browser.Picking)
         {
             _hold = DispatcherTimer.RunOnce(() =>
             {
@@ -206,10 +232,15 @@ public partial class LiveBrowserView : UserControl
 
     private void Move(object? sender, PointerEventArgs e)
     {
-        if (!_contacts.TryGetValue(e.Pointer, out var previous))
-            return;
-        e.Handled = true;
         var point = e.GetPosition(BrowserViewport);
+        var mouse = _browser is { ShowsLikePc: true, CanInteract: true, Picking: false } && e.Pointer.Type == PointerType.Mouse;
+        if (!_contacts.TryGetValue(e.Pointer, out var previous))
+        {
+            if (mouse && PageBounds.Contains(point))
+                QueueMouseMove(point);
+            return;
+        }
+        e.Handled = true;
         _contacts[e.Pointer] = point;
         if (_contacts.Count == 2)
         {
@@ -232,6 +263,15 @@ public partial class LiveBrowserView : UserControl
             BrowserSelection.Width = area.Width;
             BrowserSelection.Height = area.Height;
         }
+        else if (mouse && _zoom == 1)
+        {
+            if (!_dragging)
+            {
+                _dragging = true;
+                SendPoint("down", _start);
+            }
+            QueueMouseMove(point);
+        }
         else if (_dragging)
             SendPoint("move", point);
         else if (_zoom > 1)
@@ -242,6 +282,23 @@ public partial class LiveBrowserView : UserControl
         else
             Scroll(_last - point);
         _last = point;
+    }
+
+    // Keep just the newest position between reports. A fast mouse must not fill the input queue.
+    private void QueueMouseMove(Point point)
+    {
+        _last = point;
+        _mouseMove ??= DispatcherTimer.RunOnce(() =>
+        {
+            _mouseMove = null;
+            SendPoint("move", _last);
+        }, TimeSpan.FromMilliseconds(24), DispatcherPriority.Input);
+    }
+
+    private void CancelMouseMove()
+    {
+        _mouseMove?.Dispose();
+        _mouseMove = null;
     }
 
     private void Release(object? sender, PointerReleasedEventArgs e)
@@ -269,6 +326,9 @@ public partial class LiveBrowserView : UserControl
         if (!_contacts.Remove(pointer))
             return;
         _hold?.Dispose();
+        if (_dragging && _mouseMove is not null)
+            SendPoint("move", _last);
+        CancelMouseMove();
         if (_dragging)
             SendPoint("up", _last);
         _dragging = false;
@@ -278,7 +338,7 @@ public partial class LiveBrowserView : UserControl
     {
         e.Handled = true;
         _start = e.GetPosition(BrowserViewport);
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (e.KeyModifiers.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
             SetZoom(_zoom * Math.Pow(1.15, e.Delta.Y), _start);
         else if (PageBounds.Contains(_start))
             Scroll(e.Delta * -84);
@@ -299,6 +359,61 @@ public partial class LiveBrowserView : UserControl
     {
         if (_browser is { } browser)
             browser.KeyboardOpen = true;
+    }
+
+    private void PageTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (e.Text is not { Length: > 0 } text || _browser is not { CanInteract: true, Picking: false } browser)
+            return;
+        e.Handled = true;
+        browser.Insert(text);
+    }
+
+    private async void PageKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_browser is not { CanInteract: true, Picking: false } browser)
+            return;
+        if (e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
+        {
+            if (e.Key == Key.L)
+            {
+                e.Handled = true;
+                browser.OpenAddressCommand.Execute(null);
+            }
+            else if (e.Key == Key.V && browser.State is { Editor: "text" or "password" } state
+                && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                e.Handled = true;
+                try
+                {
+                    // Only an explicit paste into a focused field. Never sync the two clipboards.
+                    var text = await clipboard.TryGetTextAsync();
+                    if (text is { Length: > 0 } && BrowserViewport.IsFocused && _browser == browser
+                        && ReferenceEquals(browser.State, state) && !browser.Picking)
+                        browser.Insert(text);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException
+                    or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+                {
+                    System.Diagnostics.Trace.TraceWarning($"[Browser] Paste failed: {ex.GetType().Name}");
+                }
+            }
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None)
+            return;
+        var key = e.Key switch
+        {
+            Key.Escape when !browser.AddressOpen && !browser.OptionsOpen && !browser.DateOpen => "Escape",
+            Key.Enter => "Enter", Key.Back => "Backspace", Key.Tab => "Tab", Key.Delete => "Delete",
+            Key.Left => "ArrowLeft", Key.Right => "ArrowRight", Key.Up => "ArrowUp", Key.Down => "ArrowDown",
+            _ => null
+        };
+        if (key is not null)
+        {
+            e.Handled = true;
+            browser.PressCommand.Execute(key);
+        }
     }
 
     private void HideKeyboardClick(object? sender, RoutedEventArgs e)
@@ -342,10 +457,23 @@ public partial class LiveBrowserView : UserControl
 
     private void AddressKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _browser is { ShowsLikePc: true })
+        {
+            e.Handled = true;
+            CancelAddressClick(sender, e);
+            return;
+        }
         if (e.Key != Key.Enter)
             return;
         e.Handled = true;
         _browser?.VisitCommand.Execute(null);
+    }
+
+    private void CancelAddressClick(object? sender, RoutedEventArgs e)
+    {
+        if (_browser is { } browser)
+            browser.AddressOpen = false;
+        BrowserViewport.Focus();
     }
 
     private async void CopyClick(object? sender, RoutedEventArgs e)

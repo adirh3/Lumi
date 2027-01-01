@@ -841,12 +841,12 @@
   <data name="ShowOneChat" xml:space="preserve"><value>显示 1 个聊天</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>显示 {0:N0} 个聊天</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>实时浏览器</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>在电脑上打开设置 → 设备，允许此设备访问浏览器，然后重试。</value></data>
-  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>浏览器不可用。请确认此聊天有打开的标签页且没有其他手机正在查看。</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>在共享标签页的电脑上打开设置 → 设备 → 访问此电脑，允许此设备访问浏览器，然后重试。</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>请确认此聊天仍有打开的标签页，且没有其他设备正在查看。</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>实时视图已结束。重复操作前请先检查页面。</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>正在连接标签页…</value></data>
   <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>请在电脑上继续查看此页面或处理浏览器提示。</value></data>
-  <data name="LiveBrowserLive" xml:space="preserve"><value>电脑实时画面</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>来自 {0} 的实时画面</value></data>
   <data name="LiveBrowserWatching" xml:space="preserve"><value>正在观看 Lumi 操作</value></data>
   <data name="LiveBrowserTake" xml:space="preserve"><value>接管操作</value></data>
   <data name="LiveBrowserWaiting" xml:space="preserve"><value>正在完成当前步骤…</value></data>
@@ -867,7 +867,7 @@
   <data name="LiveBrowserGo" xml:space="preserve"><value>前往</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>选择一个选项</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>此列表过长，无法在这里显示。请在电脑上选择一个选项。</value></data>
-  <data name="LiveBrowserPick" xml:space="preserve"><value>点按元素或拖动以选择区域。</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>选择元素或拖动以选择区域。</value></data>
   <data name="KeepChatsTitle" xml:space="preserve"><value>将聊天保留在此手机上？</value></data>
   <data name="KeepChatsText" xml:space="preserve"><value>最近的聊天会立即打开，即使无法连接 {0}，你也可以阅读并撰写草稿。聊天只存储在此应用中，断开与计算机的连接时会删除。</value></data>
   <data name="KeepChatsAction" xml:space="preserve"><value>将聊天保留在此手机上</value></data>

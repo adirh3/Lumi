@@ -130,6 +130,10 @@ want to reach. On first use, compare the numbers and approve on the destination
 computer. Then use the title bar to switch between computers. Choose **Off**
 to stop sharing and hide the switcher without forgetting pairings.
 
+On a Windows PC, **Access this computer** also lets you grant a paired computer
+access to Lumi’s browser over Tailscale or a private Dev Tunnel. Choose the globe
+in a remote chat to view and control its open tabs.
+
 You can also stay in your chat and say, “Ask Lumi on Home studio how much disk
 space is free.” The paired computer answers in a background chat using its own
 tools and permissions. You can follow up from here without switching computers.

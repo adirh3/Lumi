@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:lvm="using:Lumi.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
@@ -12,6 +13,7 @@
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              sc:StrataTextSelection.IsTouchSelectionEnabled="False">
   <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
     <Style Selector="views|LiveBrowserView Button.browser-action">
       <Setter Property="Width" Value="48" />
       <Setter Property="Height" Value="48" />
@@ -50,7 +52,63 @@
 
   <Panel>
     <Grid RowDefinitions="Auto,*,Auto">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="6,6,6,8" ColumnSpacing="4">
+      <StackPanel x:Name="DesktopBrowserHeader" IsVisible="{Binding ShowsLikePc}">
+        <Grid Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+          <Button x:Name="BrowserReturnButton" Classes="subtle ws-header-button"
+                  Margin="{DynamicResource Margin.WorkspaceBack}"
+                  Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.LeavePaneCommand}"
+                  ToolTip.Tip="{loc:Str Workspace_Back}" AutomationProperties.Name="{loc:Str Workspace_Back}">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.Back}" />
+          </Button>
+          <Border Grid.Column="1" Classes="ws-header-tile">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.Browser}" />
+          </Border>
+          <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
+            <TextBlock Classes="ws-header-title" Text="{loc:Str Browser_Title}" />
+            <TextBlock Classes="ws-header-subtitle" IsVisible="{Binding HasPicture}" Text="{Binding Status}" />
+          </StackPanel>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasTabs}">
+            <Button x:Name="BrowserDesktopHandoff" Classes="accent" IsVisible="{Binding HasHandoff}"
+                    IsEnabled="{Binding !State.TakingControl}" Command="{Binding HandoffCommand}"
+                    Padding="10,4" MinHeight="0" Margin="0,0,4,0" VerticalAlignment="Center">
+              <TextBlock Text="{Binding HandoffLabel}" MaxWidth="144" TextTrimming="CharacterEllipsis" />
+            </Button>
+            <Button x:Name="BrowserEditAddress" Classes="subtle ws-header-button" Command="{Binding OpenAddressCommand}"
+                    IsEnabled="{Binding CanNavigate}" ToolTip.Tip="{loc:Str LiveBrowserAddress}"
+                    AutomationProperties.Name="{loc:Str LiveBrowserAddress}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+            </Button>
+            <Button x:Name="BrowserDesktopFit" Classes="subtle ws-header-button" IsVisible="{Binding State.CanFitDevice}"
+                    IsEnabled="{Binding CanNavigate}" Command="{Binding NavigateCommand}" CommandParameter="fit"
+                    ToolTip.Tip="{Binding ViewportLabel}" AutomationProperties.Name="{Binding ViewportLabel}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.FitView}" />
+            </Button>
+          </StackPanel>
+          <Button x:Name="BrowserCloseButton" Grid.Column="4" Classes="subtle ws-header-button pane-close"
+                  Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CloseWorkspaceCommand}"
+                  ToolTip.Tip="{loc:Str Workspace_Close}" AutomationProperties.Name="{loc:Str Workspace_Close}">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
+          </Button>
+        </Grid>
+        <Border Classes="ws-header-line" />
+        <Border x:Name="DesktopBrowserChrome" IsVisible="{Binding HasTabs}" />
+        <StackPanel IsVisible="{Binding AddressOpen}" Margin="10,6" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+            <TextBox x:Name="DesktopBrowserAddress" Text="{Binding DraftAddress, Mode=TwoWay}" KeyDown="AddressKeyDown"
+                     FlowDirection="LeftToRight" MaxLength="4096" PlaceholderText="https://"
+                     AutomationProperties.Name="{loc:Str LiveBrowserAddress}" />
+            <Button Grid.Column="1" Classes="accent" Command="{Binding VisitCommand}" Content="{loc:Str LiveBrowserGo}" />
+            <Button Grid.Column="2" Classes="subtle ws-header-button" Click="CancelAddressClick"
+                    ToolTip.Tip="{loc:Str Cancel}" AutomationProperties.Name="{loc:Str Cancel}">
+              <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
+            </Button>
+          </Grid>
+          <TextBlock Text="{Binding AddressError}" TextWrapping="Wrap"
+                     IsVisible="{Binding AddressError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{DynamicResource Brush.DangerDefault}" />
+        </StackPanel>
+      </StackPanel>
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="6,6,6,8" ColumnSpacing="4" IsVisible="{Binding !ShowsLikePc}">
         <Button x:Name="BrowserDismiss" Classes="subtle browser-action"
                 AutomationProperties.Name="{loc:Str BackToChat}" Command="{Binding CloseCommand}">
           <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
@@ -91,7 +149,7 @@
       </Grid>
 
       <Panel Grid.Row="1" ClipToBounds="True">
-        <Panel x:Name="BrowserViewport" Background="{DynamicResource Brush.Surface0}"
+        <Panel x:Name="BrowserViewport" Background="{DynamicResource Brush.Surface0}" Focusable="{Binding ShowsLikePc}"
                 FlowDirection="LeftToRight" ClipToBounds="True">
           <Panel x:Name="BrowserImageTransform" IsHitTestVisible="False" RenderTransformOrigin="0%,0%">
             <Image x:Name="BrowserPage" Source="{Binding Picture}" Stretch="Uniform" />
@@ -142,10 +200,11 @@
         </ScrollViewer>
       </Panel>
 
-      <StackPanel Grid.Row="2" Spacing="6" Margin="6,6,6,8" IsVisible="{Binding !HasError}">
-        <TextBlock Text="{Binding FileError}" TextAlignment="Center" TextWrapping="Wrap"
+      <StackPanel Grid.Row="2" IsVisible="{Binding !HasError}">
+        <TextBlock Text="{Binding FileError}" TextAlignment="Center" TextWrapping="Wrap" Margin="6"
                    IsVisible="{Binding FileError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                    Foreground="{DynamicResource Brush.DangerDefault}" />
+        <StackPanel Spacing="6" Margin="6,6,6,8" IsVisible="{Binding !ShowsLikePc}">
         <Button x:Name="BrowserHandoff" Classes="accent touch" IsVisible="{Binding HasHandoff}"
                 IsEnabled="{Binding !State.TakingControl}" HorizontalAlignment="Center" Padding="18,0"
                 MinHeight="48" CornerRadius="24" Command="{Binding HandoffCommand}">
@@ -212,6 +271,7 @@
           </Grid>
           </Panel>
         </Panel>
+        </StackPanel>
       </StackPanel>
     </Grid>
 
@@ -248,7 +308,7 @@
         </ItemsControl>
       </StackPanel>
     </sc:StrataBottomSheet>
-    <sc:StrataBottomSheet x:Name="BrowserAddressSheet" IsOpen="{Binding AddressOpen, Mode=TwoWay}" Title="{loc:Str LiveBrowserAddress}">
+    <sc:StrataBottomSheet x:Name="BrowserAddressSheet" IsOpen="{Binding AddressSheetOpen, Mode=TwoWay}" Title="{loc:Str LiveBrowserAddress}">
       <StackPanel Margin="16,0,16,16" Spacing="10">
         <TextBox x:Name="BrowserAddressInput" Text="{Binding DraftAddress, Mode=TwoWay}" Classes="mobile native-input-text"
                  FlowDirection="LeftToRight" MaxLength="4096" PlaceholderText="https://" KeyDown="AddressKeyDown"

@@ -332,6 +332,8 @@ public static class RemoteProtocol
         public const string PromptCompletionV1 = "prompt-completion-v1";
         public const string GitChangesV1 = "git-changes-v1";
         public const string LiveBrowserV1 = "live-browser-v1";
+        // Older hosts offer the stream to phones but cannot grant a computer access to it.
+        public const string DesktopLiveBrowserV1 = "desktop-live-browser-v1";
         public const string InteractiveResponsesV1 = "interactive-responses-v1";
         public const string MessageEditingV1 = "message-editing-v1";
         public const string ChatReadStateV1 = "chat-read-state-v1";

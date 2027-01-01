@@ -787,8 +787,10 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             }
         });
 
-    [SkippableFact]
-    public Task PairedPhoneStartsOnTapOnlyAndReleasesTheHiddenTabOnDismissOrRevocation() =>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PairedDeviceStartsOnDemandAndReleasesTheHiddenTabOnDismissOrRevocation(bool desktop) =>
         RunWithBrowserAsync(async (window, _, root) =>
         {
             using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -810,17 +812,25 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             await OpenSecurePageAsync(browser, root, "phone.html", """
                 <title>Shared page</title><body style="background:#204080">
                 <input type="file" style="position:fixed;inset:0;width:100%;height:100%">
+                <input id="note" value="Replace this" style="position:fixed;left:0;top:0;width:100%;height:20%">
                 """);
             var initialTab = browser.ActiveTabId;
             Assert.True(await main.OpenChatByIdAsync(other.Id));
             await using var server = new LumiRemoteServer(store, main, () => new HashSet<IPAddress>());
             server.Start();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            var client = new LumiRemoteClient("browser-test", "Test phone");
+            var client = new LumiRemoteClient("browser-test", desktop ? "Test laptop" : "Test phone") { IsDesktop = desktop };
             await using var shell = new MobileShellViewModel(client, store: new MobileSettingsStore(Path.Combine(root, "phone")));
             var url = $"http://127.0.0.1:{server.Port}";
             Assert.Contains(RemoteProtocol.Capabilities.LiveBrowserV1, (await client.HelloAsync(url, deadline.Token))!.Capabilities);
-            Assert.True((await client.PairAsync(url, server.BeginPairing(), deadline.Token)).Ok);
+            var code = desktop ? server.BeginComputerPairing() : server.BeginPairing();
+            Assert.True((await client.PairAsync(url, code, deadline.Token)).Ok);
+            var device = Assert.Single(store.SnapshotRemotePairedDevices());
+            if (desktop)
+            {
+                Assert.False(device.AllowLiveBrowser);
+                Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+            }
             shell.Chat.Reset(chat.Id, chat.Title);
             shell.Chat.ApplyStatus(RemoteProjector.BuildStatus(store, owner, chat));
             Assert.True(shell.Chat.HasBrowser);
@@ -834,6 +844,17 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             Assert.True(browser.HasLiveView);
             Assert.Equal(initialTab, phone.State.TabId);
             Assert.Equal("Shared page", Assert.Single(phone.State.Tabs).Title);
+            if (desktop)
+            {
+                // A drag can focus the first field without a preceding click. Paste needs that field's type.
+                var live = Assert.IsType<BrowserService.LiveView>(browser.GetLiveView(Assert.Single(store.SnapshotRemotePairedDevices())));
+                var drag = new RemoteBrowserInput { TabId = initialTab, Epoch = phone.State.Epoch, Y = .1 };
+                await live.HandleAsync(drag with { Action = "down", X = .001 });
+                await live.HandleAsync(drag with { Action = "move", X = .5 });
+                await live.HandleAsync(drag with { Action = "up", X = .5 });
+                Assert.Equal("note", await EvalAsync(browser, "document.activeElement.id"));
+                await WaitUntilAsync(() => phone.State.Editor == "text", TimeSpan.FromSeconds(3), "Paste did not become available after a drag.");
+            }
             await browser.WebView!.ExecuteScriptAsync("""document.title = 'Trip planner ' + 'details '.repeat(30)""");
             await WaitUntilAsync(() => phone.State.Tabs[0].Title.StartsWith("Trip planner", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(5), "The phone did not receive the updated title.");
@@ -881,7 +902,6 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             using var ended = await http.GetAsync(download, deadline.Token);
             Assert.Equal(HttpStatusCode.NotFound, ended.StatusCode);
 
-            var device = Assert.Single(store.SnapshotRemotePairedDevices());
             Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
             shell.Chat.OpenLiveBrowserCommand.Execute(null);
             phone = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);

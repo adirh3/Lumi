@@ -10,7 +10,8 @@ namespace Lumi.Mobile.Services;
 
 public sealed partial class LumiRemoteClient
 {
-    internal bool SupportsLiveBrowser => WindowId is null && _capabilities.Contains(RemoteProtocol.Capabilities.LiveBrowserV1);
+    internal bool SupportsLiveBrowser => _capabilities.Contains(RemoteProtocol.Capabilities.LiveBrowserV1)
+        && (!IsDesktop || _capabilities.Contains(RemoteProtocol.Capabilities.DesktopLiveBrowserV1));
 
     internal async Task RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken token)
     {
@@ -70,10 +71,14 @@ public sealed partial class LumiRemoteClient
                 socket.Options.SetRequestHeader("Origin", host);
                 socket.Options.SetRequestHeader(RemoteTunnelSignIn.AuthorizationHeader, $"tunnel {access.Token}");
             }
-            using var invoker = new HttpMessageInvoker(new SocketsHttpHandler
-            {
-                UseCookies = false, AllowAutoRedirect = false, UseProxy = false
-            });
+            // Keep the desktop's origin-bound tunnel handler for the upgrade, but not the HTTP
+            // client's default headers. A phone's platform HTTP handler may not support upgrades.
+            using var invoker = IsDesktop
+                ? new HttpMessageInvoker(_transport, disposeHandler: false)
+                : new HttpMessageInvoker(new SocketsHttpHandler
+                {
+                    UseCookies = false, AllowAutoRedirect = false, UseProxy = false
+                });
             await socket.ConnectAsync(uri, invoker, deadline.Token).ConfigureAwait(false);
         }
         if (socket.SubProtocol != RemoteBrowser.Protocol)

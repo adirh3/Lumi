@@ -397,7 +397,7 @@ public partial class SettingsViewModel
             {
                 PairedAt = device.PairedAt,
                 AllowLiveBrowser = device.AllowLiveBrowser,
-                ShowLiveBrowser = !device.IsComputer && RemoteProjector.OffersLiveBrowser(_dataStore),
+                ShowLiveBrowser = RemoteProjector.OffersLiveBrowser(_dataStore),
                 ComputerAccess = device.IsComputer ? Loc.Get("Hub_Managed") : null
             });
         }

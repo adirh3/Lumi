@@ -26,6 +26,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     private int _frame;
     private bool _disposed;
     private bool _awaitingEditor;
+    private string? _newTabFrom;
 
     internal LiveBrowserViewModel(Guid chatId, ILiveBrowserSink host, Action close, Action<RemoteBrowserSelection>? comment) =>
         (_chatId, _host, _close, _comment) = (chatId, host, close, comment);
@@ -45,7 +46,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasError), nameof(ShowSpinner), nameof(CanInteract), nameof(CanNavigate))]
     private string? _error;
     [ObservableProperty] private bool _tabsOpen;
-    [ObservableProperty] private bool _addressOpen;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AddressSheetOpen))]
+    private bool _addressOpen;
     [ObservableProperty] private bool _keyboardOpen;
     [ObservableProperty] private bool _optionsOpen;
     [ObservableProperty] private bool _dateOpen;
@@ -58,6 +61,12 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     private bool _pickingFile;
     [ObservableProperty] private bool _savingFile;
     internal bool IsFilePickerOpen { get; private set; }
+    public bool ShowsLikePc => _host.Client.IsDesktop;
+    public bool AddressSheetOpen
+    {
+        get => !ShowsLikePc && AddressOpen;
+        set { if (!ShowsLikePc) AddressOpen = value; }
+    }
     public bool HasTabs => State.Tabs.Length > 0;
     public bool HasFileRequest => State.FileField.HasValue || State.Download is not null;
     public bool IsDownload => !State.FileField.HasValue && State.Download is not null;
@@ -75,7 +84,8 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     public string HandoffLabel => Strings.Get(State.TakingControl ? "LiveBrowserWaiting"
         : State.InControl ? "LiveBrowserRelease" : "LiveBrowserTake");
     public string ViewportLabel => Strings.Get(State.FitsDevice ? "LiveBrowserDesktopSize" : "LiveBrowserFit");
-    public string Status => Strings.Get(State.Watching ? "LiveBrowserWatching" : "LiveBrowserLive");
+    public string Status => State.Watching ? Strings.Get("LiveBrowserWatching")
+        : Strings.Get("LiveBrowserLive", _host.HostDisplayName);
     public string Location => Uri.TryCreate(State.Address, UriKind.Absolute, out var url)
         ? url.IdnHost : Strings.Get("LiveBrowserTitle");
     public IEnumerable<LiveBrowserTabItem> Tabs => State.Tabs.Select(tab => new LiveBrowserTabItem(tab,
@@ -155,10 +165,16 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
                 "protected" or "desktop" => Strings.Get("LiveBrowserDesktopPrompt"),
                 _ => Strings.Get("LiveBrowserUnavailable")
             };
+            if (_newTabFrom is { } previousTab && state.TabId != previousTab && !state.IsLoading)
+            {
+                _newTabFrom = null;
+                if (CanNavigate && state.Address.Length == 0)
+                    OpenAddress();
+            }
             if (_awaitingEditor && !state.Watching && !state.IsLoading)
             {
                 _awaitingEditor = false;
-                KeyboardOpen = state.Editor is "text" or "password";
+                KeyboardOpen = !ShowsLikePc && state.Editor is ("text" or "password");
                 OptionsOpen = state.Options is not null;
                 DateOpen = state.Date is not null;
             }
@@ -199,6 +215,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
         _lifetime = null;
         _connection = null;
         _awaitingEditor = false;
+        _newTabFrom = null;
         source?.Cancel();
         KeyboardOpen = AddressOpen = TabsOpen = OptionsOpen = DateOpen = Picking = false;
         DraftAddress = "";
@@ -237,7 +254,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
 
     internal void Insert(string text)
     {
-        if (CanInteract && text.Length is > 0 and <= 4096)
+        if (text.Length > 4096)
+            System.Diagnostics.Trace.TraceWarning("[Browser] The text is too long for one browser input.");
+        else if (CanInteract && text.Length > 0)
             Send(new RemoteBrowserInput { Action = "text", Value = text });
     }
 
@@ -396,6 +415,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
         if (!CanManageTabs)
             return;
         TabsOpen = false;
+        _newTabFrom = ShowsLikePc && action == "new" && State.Tabs.Length < RemoteBrowser.MaxTabCount ? State.TabId : null;
         Send(new RemoteBrowserInput { Action = action, Value = id });
     }
 

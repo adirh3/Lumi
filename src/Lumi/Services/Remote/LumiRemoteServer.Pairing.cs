@@ -347,8 +347,9 @@ public sealed partial class LumiRemoteServer
                         {
                             DeviceId = request.DeviceId,
                             IsComputer = request.IsComputer,
-                            AllowLiveBrowser = !request.IsComputer &&
-                                (previous?.AllowLiveBrowser ?? RemoteProjector.OffersLiveBrowser(_dataStore)),
+                            AllowLiveBrowser = request.IsComputer
+                                ? previous is { IsComputer: true, AllowLiveBrowser: true }
+                                : previous?.AllowLiveBrowser ?? RemoteProjector.OffersLiveBrowser(_dataStore),
                             DeviceName = string.IsNullOrWhiteSpace(request.DeviceName) ? Loc.Remote_UnknownDevice : request.DeviceName,
                             Token = token,
                             PairedAt = DateTimeOffset.Now,

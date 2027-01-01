@@ -841,12 +841,12 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Показать 1 чат</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Показать чаты ({0:N0})</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Браузер в реальном времени</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>На ПК откройте Настройки → Устройства и разрешите этому устройству доступ к браузеру. Затем повторите попытку.</value></data>
-  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Браузер недоступен. Убедитесь, что вкладка открыта и не показывается на другом телефоне.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>На ПК, где открыта вкладка, выберите Настройки → Устройства → Доступ к этому компьютеру. Разрешите этому устройству доступ к браузеру и повторите попытку.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Убедитесь, что в чате ещё открыта вкладка и её не просматривают на другом устройстве.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>Показ завершён. Проверьте страницу, прежде чем повторять действие.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Подключение к вкладке…</value></data>
   <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Продолжите на ПК, чтобы увидеть страницу или ответить на запрос браузера.</value></data>
-  <data name="LiveBrowserLive" xml:space="preserve"><value>Трансляция с ПК</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>Трансляция с {0}</value></data>
   <data name="LiveBrowserWatching" xml:space="preserve"><value>Наблюдение за Lumi</value></data>
   <data name="LiveBrowserTake" xml:space="preserve"><value>Взять управление</value></data>
   <data name="LiveBrowserWaiting" xml:space="preserve"><value>Завершение текущего шага…</value></data>
@@ -867,7 +867,7 @@
   <data name="LiveBrowserGo" xml:space="preserve"><value>Перейти</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Выберите вариант</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Список слишком длинный для отображения здесь. Выберите вариант на компьютере.</value></data>
-  <data name="LiveBrowserPick" xml:space="preserve"><value>Коснитесь элемента или выделите область.</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Выберите элемент или выделите область.</value></data>
   <data name="KeepChatsTitle" xml:space="preserve"><value>Хранить чаты на этом телефоне?</value></data>
   <data name="KeepChatsText" xml:space="preserve"><value>Последние чаты открываются сразу, их можно читать и писать черновики, даже когда нет связи с {0}. Они хранятся только в этом приложении и удаляются, когда вы отключаете компьютер.</value></data>
   <data name="KeepChatsAction" xml:space="preserve"><value>Хранить чаты на этом телефоне</value></data>

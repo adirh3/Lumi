@@ -9,6 +9,7 @@ internal interface ILiveBrowserSink
 {
     bool SupportsLiveBrowser { get; }
     bool IsApplicationActive { get; }
+    string HostDisplayName { get; }
     LumiRemoteClient Client { get; }
     Task RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken cancellationToken);
 }
@@ -17,6 +18,7 @@ public sealed partial class MobileShellViewModel : ILiveBrowserSink
 {
     bool ILiveBrowserSink.SupportsLiveBrowser => Client.SupportsLiveBrowser;
     bool ILiveBrowserSink.IsApplicationActive => _isApplicationActive;
+    string ILiveBrowserSink.HostDisplayName => HostDisplayName;
 
     async Task ILiveBrowserSink.RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken cancellationToken)
     {
@@ -28,9 +30,12 @@ public sealed partial class MobileShellViewModel : ILiveBrowserSink
 
 public sealed partial class MobileChatViewModel
 {
-    [ObservableProperty] private bool _hasBrowser;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenLiveBrowserCommand))]
+    private bool _hasBrowser;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPreview))]
+    [NotifyCanExecuteChangedFor(nameof(OpenLiveBrowserCommand))]
     private LiveBrowserViewModel? _liveBrowser;
 
     /// <summary>The pane beside the chat, or over it, shows something: a page or the Workspace.</summary>
@@ -40,15 +45,18 @@ public sealed partial class MobileChatViewModel
     internal void SetHasBrowser(bool hasBrowser) =>
         HasBrowser = hasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanToggleLiveBrowser))]
     private void OpenLiveBrowser()
     {
         if (LiveBrowser is not null)
-        {
             CloseLiveBrowser();
-            return;
-        }
-        if (!HasBrowser || ChatId == Guid.Empty || _sink is not ILiveBrowserSink { SupportsLiveBrowser: true } host)
+        else if (!AwaitsPc)
+            ShowLiveBrowser();
+    }
+
+    internal void ShowLiveBrowser()
+    {
+        if (LiveBrowser is not null || !HasBrowser || ChatId == Guid.Empty || _sink is not ILiveBrowserSink { SupportsLiveBrowser: true } host)
             return;
         IsRunSettingsSheetOpen = false;
         FinishVoiceForLeaving();
@@ -62,6 +70,8 @@ public sealed partial class MobileChatViewModel
         LeavePages();
         browser.Start();
     }
+
+    private bool CanToggleLiveBrowser() => LiveBrowser is not null || HasBrowser && !AwaitsPc;
 
     private void CommentOnPage(RemoteBrowserSelection selection)
     {

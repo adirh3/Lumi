@@ -21,7 +21,7 @@ public sealed partial class LumiRemoteServer
     {
         lock (_deviceAuthorizationGate)
         {
-            if (!CanManageSecurityState || !_securityStateReady ||
+            if (!CanManageSecurityState || !_securityStateReady || allowed && !RemoteProjector.OffersLiveBrowser(_dataStore) ||
                 !_dataStore.SetLiveBrowserAccess(deviceId, pairedAt, allowed))
                 return false;
             if (!allowed)
@@ -63,14 +63,19 @@ public sealed partial class LumiRemoteServer
         }
     }
 
-    private bool BrowserRouteAllowed(RemoteHttpRequest request)
+    private bool BrowserRouteAllowed(RemoteHttpRequest request, RemotePairedDevice device)
     {
         if (!IsRunning || !RemoteProjector.OffersLiveBrowser(_dataStore))
             return false;
         var origin = request.Header("Origin");
         if (_dataStore.Data.Settings.RemoteUseDevTunnel)
-            return DevTunnelOrigin is not null && (origin is null && request.Path == RemoteProtocol.Routes.BrowserDownload
-                || string.Equals(origin, DevTunnelOrigin, StringComparison.OrdinalIgnoreCase));
+        {
+            // A desktop connects natively through the tunnel's management alias, not its web origin.
+            // Its upgrade must have the same absent Origin as its authenticated ticket request.
+            return DevTunnelOrigin is { } tunnel && (origin is null
+                ? device.IsComputer || request.Path == RemoteProtocol.Routes.BrowserDownload
+                : string.Equals(origin, tunnel, StringComparison.OrdinalIgnoreCase));
+        }
         if (origin is null)
             return true; // Native client on a verified route, not a browser.
         var host = request.Header("Host");
@@ -86,7 +91,7 @@ public sealed partial class LumiRemoteServer
 #if WINDOWS
     private BrowserService.LiveView? ResolveBrowser(RemoteHttpRequest request, RemotePairedDevice device)
     {
-        if (!BrowserRouteAllowed(request) || !Guid.TryParse(request.QueryValue("chatId"), out var chatId))
+        if (!BrowserRouteAllowed(request, device) || !Guid.TryParse(request.QueryValue("chatId"), out var chatId))
             return null;
         lock (_deviceAuthorizationGate)
             if (!DeviceCanBrowse(device))
@@ -155,13 +160,13 @@ public sealed partial class LumiRemoteServer
         }
         bool allowed;
         lock (_deviceAuthorizationGate)
-            allowed = BrowserRouteAllowed(request) && DeviceCanBrowse(device);
+            allowed = BrowserRouteAllowed(request, device) && DeviceCanBrowse(device);
         var available = allowed && await Dispatcher.UIThread.InvokeAsync(() =>
             RemoteProjector.ResolveChatOwner(_main, chatId)?.GetBrowserServiceForChat(chatId) is not null);
         BrowserGrant? grant = null;
         lock (_deviceAuthorizationGate)
         {
-            if (available && BrowserRouteAllowed(request) && DeviceCanBrowse(device))
+            if (available && BrowserRouteAllowed(request, device) && DeviceCanBrowse(device))
             {
                 grant = new BrowserGrant(device, chatId, request.Header("Origin"),
                     Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), Environment.TickCount64);
@@ -180,7 +185,6 @@ public sealed partial class LumiRemoteServer
     private BrowserGrant? FindBrowserGrantLocked(RemoteHttpRequest request)
     {
         if (request.Method != "GET" || request.ContentLength != 0 || request.Query.Length != 0 ||
-            !BrowserRouteAllowed(request) ||
             !string.Equals(request.Header("Upgrade"), "websocket", StringComparison.OrdinalIgnoreCase) ||
             request.Header("Connection")?.Split(',', StringSplitOptions.TrimEntries)
                 .Contains("Upgrade", StringComparer.OrdinalIgnoreCase) != true ||
@@ -194,7 +198,7 @@ public sealed partial class LumiRemoteServer
 
         var ticket = token[RemoteBrowser.TicketPrefix.Length..];
         return _browserGrants.Values.FirstOrDefault(g => Environment.TickCount64 - g.Issued < 15_000 &&
-            g.Origin == request.Header("Origin") && g.Ticket == ticket);
+            g.Origin == request.Header("Origin") && g.Ticket == ticket && BrowserRouteAllowed(request, g.Device));
     }
 
     private bool IsPendingBrowserUpgrade(RemoteHttpRequest request)

@@ -568,29 +568,31 @@ The report's `operationTimings` measures local fixture tool-completion durations
 compare the same host/configuration, not an input-to-pixel or universal website SLA.
 For code ownership and maintenance invariants, see [Embedded browser maintenance](../AGENTS.md#embedded-browser-maintenance).
 
-#### Live browser on mobile
+#### Live browser on paired devices
 
 `live-browser-v1` is optional. On a protected connection to a Windows host, `RemoteChatStatus.HasBrowser`
-advertises an existing chat browser without creating one or sending page data. Only tapping the globe
+advertises an existing chat browser without creating one or sending page data. Only opening the page
 requests a short-lived one-use grant (`POST /lumi/browser/ticket`) with the normal device header and
 the device’s separate browser permission. New phone and web app pairings default to allowed when
-`RemoteProjector.OffersLiveBrowser` is true. Pairing the same device again preserves its setting;
-computer pairings never get access. The client offers the grant alongside `lumi-browser-v1`
+`RemoteProjector.OffersLiveBrowser` is true. Paired computers need `desktop-live-browser-v1` as well
+(older hosts refuse computers), and start with access off. The owner can grant or revoke it per
+device under Settings → Devices → Access this computer. Pairing the same device again preserves
+its setting. The client offers the grant alongside `lumi-browser-v1`
 during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
 The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
 opening the chat. Revocation, changing networks and closing the view release the stream.
 The system open/save picker suspends capture until both the picker returns and the app is
 active. Leaving during a transfer closes the view normally. WebView2 intercepts the file
-chooser only for phone gestures, never for the lifetime of the stream.
+chooser only for remote gestures, never for the lifetime of the stream.
 
 `BrowserService.LiveView` runs capture and page-only input on the WebView2 dispatcher. The panel wins
 over the offscreen device viewport. A new document, viewport, tab or control handoff invalidates prior
-input. Chrome’s screencast acknowledgement and the phone’s decode acknowledgement are independent:
+input. Chrome’s screencast acknowledgement and the viewer’s decode acknowledgement are independent:
 `RemoteBrowserSession` retains only the latest waiting picture and allows one in flight. Binary messages
 are a little-endian epoch and frame number (two 32-bit integers) followed by JPEG bytes; text messages
 are bounded `RemoteJsonContext` control DTOs. Neither stream runs over chat SSE. Check the actual
-WebView2 tests in `BrowserBackgroundRenderingTests` in a fresh Windows test process; the shared
-phone/tablet layout tests are in `MobileFilePreviewTests`.
+WebView2 tests in `BrowserBackgroundRenderingTests` in a fresh Windows test process; `RemoteEndToEndTests`
+covers the desktop chrome and tunnel, and `MobileFilePreviewTests` covers mouse, keyboard and touch input.
 
 On Windows, the real `BrowserServiceIntegrationTests` fixture can additionally
 require hardware WebGL rendering before and after native window transfers:
@@ -1821,6 +1823,14 @@ doesn't. What has no counterpart yet: the Library, the Workspace's apps, screens
 transcript rail, and actions that need a new remote command, such as Fork, Share and Archive.
 `AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
 
+For the [live browser](#live-browser-on-paired-devices), `RemoteChatHost` supplies the window’s
+`BrowserView` as `DesktopBrowserChromeFactory` without attaching a local `BrowserService`.
+`LiveBrowserView` keeps the phone’s stream, page coordinates, pickers and file transfers. A desktop
+window uses the Workspace header, the desktop tab strip and address bar, and sends mouse and
+keyboard input from the focused page rather than showing the phone’s keyboard bar.
+When the Workspace covers a cached chat, its own live response can offer Browser without
+confirming the transcript underneath. The chat header still waits for transcript confirmation.
+
 `RemoteChatHost` supplies the desktop file presenter to this pane. Once the file downloads,
 `FilePreviewView.PresentAsync` makes the same choice as in `WorkspacePanelController`, and the same
 `FilePreviewView` loads the content. Don't add desktop format cases to the phone. An HTML file gets
@@ -1861,8 +1871,8 @@ found grants nothing. `LumiRemoteServer.Pairing.cs` hands out a token in one of 
   copy doesn't have it.
 - a request the owner allows in `DeviceRequestDialog` after comparing four digits, within two minutes.
 
-A `RemotePairedDevice` with `IsComputer` reaches chats, jobs, the library and chat defaults, but not what
-only a phone uses: its notifications, the live browser and tunnel access. Its commands never change the
+A `RemotePairedDevice` with `IsComputer` reaches chats, jobs, the library and chat defaults, and the live
+browser with separate permission, but not phone notifications, phone discovery or phone tunnel grants. Its commands never change the
 chat this computer's owner has open. Phones paired before Devices keep working, unlisted, until the
 owner shares the computer (`HasLegacyPhoneAccess`).
 
@@ -1886,6 +1896,10 @@ the advertised `WebAppOrigin` rather than the desktop's management-ID alias. The
 assets for this; only phones do. If every tunnel check fails with a temporary CLI error, the refresh
 fails rather than reporting no computers. The browser keeps its last list in that Dev Tunnel page
 through a failed refresh, not through an empty successful answer, a change of page or the end of the pairing.
+
+On desktop, the browser ticket request and WSS upgrade use the same `HubDevTunnel` handler and
+connect grant. Both are native requests without a web Origin: the desktop's management alias can
+differ from the published web origin. The upgrade carries no Lumi pairing token.
 
 On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests
 for the exact HTTPS origin printed by the CLI (sometimes a short alias, not the

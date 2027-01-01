@@ -1633,6 +1633,24 @@ When you switch back to a recent computer in the same window, you can read the l
 chat and write a draft while Lumi checks for updates. Sending waits for that computer
 to confirm the chat. These previews stay in memory, not on disk.
 
+**Use another computer’s browser.** On the Windows PC with the tabs, open
+**Settings → Devices → Access this computer** and turn on **Allow viewing and
+controlling signed-in browser tabs** for the paired computer. This permission is
+off by default for computers. Both copies of Lumi need to support it, and the
+connection must use Tailscale or a private Dev Tunnel, not local Wi-Fi.
+
+On the other computer, switch to that PC and open a chat with a browser. Click
+the **globe** in the chat header or **Browser** in its Workspace. The desktop
+tab strip controls the actual tabs on that PC. Click in the page to type, scroll
+or drag. With the page focused, **Esc** goes to the website, so you can dismiss
+a dialog without closing the browser. You can paste text into a focused field;
+Lumi doesn’t sync clipboards.
+Click the address to copy it, or use the pencil to enter a new address.
+While Lumi is working, choose **Take control** before interacting and **Let Lumi
+continue** when you’re done. Closing the pane stops viewing without closing the
+tab. Only one device can view a chat’s browser at a time. The sharing PC can
+**Stop sharing** in the browser toolbar or turn off the permission in Devices.
+
 **Jobs**, **Customize** and **Settings**
 stay on that computer. So do the chat's projects, agents, models, workspaces and
 uploaded files. Select **This PC** to return to local settings such as appearance

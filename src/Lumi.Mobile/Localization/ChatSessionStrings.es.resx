@@ -841,12 +841,12 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Ver 1 chat</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Ver {0:N0} chats</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Navegador en vivo</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>En tu PC, ve a Configuración → Dispositivos y permite el acceso al navegador para este dispositivo. Vuelve a intentarlo.</value></data>
-  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>El navegador no está disponible. Comprueba que la pestaña siga abierta y no se esté viendo en otro teléfono.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>En el PC que comparte la pestaña, abre Configuración → Dispositivos → Acceso a este equipo. Permite que este dispositivo acceda al navegador y vuelve a intentarlo.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Comprueba que el chat siga teniendo una pestaña abierta y que ningún otro dispositivo la esté mostrando.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>La vista en vivo terminó. Comprueba la página antes de repetir una acción.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Conectando a la pestaña…</value></data>
   <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Continúa en el PC para ver esta página o responder al navegador.</value></data>
-  <data name="LiveBrowserLive" xml:space="preserve"><value>En vivo desde tu PC</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>En vivo desde {0}</value></data>
   <data name="LiveBrowserWatching" xml:space="preserve"><value>Viendo a Lumi</value></data>
   <data name="LiveBrowserTake" xml:space="preserve"><value>Tomar el control</value></data>
   <data name="LiveBrowserWaiting" xml:space="preserve"><value>Terminando el paso actual…</value></data>
@@ -867,7 +867,7 @@
   <data name="LiveBrowserGo" xml:space="preserve"><value>Ir</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Elige una opción</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>La lista es demasiado larga para mostrarla aquí. Elige una opción en tu PC.</value></data>
-  <data name="LiveBrowserPick" xml:space="preserve"><value>Toca un elemento o arrastra para marcar una zona.</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Selecciona un elemento o arrastra para marcar una zona.</value></data>
   <data name="KeepChatsTitle" xml:space="preserve"><value>¿Guardar tus chats en este teléfono?</value></data>
   <data name="KeepChatsText" xml:space="preserve"><value>Tus chats recientes se abren al momento, y puedes leerlos y escribir borradores aunque no haya conexión con {0}. Se guardan solo en esta app y se eliminan cuando desconectas el equipo.</value></data>
   <data name="KeepChatsAction" xml:space="preserve"><value>Guardar los chats en este teléfono</value></data>

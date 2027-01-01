@@ -2461,7 +2461,7 @@ public sealed class RemoteEndToEndTests
         Assert.Empty(catalog.Library.Jobs);
         var grant = Assert.Single(peer.Settings.RemotePairedDevices);
         Assert.True(grant.IsComputer);
-        Assert.False(await host.Server.SetBrowserAccessAsync(grant.DeviceId, grant.PairedAt, true));
+        Assert.False(grant.AllowLiveBrowser);
         Assert.False(host.Server.EventHub!.HasForegroundClient());
         // A window stores nothing of another computer's, so it never asks to, and it doesn't speak of a phone.
         Assert.False(shell.CanKeepChats);
@@ -2519,9 +2519,13 @@ public sealed class RemoteEndToEndTests
         var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
         Assert.True(device.IsComputer);
         Assert.False(device.AllowLiveBrowser);
-        Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+        rig.Main.SettingsVM.RefreshRemoteState(DateTimeOffset.UtcNow);
+        Assert.Equal(OperatingSystem.IsWindows(), Assert.Single(rig.Main.SettingsVM.RemoteDevices).ShowLiveBrowser);
+        rig.DataStore.Data.Settings.RemoteAllowInsecureLan = true;
         rig.Main.SettingsVM.RefreshRemoteState(DateTimeOffset.UtcNow);
         Assert.False(Assert.Single(rig.Main.SettingsVM.RemoteDevices).ShowLiveBrowser);
+        Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+        rig.DataStore.Data.Settings.RemoteAllowInsecureLan = false;
         var denied = await client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.InstallVoice), default);
         Assert.False(denied.Ok);
         Assert.Equal(Loc.Get("Hub_NotAllowed"), denied.Error);
@@ -2535,6 +2539,114 @@ public sealed class RemoteEndToEndTests
         await rig.Server.RevokeDeviceAsync(client.DeviceId);
         Assert.False((await client.HelloAsync(rig.BaseUrl, default))!.IsPaired);
     });
+
+#if WINDOWS
+    [Fact]
+    public Task AnotherComputersBrowserUsesTheDesktopChromeAndLeavesItsChatAlone() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Browser", Messages = [new() { Role = "user", Content = "Read" }] };
+        var other = new Chat { Title = "Keep open" };
+        await using var host = CreateRig(data => data.Chats.AddRange([chat, other]), null);
+        Assert.True(await host.Main.OpenChatByIdAsync(chat.Id));
+        var tab = host.Main.ChatVM.GetOrCreateBrowserService(chat.Id);
+        Assert.True(await host.Main.OpenChatByIdAsync(other.Id));
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var device = Assert.Single(host.DataStore.SnapshotRemotePairedDevices());
+        Assert.True(await host.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+        var remote = new RemoteChatHost { DataContext = shell };
+        var window = new Window { Width = 1260, Height = 800, DataContext = viewer.Main, Content = remote };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the computer");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.HasBrowser && !shell.Chat.AwaitsPc, "the chat's globe");
+            shell.Chat.PromptText = "Keep my draft";
+            Assert.False(tab.HasLiveView);
+            Click("BrowserToggleButton");
+            await WaitAsync(() => shell.Chat.LiveBrowser is { HasTabs: true } && !shell.IsFilePreviewMoving, "the tab strip");
+            var chrome = Assert.Single(remote.GetVisualDescendants().OfType<BrowserView>());
+            Assert.True(chrome.GetControl<Button>("NewBrowserTab").IsEffectivelyEnabled);
+            Assert.True(chrome.GetControl<Button>("CopyUrlButton").IsEffectivelyVisible);
+            Assert.True(Named("BrowserTab_" + tab.ActiveTabId).IsEffectivelyVisible);
+            Assert.False(Named("BrowserTools").IsEffectivelyVisible);
+            Assert.False(Named("BrowserTabsButton").IsEffectivelyVisible);
+            Assert.False(Named("BrowserInput").IsEffectivelyVisible);
+            Assert.True(Named("BrowserViewport").Bounds.Height > 300);
+            Assert.True(shell.IsFilePreviewBeside);
+            Click("BrowserEditAddress");
+            await WaitAsync(() => Named("DesktopBrowserAddress").IsFocused, "the inline address field");
+            Assert.False(shell.IsModalSheetPresented);
+            window.KeyTextInput("file:///not-a-web-page");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.NotEmpty(shell.Chat.LiveBrowser!.AddressError!);
+            Click("BrowserReturnButton");
+            await WaitAsync(() => !tab.HasLiveView && shell.Chat.Workspace is { IsRead: true }, "the Workspace");
+            Assert.True(shell.Chat.Workspace!.Overview.HasBrowser);
+            Assert.Equal("Keep my draft", shell.Chat.PromptText);
+            Assert.Same(other, host.Main.ChatVM.CurrentChat);
+            Assert.Empty(viewer.Main.ChatVM.ChatBrowserServices);
+        }
+        finally { window.Close(); }
+
+        Control Named(string name) => remote.GetVisualDescendants().OfType<Control>().Single(c => c.Name == name);
+        void Click(string name)
+        {
+            window.UpdateLayout();
+            var control = Named(name);
+            Assert.True(control.IsEffectivelyVisible && control.IsEffectivelyEnabled, name);
+            var at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+        }
+    });
+
+    [Fact]
+    public Task HubBrowserUsesTheDesktopTunnelForTheTicketAndUpgradeOnlyAfterConsent() => RunAsync(async rig =>
+    {
+        const string origin = "https://lumi-0123456789abcdef0123456789abcdef-47653.uks1.devtunnels.ms";
+        var host = (RemoteDevTunnelHost)typeof(LumiRemoteServer)
+            .GetField("_devTunnel", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Server)!;
+        rig.DataStore.Data.Settings.RemoteUseDevTunnel = true;
+        typeof(RemoteDevTunnelHost).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(host, new RemoteDevTunnelState(Origin: "https://short-name-47653.uks1.devtunnels.ms"));
+
+        var chat = new Chat { Title = "Live page" };
+        rig.DataStore.Data.Chats.Add(chat);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        var tab = rig.Main.ChatVM.GetOrCreateBrowserService(chat.Id);
+        var transport = new HubDevTunnel(origin, _ => Task.FromResult(new HubDevTunnel.Grant(
+            new RemoteTunnelAccess { Token = "fixture", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
+            _ => Task.CompletedTask)), new TestTunnelGateway(rig.BaseUrl));
+        var client = new LumiRemoteClient("laptop", "Laptop", transport) { IsDesktop = true };
+        await using var shell = new MobileShellViewModel(client, store: new MobileSettingsStore(NewTempDir()));
+        Assert.True((await client.PairAsync(origin, rig.Server.BeginComputerPairing(), default)).Ok);
+        Assert.True((await client.HelloAsync(origin, default))!.IsPaired);
+        shell.Chat.Reset(chat.Id, chat.Title);
+        shell.Chat.ApplyStatus(RemoteProjector.BuildStatus(rig.DataStore, rig.Main.ChatVM, chat));
+        Assert.True(shell.Chat.HasBrowser);
+        shell.Chat.OpenLiveBrowserCommand.Execute(null);
+        var browser = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+        await WaitAsync(() => browser.HasError, "the host to require browser permission");
+        Assert.Contains("Settings", browser.Error);
+        Assert.False(tab.HasLiveView);
+
+        var settings = rig.Main.SettingsVM;
+        settings.RefreshRemoteState(DateTimeOffset.UtcNow);
+        await settings.ToggleRemoteBrowserCommand.ExecuteAsync(Assert.Single(settings.RemoteDevices));
+        Assert.True(Assert.Single(settings.RemoteDevices).AllowLiveBrowser);
+        browser.RetryCommand.Execute(null);
+        await WaitAsync(() => browser.HasTabs || browser.HasError, "the desktop tunnel's browser upgrade");
+        Assert.True(browser.HasTabs, browser.Error);
+        Assert.True(tab.HasLiveView);
+        Assert.Equal(tab.ActiveTabId, browser.State.TabId);
+        await settings.ToggleRemoteBrowserCommand.ExecuteAsync(Assert.Single(settings.RemoteDevices));
+        await WaitAsync(() => !tab.HasLiveView && browser.HasError, "the host to stop sharing immediately");
+        Assert.Empty(browser.State.Tabs);
+    });
+#endif
 
     [Fact]
     public Task HubTunnelCarriesPairingEventsCommandsAndUploadsWithoutSharingTheGatewayGrant() => RunAsync(async host =>
@@ -2747,6 +2859,11 @@ public sealed class RemoteEndToEndTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Assert.Equal("tunnel fixture", Assert.Single(request.Headers.GetValues("X-Tunnel-Authorization")));
+            if (request.RequestUri!.Scheme == "wss")
+            {
+                Assert.Equal(RemoteProtocol.Routes.BrowserLive, request.RequestUri.AbsolutePath);
+                Assert.False(request.Headers.Contains(RemoteProtocol.DeviceTokenHeader));
+            }
             request.Headers.Remove("X-Tunnel-Authorization");
             request.RequestUri = new Uri(address + request.RequestUri!.PathAndQuery);
             return base.SendAsync(request, ct);

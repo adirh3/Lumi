@@ -841,12 +841,12 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Voir 1 discussion</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Voir {0:N0} discussions</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Navigateur en direct</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>Sur votre PC, ouvrez Paramètres → Appareils et autorisez cet appareil à accéder au navigateur. Réessayez ensuite.</value></data>
-  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Navigateur indisponible. Vérifiez que l’onglet est ouvert et qu’aucun autre téléphone ne l’affiche.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>Sur le PC qui partage l’onglet, ouvrez Paramètres → Appareils → Accès à cet ordinateur. Autorisez cet appareil à accéder au navigateur, puis réessayez.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Vérifiez que la discussion a toujours un onglet ouvert et qu’aucun autre appareil ne l’affiche.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>La vue en direct a pris fin. Vérifiez la page avant de répéter une action.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Connexion à l’onglet…</value></data>
   <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Continuez sur le PC pour voir cette page ou répondre au navigateur.</value></data>
-  <data name="LiveBrowserLive" xml:space="preserve"><value>En direct du PC</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>En direct de {0}</value></data>
   <data name="LiveBrowserWatching" xml:space="preserve"><value>Suivi de Lumi</value></data>
   <data name="LiveBrowserTake" xml:space="preserve"><value>Prendre la main</value></data>
   <data name="LiveBrowserWaiting" xml:space="preserve"><value>Fin de l’étape en cours…</value></data>
@@ -867,7 +867,7 @@
   <data name="LiveBrowserGo" xml:space="preserve"><value>Aller</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Choisir une option</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Cette liste est trop longue pour être affichée ici. Choisissez une option sur votre PC.</value></data>
-  <data name="LiveBrowserPick" xml:space="preserve"><value>Touchez un élément ou tracez une zone.</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Sélectionnez un élément ou tracez une zone.</value></data>
   <data name="KeepChatsTitle" xml:space="preserve"><value>Garder vos conversations sur ce téléphone ?</value></data>
   <data name="KeepChatsText" xml:space="preserve"><value>Vos conversations récentes s’ouvrent aussitôt, et vous pouvez les lire et écrire des brouillons même quand {0} est injoignable. Elles sont stockées uniquement dans cette application, et supprimées quand vous déconnectez l’ordinateur.</value></data>
   <data name="KeepChatsAction" xml:space="preserve"><value>Garder les conversations sur ce téléphone</value></data>

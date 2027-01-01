@@ -59,6 +59,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private static readonly object MarkdownImageCacheSync = new();
 
     private readonly HttpClient _http;
+    private readonly HttpMessageHandler _transport;
     internal PhoneDevTunnel? PhoneTunnel { get; }
     private readonly SemaphoreSlim _streamGate = new(1, 1);
     private readonly SemaphoreSlim _transcriptGate = new(1, 1);
@@ -143,10 +144,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         _time = time ?? TimeProvider.System;
         Stats = new RemoteTransportStats(_time);
 
-        var transport = handler ?? MobilePlatformServices.PhoneTunnels?.CreateHandler() ?? CreateDefaultHandler();
-        PhoneTunnel = transport as PhoneDevTunnel;
+        _transport = handler ?? MobilePlatformServices.PhoneTunnels?.CreateHandler() ?? CreateDefaultHandler();
+        PhoneTunnel = _transport as PhoneDevTunnel;
         _http = new HttpClient(
-            new RouteGuardHandler(transport, _routeVerifier, Stats),
+            new RouteGuardHandler(_transport, _routeVerifier, Stats),
             disposeHandler: true);
 
         // The SSE response never completes, so the overall timeout has to be infinite; per-request

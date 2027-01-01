@@ -377,13 +377,18 @@
         </Grid>
 
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" Height="28">
-          <Button x:Name="BackButton"
-                  Classes="subtle browser-chrome-button"
-                  ToolTip.Tip="{loc:Str Browser_Back}"
-                  AutomationProperties.Name="{loc:Str Browser_Back}"
-                  Click="OnBackClick">
-            <PathIcon Data="{x:Static vm:WorkspaceIcons.ChevronBack}" />
-          </Button>
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button x:Name="BackButton"
+                    Classes="subtle browser-chrome-button"
+                    ToolTip.Tip="{loc:Str Browser_Back}"
+                    AutomationProperties.Name="{loc:Str Browser_Back}"
+                    Click="OnBackClick">
+              <PathIcon Data="{x:Static vm:WorkspaceIcons.ChevronBack}" />
+            </Button>
+            <Button x:Name="ForwardButton" IsVisible="False" Classes="subtle browser-chrome-button">
+              <PathIcon Data="{x:Static vm:WorkspaceIcons.ChevronBack}" RenderTransform="rotate(180deg)" />
+            </Button>
+          </StackPanel>
           <Button x:Name="RefreshButton" Grid.Column="1"
                   Classes="subtle browser-chrome-button" Margin="2,0,0,0"
                   ToolTip.Tip="{loc:Str Browser_Refresh}"
@@ -402,6 +407,7 @@
                         Foreground="{DynamicResource Brush.TextTertiary}"
                         Data="{x:Static vm:WorkspaceIcons.Browser}" />
               <TextBlock x:Name="UrlText" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"
+                         FlowDirection="LeftToRight" HorizontalAlignment="Left"
                          FontSize="{DynamicResource Font.SizeCaption}"
                          Foreground="{DynamicResource Brush.TextTertiary}"
                          TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"><Run Foreground="{DynamicResource Brush.TextPrimary}" FontWeight="Medium" /><Run Text="about:blank" /></TextBlock>

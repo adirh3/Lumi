@@ -78,7 +78,7 @@ public sealed partial class ChatWorkspaceViewModel : ObservableObject
         if (Page is not null && Page != _chat.StrategyPage)
             ShowPage(_chat.StrategyPage);
         ShowPlan();
-        Overview.HasBrowser = _chat.HasBrowser;
+        ShowBrowserFromChat();
         if (ChatId != Guid.Empty)
             _card.Open();
     }
@@ -130,16 +130,20 @@ public sealed partial class ChatWorkspaceViewModel : ObservableObject
             case nameof(MobileChatViewModel.PlanContent):
                 ShowPlan();
                 break;
-            case nameof(MobileChatViewModel.HasBrowser):
-                Overview.HasBrowser = _chat.HasBrowser;
+            case nameof(MobileChatViewModel.HasBrowser) or nameof(MobileChatViewModel.AwaitsPc):
+                ShowBrowserFromChat();
                 break;
             case nameof(MobileChatViewModel.IsWorking) or nameof(MobileChatViewModel.IsConnected):
+                if (!_chat.IsConnected)
+                    ShowBrowserFromChat();
                 _card.AskAgain();
                 break;
         }
     }
 
     private void ShowPlan() => Overview.SetPlan(_chat.HasPlan ? Strings.LocalizeMobileTruncation(_chat.PlanContent) : null);
+
+    private void ShowBrowserFromChat() => Overview.HasBrowser = _chat.HasBrowser && !_chat.AwaitsPc;
 
     private void OpenPage(WorkspaceCategory page, GitFileChangeViewModel? file)
     {
@@ -151,8 +155,8 @@ public sealed partial class ChatWorkspaceViewModel : ObservableObject
             case WorkspaceCategory.Changes:
                 _ = _chat.OpenGitChangesAsync(file?.RelativePath);
                 break;
-            case WorkspaceCategory.Browser:
-                _chat.OpenLiveBrowserCommand.Execute(null);
+            case WorkspaceCategory.Browser when _chat.Workspace == this && Overview.HasBrowser:
+                _chat.ShowLiveBrowser();
                 break;
         }
     }
@@ -204,6 +208,8 @@ public sealed partial class ChatWorkspaceViewModel : ObservableObject
         if (listed.Plan is { } plan)
             _chat.PlanContent = plan;
         _chat.SetHasBrowser(listed.HasBrowser);
+        // A full-screen Workspace gets its own live answer while the transcript underneath stays unconfirmed.
+        Overview.HasBrowser = _chat.HasBrowser;
         _chat.ApplyStrategy(listed.Strategy);
 
         if (listed.Agents is not null)

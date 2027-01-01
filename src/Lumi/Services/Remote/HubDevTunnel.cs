@@ -233,7 +233,10 @@ internal sealed class HubDevTunnel : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (request.RequestUri?.GetLeftPart(UriPartial.Authority) != _origin)
+        var uri = request.RequestUri;
+        if (uri is { Scheme: "wss", AbsolutePath: RemoteProtocol.Routes.BrowserLive })
+            uri = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps }.Uri;
+        if (uri?.GetLeftPart(UriPartial.Authority) != _origin)
             throw new HttpRequestException(Loc.Get("Remote_DevTunnelInvalidResponse"));
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -246,8 +249,8 @@ internal sealed class HubDevTunnel : DelegatingHandler
                 _grant = grant = await _issue(ct).ConfigureAwait(false);
                 Recent?.Remember(_origin, grant);
             }
-            else if (current is null || request.RequestUri.AbsolutePath is RemoteProtocol.Routes.Events
-                         or RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Pair)
+            else if (current is null || uri.AbsolutePath is RemoteProtocol.Routes.Events
+                         or RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Pair or RemoteProtocol.Routes.BrowserTicket)
             {
                 // The first request may be a page read. Check the owner before any reuse by a new client.
                 await grant.VerifyOwner(ct).ConfigureAwait(false);

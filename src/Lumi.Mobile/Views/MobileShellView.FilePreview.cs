@@ -25,6 +25,9 @@ namespace Lumi.Mobile.Views;
 /// </summary>
 public partial class MobileShellView
 {
+    /// <summary>A desktop window supplies its own tab strip and location bar above the live page.</summary>
+    public Func<LiveBrowserViewModel, Control>? DesktopBrowserChromeFactory { get; set; }
+
     private static readonly TimeSpan PreviewOpenDuration = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan PreviewCloseDuration = TimeSpan.FromMilliseconds(230);
 
@@ -179,7 +182,9 @@ public partial class MobileShellView
 
         _shownPreview = content;
         if (!ReferenceEquals(content.Browser, previous.Browser))
-            Build("LiveBrowserHost", content.Browser is null ? null : new LiveBrowserView { Name = "LiveBrowserPane", DataContext = content.Browser });
+            Build("LiveBrowserHost", content.Browser is { } browser
+                ? new LiveBrowserView(DesktopBrowserChromeFactory?.Invoke(browser)) { Name = "LiveBrowserPane", DataContext = browser }
+                : null);
         if (!ReferenceEquals(content.Page, previous.Page))
             Build("ChatPageHost", content.Page is null ? null : new ChatPageView { DataContext = content.Page });
         // What replaces one still settling waits for the pane to land as well.

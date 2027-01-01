@@ -42,7 +42,7 @@ public partial class BrowserView
     private BrowserSiteKind? _shownUrlKind;
     private (bool Left, bool Right, double Width) _tabStripFades;
 
-    private bool AnimationsEnabled => _dataStore?.Data.Settings.ShowAnimations != false;
+    private bool AnimationsEnabled => _dataStore?.Data.Settings.ShowAnimations ?? !UIMotion.GetIsOff(this);
 
     private sealed class TabChip(string id, Border root, Button select, TextBlock title,
         Border badge, TextBlock badgeLetter, PathIcon glyph)
@@ -117,12 +117,12 @@ public partial class BrowserView
     /// <summary>Brings the strip in line with the service's tabs, keeping each tab's controls for
     /// as long as the tab is open: a title or address change never rebuilds the strip under the
     /// pointer (and its tooltip).</summary>
-    private void UpdateTabs()
+    private void UpdateTabs(IReadOnlyList<BrowserTabInfo>? tabs = null)
     {
-        if (_tabsPanel is null || _browserService is null)
+        tabs ??= _browserService?.Tabs;
+        if (_tabsPanel is null || tabs is null)
             return;
 
-        var tabs = _browserService.Tabs;
         var animate = _tabChips.Count > 0 && AnimationsEnabled;
         var open = tabs.Select(tab => tab.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var closed in _tabChips.Values.Where(chip => !open.Contains(chip.Id)).ToArray())

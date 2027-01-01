@@ -80,6 +80,8 @@ public sealed class MobileLocalizationTests
                 Assert.Equal(title, sheet.Title);
                 Assert.Contains(title, ChatSessionStrings.Get("HubPair"));
                 Assert.Contains(title, ChatSessionStrings.Get("LiveBrowserPermission"));
+                using var browser = new LiveBrowserViewModel(Guid.NewGuid(), shell, static () => { }, null);
+                Assert.Equal(language == "he" ? "בשידור חי מ־My PC" : "Live from My PC", browser.Status);
                 Assert.Equal(direction, sheet.FlowDirection);
                 Assert.Equal(direction, sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet").FlowDirection);
                 Assert.Equal(missing, sheet.GetVisualDescendants().OfType<Expander>().Single().Header);

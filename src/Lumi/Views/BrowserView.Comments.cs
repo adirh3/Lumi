@@ -82,6 +82,11 @@ public partial class BrowserView
 
     private void OnCommentToggle(object? sender, RoutedEventArgs e)
     {
+        if (_liveBrowser is { } live)
+        {
+            live.TogglePickCommand.Execute(null);
+            return;
+        }
         ShowBrowserError(null);
         RenderComments();
     }
