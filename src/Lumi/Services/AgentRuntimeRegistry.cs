@@ -68,6 +68,7 @@ internal sealed class AgentRuntimeRegistry
         {
             AgentCatalog.Claude => ClaudeCode.Create(command, host),
             AgentCatalog.Gemini => AntigravityCli.Create(command, host),
+            AgentCatalog.Grok => GrokBuild.Create(command, host),
             _ => new AcpAgentService(command, [.. connection.Arguments])
             {
                 // Most agents call the mode in which they ask by this name.

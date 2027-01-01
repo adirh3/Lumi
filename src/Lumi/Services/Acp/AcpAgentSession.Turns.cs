@@ -337,6 +337,8 @@ internal sealed partial class AcpAgentSession
                     }
                 });
             }
+            else if (answer["_meta"] is JsonObject meta && _owner.ReadUsageMetadata?.Invoke(meta, _model?.Current ?? "") is { } reported)
+                Emit(new AssistantUsageEvent { Data = reported });
             // A steered agent answers the earlier prompt at once, and goes on with the newer message.
             if (turn.Steers.TryDequeue(out var steer))
                 turn.Story.TakeIn(steer);

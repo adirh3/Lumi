@@ -28,6 +28,9 @@ internal sealed record AcpToolCall(string Name, JsonObject Arguments, string? Ti
     /// <summary>Its connector says it changes nothing.</summary>
     public bool IsReadOnly { get; init; }
 
+    /// <summary>A read that can include files below the path it names.</summary>
+    public bool MayReadFolder { get; init; } = Name is "grep" or "glob";
+
     /// <summary>A file it changes in a way Lumi has no words for, so that the rules for that file still hold.</summary>
     public string? ChangedPath { get; init; }
 

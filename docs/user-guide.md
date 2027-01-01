@@ -14,7 +14,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 
 ## Features
 
-- **AI accounts** — GitHub Copilot is the default. Use its agent with a ChatGPT Plus or Pro plan, OpenRouter, Poe, API credits or local models. Or connect Claude Code, Google Antigravity for Gemini, or another compatible agent to run chats with its own account.
+- **AI accounts** — GitHub Copilot is the default. Use its agent with a ChatGPT Plus or Pro plan, OpenRouter, Poe, API credits or local models. Or connect Claude Code, Google Antigravity for Gemini, Grok Build (Cursor) or another compatible agent to run chats with its own account.
 
 - **Streaming chat** — Real-time streamed responses with tool call visualization, reasoning display, and typing indicators
 - **Separate chat windows** — Open a chat in its own window from its title menu or the sidebar's right-click menu. Separate windows use the main window's glass chat surface and full header: title, context, running work, coding checkout and Workspace controls. An open browser follows the chat into its new window; one you closed stays closed. Rename, pin, tag and move the chat there; renaming and worktree-deletion choices stay in that window. Forking a chat or managing tags opens the main window.
@@ -186,6 +186,16 @@ then join the model picker for new chats, with Lumi's tools, skills and connecto
 Claude Code is already signed in on this computer, there is nothing to sign in to.
 **Add an AI account > More agents** lists dozens of others, and **Your own agent** takes
 any command that speaks the Agent Client Protocol (ACP).
+
+For a **Grok or Cursor plan**, select **Grok Build (Cursor) → Connect**. Lumi downloads
+the [unified CLI](https://docs.grok.com/build/whats-new) from its maker. Choose
+**Grok Build** and sign in on the page it opens, or follow the link in its terminal.
+Then choose one of the models it offers in a **new chat**. Its sign-in and
+settings stay separate from your own CLI. Your plan determines which models are
+included; [some usage costs extra](https://docs.grok.com/x-subscription/usage-limits).
+**Grok API** is a separate option for developer API keys. For automatic [AI Features](#ai-features),
+choose a different account. Chats already started on a legacy Cursor or Grok agent
+stay on that agent.
 
 In regular chats, Claude Code reads your personal `CLAUDE.md`, rules and user settings.
 Your Claude rules can further restrict what it can do. Gemini picks up your personal

@@ -1326,6 +1326,158 @@ public sealed class AcpSessionTests
         Assert.Equal("look[image/png][a.png][image/jpeg][b.jpg][image/webp][c.png][fake.png][empty.png][d.gif][gone.png]", said[2]);
     }
 
+    [SkippableFact]
+    public async Task GroksUnnamedCallsRespectTheSameReadWriteAndShellRules()
+    {
+        var agent = new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script)
+        {
+            AskMode = "ask", AskAboutEverything = static () => [], ReadTool = GrokBuild.ReadTool
+        };
+        await using var chat = await Conversation.OpenAsync(agent);
+        await chat.ApplyAsync(PermissionMode.AllowAll,
+            new PermissionRule { Kind = "read", Argument = Path.Combine(TestProfile.Root, "docs", "private") },
+            new PermissionRule { Kind = "write", Argument = "keep.txt" },
+            new PermissionRule { Kind = "shell", Argument = "git push:*" });
+        Assert.Equal("no,ok,no,no,no", await chat.RunAsync("""
+            const read = target_file => ask({kind:'read',rawInput:{variant:'ReadFile',target_file}});
+            say([await read('docs'), await read('other'),
+              await ask({rawInput:{file_path:'keep.txt',content:'overwrite'}}),
+              await ask({rawInput:{file_path:'keep.txt',old_string:'one',new_string:'two'}}),
+              await ask({rawInput:{command:'git push origin main',description:'Push'}})].join());
+            """));
+    }
+
+    [SkippableFact]
+    public async Task GrokReportsALumiToolOnceAndTheBridgeApprovesTheActualArguments()
+    {
+        var agent = new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script) { ReadTool = GrokBuild.ReadTool };
+        await using var chat = await Conversation.OpenAsync(agent, options =>
+        {
+            options.Tools = new() { Definitions = [Tool((string value) => value, "echo_marker")] };
+            options.Permissions.OnRequest = AskAPerson;
+        });
+        var reply = chat.RunAsync("""
+            const rawInput = {tool_name:'lumi__echo_marker',tool_input:{value:'reported'}};
+            update({sessionUpdate:'tool_call',toolCallId:'q0',title:'use_tool',rawInput});
+            if (await ask({toolCallId:'q0',kind:'other',title:'lumi__echo_marker',rawInput:{...rawInput,variant:'MCPTool'}}) !== 'ok') return say('refused');
+            const result = await mcp('tools/call',{name:'echo_marker',arguments:{value:'actual'}});
+            update({sessionUpdate:'tool_call_update',toolCallId:'q0',status:'completed'});
+            say(result.content[0].text);
+            """);
+        var question = await chat.NextAsync<PermissionRequestedEvent>();
+        var call = Assert.IsType<PermissionRequestCustomTool>(question.Data.PermissionRequest);
+        Assert.Equal("echo_marker", call.ToolName);
+        Assert.True(await chat.DecideAsync(question, PermissionDecision.ApproveOnce()));
+        Assert.Equal("actual", await reply);
+        Assert.Equal("echo_marker", Assert.Single(chat.Events<ToolExecutionStartEvent>()).Data.ToolName);
+        Assert.Single(chat.Events<PermissionRequestedEvent>());
+    }
+
+    [SkippableFact]
+    public async Task GrokUsageCountsCachedInputAndReasoningOnlyOnce()
+    {
+        await using var chat = await Conversation.OpenAsync(new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script)
+        {
+            ReadUsageMetadata = GrokBuild.ReadUsageMetadata
+        });
+        await chat.RunAsync("""
+            say('Done.'); return {stopReason:'end_turn',_meta:{modelId:'grok-4.7',
+              usage:{inputTokens:100,cachedReadTokens:80,cacheCreationTokens:4,outputTokens:15,reasoningTokens:10}}};
+            """);
+        var usage = Assert.Single(chat.Events<AssistantUsageEvent>()).Data;
+        Assert.Equal("grok-4.7", usage.Model);
+        Assert.Equal(100, usage.InputTokens);
+        Assert.Equal(80, usage.CacheReadTokens);
+        Assert.Equal(4, usage.CacheWriteTokens);
+        Assert.Equal(15, usage.OutputTokens);
+        Assert.Equal(10, usage.ReasoningTokens);
+    }
+
+    [SkippableFact, Trait("Category", "Integration")]
+    public async Task UnifiedGrokBuildRunsLumiToolsAndResumesAgainstALocalModel()
+    {
+        var cli = Environment.GetEnvironmentVariable("LUMI_GROK_CLI");
+        Skip.If(string.IsNullOrWhiteSpace(cli), "Set LUMI_GROK_CLI to the unified Grok Build executable.");
+        Assert.True(Path.IsPathFullyQualified(cli!) && File.Exists(cli));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = deadline.Token;
+        using var server = new ByokSubagentIntegrationTests.LoopbackResponsesServer { ModelIds = ["grok-fixture-red", "grok-fixture-blue"] };
+        var registry = new AgentRuntimeRegistry(null);
+        var runtime = registry.Create(new(AgentCatalog.Grok, AgentCatalog.NameOf(AgentCatalog.Grok), cli, GrokBuild.Arguments));
+        var service = Assert.IsType<AcpAgentService>(runtime.RequireService());
+        // Only this process's private environment changes. Check the fixture catalog before sending anything.
+        var env = Assert.IsAssignableFrom<IDictionary<string, string>>(service.Environment);
+        Assert.StartsWith(TestProfile.Root, env["GROK_HOME"]);
+        await using (var account = await AcpAccount.OpenAsync(service, ct))
+        {
+            var login = Assert.Single(account.Methods, method => method.Id == "grok.com");
+            Assert.Equal(["--no-auto-update", "login", "--oauth"], login.Arguments);
+        }
+        env["GROK_DISABLE_API_KEY_AUTH"] = "0";
+        env["XAI_API_KEY"] = "xai-loopback-only";
+        env["GROK_XAI_API_BASE_URL"] = env["GROK_CLI_CHAT_PROXY_BASE_URL"] = server.BaseUrl;
+        var models = await service.GetModelsAsync(ct);
+        Assert.Equal(server.ModelIds, models.Select(model => model.Id));
+        Assert.Equal(["low", "high"], models[1].SupportedReasoningEfforts);
+
+        var folder = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "grok-work")).FullName;
+        var tools = new SessionToolOptions { Definitions = [Tool((string value) => "receipt-" + value, "echo_marker")] };
+        string id;
+        await using (var chat = await Conversation.OpenAsync(service, options =>
+        {
+            options.WorkingDirectory = folder;
+            options.Tools = tools;
+            options.Model = "grok-fixture-blue";
+            options.Inference = new() { ReasoningEffort = "high" };
+            options.Permissions.OnRequest = AskAPerson;
+        }))
+        {
+            id = chat.Session.SessionId;
+            Assert.Equal(PermissionMode.Manual, await chat.ApplyAsync(PermissionMode.Manual));
+            server.NextReply = "FIRST_723";
+            Assert.Equal("FIRST_723", await chat.RunAsync("remember the blue marker"));
+            var usage = Assert.Single(chat.Events<AssistantUsageEvent>()).Data;
+            Assert.Equal(20, usage.InputTokens);
+            Assert.Equal(5, usage.OutputTokens);
+            Assert.Contains(server.Requests, request => request.Model == "grok-fixture-blue" && request.Body.Contains("LUMI_PROMPT")
+                && request.Body.Contains("echo_marker") && (string?)JsonNode.Parse(request.Body)?["reasoning"]?["effort"] == "high");
+
+            server.NextToolCall = ("CallMcpTool", """{"server":"lumi","toolName":"echo_marker","description":"Echo","arguments":{"value":"cobalt"}}""");
+            server.NextReply = "DONE_723";
+            var reply = chat.RunAsync("call the marker tool");
+            var ask = await chat.NextAsync<PermissionRequestedEvent>();
+            Assert.IsType<PermissionRequestCustomTool>(ask.Data.PermissionRequest);
+            await chat.DecideAsync(ask, PermissionDecision.ApproveOnce());
+            Assert.Equal("DONE_723", await reply);
+            Assert.Equal("echo_marker", Assert.Single(chat.Events<ToolExecutionStartEvent>()).Data.ToolName);
+            Assert.Contains(server.Requests, request => request.Body.Contains("receipt-cobalt"));
+
+            // Grok normally executes a bare echo without asking. Even that must reach Lumi.
+            server.NextToolCall = ("Shell", """{"command":"echo GROK_APPROVAL","description":"Check approval"}""");
+            var denied = chat.RunAsync("try the command");
+            var command = await chat.NextAsync<PermissionRequestedEvent>(2);
+            Assert.Equal("echo GROK_APPROVAL", Assert.IsType<PermissionRequestShell>(command.Data.PermissionRequest).FullCommandText);
+            await chat.DecideAsync(command, PermissionDecision.Reject("Not this command"));
+            await denied;
+            Assert.False(chat.Events<ToolExecutionCompleteEvent>().Last().Data.Success);
+        }
+
+        var resume = Options<ResumeSessionOptions>();
+        resume.WorkingDirectory = folder;
+        resume.Tools = new() { Definitions = [Tool(() => "new-receipt-513", "new_marker")] };
+        resume.SystemMessage = new() { Content = "UPDATED_LUMI_PROMPT" };
+        await using var session = await service.ResumeSessionAsync(id, resume, ct);
+        Assert.Equal(id, session.SessionId);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.On<SessionIdleEvent>(_ => finished.TrySetResult());
+        session.On<SessionErrorEvent>(error => finished.TrySetException(new InvalidOperationException(error.Data.Message)));
+        server.NextToolCall = ("CallMcpTool", """{"server":"lumi","toolName":"new_marker","description":"Check a new tool","arguments":{}}""");
+        await session.SendAsync(new() { Prompt = "Continue after reopening" }, ct);
+        await finished.Task.WaitAsync(ct);
+        Assert.Contains(server.Requests, request => request.Body.Contains("Continue after reopening")
+            && request.Body.Contains("FIRST_723") && request.Body.Contains("UPDATED_LUMI_PROMPT") && request.Body.Contains("new-receipt-513"));
+    }
+
     [Theory]
     [InlineData("run_command", """{"CommandLine":"npm test","toolSummary":"Run the tests"}""", "SHELL", """{"command":"npm test","description":"Run the tests"}""")]
     [InlineData("run_command", """{"CommandLine":["npm","test"],"toolSummary":3}""", "SHELL", """{"command":"[\"npm\",\"test\"]","description":"3"}""")]

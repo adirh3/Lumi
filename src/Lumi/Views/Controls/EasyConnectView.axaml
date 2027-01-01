@@ -295,7 +295,7 @@
       </Border>
     </StackPanel>
 
-    <!-- ═══ Claude, Gemini and the other agents: offered or connected in the same place ═══ -->
+    <!-- ═══ Agents: offered or connected in the same place ═══ -->
     <ItemsControl x:Name="AgentRows" ItemsSource="{Binding Agents.Rows}" IsVisible="{Binding Agents, Converter={x:Static ObjectConverters.IsNotNull}}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:AgentRow">

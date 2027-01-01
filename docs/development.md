@@ -204,7 +204,7 @@ option, event and result types.
   stored conversation as in any other chat (`BuildSessionReplayAsync`).
 - A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
   agent only in a project the user shared, and only if the agent asks before it reads as
-  well (`ChatViewModel.CanServePrograms`): Claude and Gemini do. Without a project such a
+  well (`ChatViewModel.CanServePrograms`): Claude, Gemini and Grok Build do. Without a project such a
   chat has no tools but its own, and an agent's can't be taken away, so it stays on
   `PreferredModel`.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
@@ -285,7 +285,7 @@ agent, skill or connector. A CLI's ends with its process (`KeepsWorkOnReopen`), 
 the next message waits for the sub-agents first, with **Send now** to stop them. It
 doesn't wait for commands the agent left running, which end then.
 
-**Connecting agents.** Settings → AI & Models and the welcome tour offer Claude, Gemini,
+**Connecting agents.** Settings → AI & Models and the welcome tour offer Claude, Gemini, Grok Build (Cursor),
 the rest of the public [ACP registry](https://agentclientprotocol.com) and any command of
 the user's own. `AgentConnectViewModel` leads through it, beside the model accounts of
 `EasyConnectView`.
@@ -297,7 +297,7 @@ the user's own. `AgentConnectViewModel` leads through it, beside the model accou
   releases.
 - `AcpAccount` asks the agent who is signed in and offers the ways to sign in that it
   names, on its maker's page or in a terminal. Terminal methods append their arguments
-  and login environment to that launch only, including the manual terminal command
+  (or use a standalone `TerminalLogin` command) and login environment to that launch only, including the manual terminal command
   on Linux. Lumi reopens the agent to check the result, since it may have read the
   account only when it started.
 - What is connected is saved in `UserSettings.Agents`. `AgentRuntimeRegistry` makes the
@@ -307,7 +307,7 @@ the user's own. `AgentConnectViewModel` leads through it, beside the model accou
 
 An agent works without any code for it, though one without a mode that asks (`default`)
 runs chats with Full access only. A profile is for one whose modes, tools or session
-settings need more than ACP says, as `ClaudeCode` and `AntigravityCli` do
+settings need more than ACP says, as `ClaudeCode`, `AntigravityCli` and `GrokBuild` do
 (`AgentRuntimeRegistry.Create`).
 
 **Personal configuration.** Only a chat with `EnableConfigDiscovery` and its delegated
@@ -359,6 +359,21 @@ into or out of Auto-review ends the CLI once no reply needs it (`Rest`). Sub-age
 on, and the next message or report opens the same conversation in a new process. A
 project that uses the sandbox can't run on it.
 
+**Grok Build (Cursor)** uses `agent:grok`, separate from both the `xai` API account
+and the old registry IDs `cursor` and `grok-build`. Only the Grok card reads the
+[unified CLI](https://docs.grok.com/build/whats-new) feed (`AgentCatalog.ReadGrokAsync`).
+The platform executable must match its published SHA-256. The CLI owns sign-in in
+Lumi's `grok-build` directory, not the user's CLI home. Its `grok login --oauth`
+command can show the link even when it can't open a browser. `GrokBuild` starts
+`grok agent --no-leader stdio` per session, with native delegation and questions
+off, in the normal `default` mode (`ask` is read-only). Its `config.toml` asks about
+reads, searches, commands, edits and connector calls so Lumi can apply its rules.
+Grok reports a folder search's approval as a read of the folder (`MayReadFolder`).
+The CLI keeps its initial `_meta.rules` on resume, so Lumi sends current instructions
+ahead of the first message on each open. Its `_meta.usage` reports full input and output
+totals, so `GrokBuild.ReadUsageMetadata` records cache and reasoning counts as parts of
+those totals, not extra tokens. No isolated AI helpers are advertised.
+
 Debug builds can test the real CLIs without an account or its quota.
 `--agents-on-copilot [model]` has a Copilot model (`gpt-6-luna` unless you name one)
 answer Claude and Gemini, through the SDK and Lumi's own sign-in, in their makers' API
@@ -375,7 +390,7 @@ dotnet run --project src\Lumi\Lumi.csproj -- --skip-onboarding --no-background-j
 `AcpSessionTests`, `AcpSubagentTests`, `AcpConnectorTests` and `AcpAgentTests` drive
 a scriptable local agent (`AcpPeer`, needs Node), and connectors on this computer
 that Lumi's real runtime opens and signs in to (`McpTestServer`). `AgentConnectTests`
-connects an agent from a registry of its own. Two opt-in checks use real CLIs:
+connects an agent from a registry of its own. These opt-in checks use real CLIs:
 
 ```powershell
 # A live conversation: instructions, skills, a connector, sub-agents, a picture, approvals, a question, a background command, steering, resume, My Lumi.
@@ -387,6 +402,10 @@ dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~ARea
 # The full GitHub Copilot CLI as an ACP agent, offline against a loopback model.
 $env:LUMI_COPILOT_ACP_CLI = (Get-Command copilot.exe -CommandType Application).Source
 dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~CopilotAcpIntegrationTests
+
+# Grok Build 2.x against a loopback model: model/effort, tools, command denial and resume.
+$env:LUMI_GROK_CLI = (Get-Command grok -CommandType Application).Source
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~UnifiedGrokBuildRunsLumiToolsAndResumesAgainstALocalModel
 ```
 
 Build from the repository root:

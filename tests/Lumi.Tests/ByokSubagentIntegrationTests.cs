@@ -562,6 +562,7 @@ public sealed class ByokSubagentIntegrationTests
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         public string BaseUrl { get; }
+        public string[]? ModelIds { get; init; }
         public string NextReply { get; set; } = "LOOPBACK_OK";
         public (string Name, string Arguments)? NextToolCall { get; set; }
         public Func<Task>? BeforeReply { get; set; }
@@ -596,6 +597,26 @@ public sealed class ByokSubagentIntegrationTests
 
                 try
                 {
+                    if (ctx.Request.HttpMethod == "GET" && ModelIds is { } models)
+                    {
+                        if (ctx.Request.Url?.AbsolutePath == "/v1/models")
+                        {
+                            var list = new JsonObject
+                            {
+                                ["object"] = "list", ["data"] = new JsonArray([.. models.Select(id => new JsonObject
+                                {
+                                    ["id"] = id, ["object"] = "model", ["owned_by"] = "fixture", ["created"] = 1,
+                                    ["reasoning_efforts"] = new JsonArray("low", "high")
+                                })])
+                            };
+                            ctx.Response.ContentType = "application/json";
+                            await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(list.ToJsonString()), _cts.Token);
+                        }
+                        else
+                            ctx.Response.StatusCode = 404;
+                        ctx.Response.Close();
+                        continue;
+                    }
                     using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
                     var rawBody = await reader.ReadToEndAsync(_cts.Token);
                     using var doc = JsonDocument.Parse(rawBody);

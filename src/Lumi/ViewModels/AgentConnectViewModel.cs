@@ -18,7 +18,7 @@ namespace Lumi.ViewModels;
 /// <summary>Where the setup of an agent is. <see cref="Ready"/> is also where a connected one is managed.</summary>
 public enum AgentStage { Offer, Command, Working, SignIn, Ready }
 
-/// <summary>An agent in the accounts list: Claude and Gemini from the start, any other once it is connected.</summary>
+/// <summary>An agent in the accounts list: the built-ins from the start, any other once it is connected.</summary>
 public sealed partial class AgentRow : ObservableObject
 {
     internal AgentRow(ProviderProfile profile, bool isConnected, bool isDefault, Action open)
@@ -52,19 +52,20 @@ public sealed class AgentSignInChoice
 }
 
 /// <summary>
-/// The agents chats can run on with an account of their own: Claude, Gemini and any other that speaks the Agent Client
+/// The agents chats can run on with an account of their own: Claude, Gemini, Grok Build and others that speak the Agent Client
 /// Protocol. All are set up the same way, in the accounts dialog: Lumi downloads the agent, the user signs in with its
 /// maker, and its models join the picker.
 /// </summary>
 public sealed partial class AgentConnectViewModel : ObservableObject, IDisposable
 {
     private const string Own = "own", More = "more";
-    private static readonly string[] BuiltIn = [AgentCatalog.Claude, AgentCatalog.Gemini];
+    private static readonly string[] BuiltIn = [AgentCatalog.Claude, AgentCatalog.Gemini, AgentCatalog.Grok];
     private readonly DataStore _store;
     private readonly AgentRuntimeRegistry _agents;
     private readonly AgentCatalog _catalog;
     private readonly Action<Uri> _openUrl;
     private IReadOnlyList<AgentOffer> _offers = [];
+    private AgentOffer? _grok;
     private CancellationTokenSource? _operation;
     private CancellationTokenSource _look = new();
     private TaskCompletionSource? _signedIn;
@@ -137,7 +138,7 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
     public bool CanCancel => IsWorkingStage || IsWaiting;
     public bool CanConnect => IsIdle && (IsCommand ? OwnCommand.Trim().Length > 0 : Offer?.Package is { Missing: null } || Offer is null);
 
-    private AgentOffer? Offer => _offers.FirstOrDefault(offer => offer.Id == _id);
+    private AgentOffer? Offer => _id == AgentCatalog.Grok ? _grok : _offers.FirstOrDefault(offer => offer.Id == _id);
     private ProviderProfile Profile => ProfileOf(_id);
     public string Name => _connection?.Name ?? Profile.Name;
     public string About => Profile.Description;
@@ -204,6 +205,7 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
         {
             Own => Loc.Get("AgentConnect_OwnAbout"), More => Loc.Get("AgentConnect_MoreAbout"),
             AgentCatalog.Claude => Loc.Get("AgentConnect_ClaudeAbout"), AgentCatalog.Gemini => Loc.Get("AgentConnect_GeminiAbout"),
+            AgentCatalog.Grok => Loc.Get("AgentConnect_GrokAbout"),
             // One of the user's own is its command. What another one is can only be told once the registry was read.
             _ => offer?.Description ?? (connection is { Version: null } own ? string.Join(' ', [Path.GetFileName(own.Command), .. own.Arguments]) : Loc.Get("AgentConnect_Method"))
         };
@@ -216,24 +218,36 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
             Hue: id switch { AgentCatalog.Claude => "#D97757", AgentCatalog.Gemini => "#0EA5E9", _ => null }) { About = about };
     }
 
-    /// <summary>Reads who else there is. Without a connection the two that Lumi knows are still offered.</summary>
-    internal async Task LoadOffersAsync(bool again = false)
+    /// <summary>Reads who else there is. The built-in agents are offered even before the registry answers.</summary>
+    internal Task LoadOffersAsync(bool again = false) => LoadOffersForAsync(null, again);
+
+    private async Task LoadOffersForAsync(string? id, bool again)
     {
-        if (_offers.Count > 0 && !again)
+        if (!again && (id == AgentCatalog.Grok ? _grok is not null : _offers.Count > 0))
             return;
         try
         {
-            await ReadOffersAsync(CancellationToken.None);
+            await ReadOffersAsync(id, CancellationToken.None);
         }
         catch (Exception ex)
         {
-            Trace.TraceWarning("[Agents] The registry can't be read: {0}", ex.Message);
+            Trace.TraceWarning("[Agents] The catalog for {0} can't be read: {1}", id ?? "ACP", ex.Message);
         }
     }
 
-    private async Task ReadOffersAsync(CancellationToken ct)
+    private async Task ReadOffersAsync(string? id, CancellationToken ct)
     {
-        _offers = await _catalog.ReadAsync(ct);
+        // Only contact Grok's feed when opening its own card, independently of the public registry.
+        if (id == AgentCatalog.Grok)
+            _grok = await _catalog.ReadGrokAsync(ct);
+        else
+        {
+            var offers = await _catalog.ReadAsync(ct);
+            // Keep older connections and their chats on the CLI they started with, including on reconnect.
+            _offers = [.. offers.Where(offer => offer.Id is not ("grok-build" or "cursor")
+                || _store.Data.Settings.Agents.Any(agent => agent.Id == offer.Id)
+                || _store.Data.Chats.Any(chat => chat.AgentRuntimeId == offer.Id))];
+        }
         if (_isDisposed)
             return;
         NotifyAgent();
@@ -275,7 +289,7 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
             Stage = id == Own ? AgentStage.Command : _connection is null ? AgentStage.Offer : AgentStage.Ready;
             NotifyAgent();
             // One that is connected can have a newer version since.
-            _ = LoadOffersAsync(again: IsReady);
+            _ = LoadOffersForAsync(id, again: IsReady);
             if (IsReady)
                 _ = LookAtAccountAsync(_look.Token);
         }
@@ -377,7 +391,7 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
 
         Stage = AgentStage.Working;
         Status = Loc.Get("AgentConnect_Looking");
-        await ReadOffersAsync(ct);
+        await ReadOffersAsync(_id, ct);
         var offer = Offer ?? throw new InvalidOperationException(Loc.Get("AgentConnect_NoBuild", Name));
         await CheckAsync(await _catalog.InstallAsync(offer, new Progress<(long Done, long? Total)>(ShowDownload), ct), ct);
     });

@@ -53,6 +53,9 @@ internal sealed class AcpAgentService : IAgentService
     /// <summary>Ways to sign in that the agent names, but that take what Lumi has no place for.</summary>
     public string[] UnofferedSignIns { get; init; } = [];
 
+    /// <summary>A sign-in that needs the CLI's own login command instead of its ACP subcommand.</summary>
+    public (string Method, string[] Arguments)? TerminalLogin { get; init; }
+
     /// <summary>The agent's mode that asks before every command, edit and connector call.</summary>
     public string? AskMode { get; init; }
 
@@ -89,6 +92,9 @@ internal sealed class AcpAgentService : IAgentService
 
     /// <summary>Reads the agent's own tools, by name and arguments; null for one it doesn't know.</summary>
     public Func<string, JsonObject, AcpToolCall?>? ReadTool { get; init; }
+
+    /// <summary>Reads prompt usage from the agent's metadata when the standard ACP usage field is absent.</summary>
+    public Func<JsonObject, string, AssistantUsageData?>? ReadUsageMetadata { get; init; }
 
     /// <summary>
     /// An argument the agent has its model add to a call, to say what it is for. The agent refuses it when a connector's tool
@@ -286,16 +292,22 @@ internal sealed class AcpAgentService : IAgentService
         return Process.Start(start) ?? throw new InvalidOperationException(Loc.Status_ConnectionFailedShort);
     }
 
+    internal string[]? SignInArguments(JsonNode method)
+    {
+        if (TerminalLogin is { } login && login.Method == (string?)method["id"])
+            return login.Arguments;
+        return (string?)method["type"] == "terminal"
+            ? [.. _arguments, .. (method["args"] as JsonArray ?? []).Select(static item => (string)item!)] : null;
+    }
+
     /// <summary>Runs the agent's command in a terminal the user sees. Null when that doesn't tell when the command is over.</summary>
-    /// <param name="arguments">What it takes besides its usual ones.</param>
     public Process? OpenTerminal(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? overrides)
     {
-        string[] all = [.. _arguments, .. arguments];
         var variables = (Environment?.AsEnumerable() ?? []).Concat(overrides?.AsEnumerable() ?? []);
         if (OperatingSystem.IsWindows())
         {
             // A console program that an app without a console starts has a window of its own.
-            var start = new ProcessStartInfo(_executable, all) { UseShellExecute = false };
+            var start = new ProcessStartInfo(_executable, arguments) { UseShellExecute = false };
             foreach (var (key, value) in variables)
                 start.Environment[key] = value;
             return Process.Start(start) ?? throw new InvalidOperationException(Loc.Status_ConnectionFailedShort);
@@ -305,7 +317,7 @@ internal sealed class AcpAgentService : IAgentService
         var script = Path.Combine(Path.GetTempPath(), $"lumi-sign-in-{Guid.NewGuid():N}.command");
         File.WriteAllText(script, string.Join('\n', ["#!/bin/sh", "rm -- \"$0\"",
             .. variables.Select(static item => $"export {Quote(item.Key + "=" + item.Value)}"),
-            $"exec {string.Join(' ', all.Prepend(_executable).Select(Quote))}", ""]));
+            $"exec {string.Join(' ', arguments.Prepend(_executable).Select(Quote))}", ""]));
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         string[][] terminals = OperatingSystem.IsMacOS() ? [["open", "-a", "Terminal"]]
             : [["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["konsole", "-e"], ["xfce4-terminal", "-x"], ["xterm", "-e"]];
