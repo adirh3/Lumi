@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Xml;
+using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Lumi.Models;
@@ -61,6 +64,8 @@ public static class WindowMaterials
         // The native macOS backend resets an already active hint to None if it is submitted again.
         if (!window.TransparencyLevelHint.SequenceEqual(hints))
             window.TransparencyLevelHint = hints;
+        if (OperatingSystem.IsMacOS())
+            MacFullScreenGlass.Apply(window, isEnabled: !solid);
 
         if (solid)
         {
@@ -75,5 +80,41 @@ public static class WindowMaterials
             SolidBackgrounds.Remove(window);
         }
         window.Background = Brushes.Transparent;
+    }
+
+    /// <summary>
+    /// Whether Lumi may read the user's wallpaper for its full-screen glass on macOS. The system asks the
+    /// user before an app opens files in these places, and going full screen must never bring that up.
+    /// </summary>
+    internal static bool CanReadWallpaper(string path, string home)
+    {
+        string[] asksFirst =
+        [
+            $"{home}/Desktop/", $"{home}/Documents/", $"{home}/Downloads/", $"{home}/Library/Containers/",
+            $"{home}/Library/Group Containers/", $"{home}/Library/Mobile Documents/",
+            $"{home}/Library/CloudStorage/", "/Volumes/",
+        ];
+        return !path.Contains(".photoslibrary/", StringComparison.OrdinalIgnoreCase)
+               && !asksFirst.Any(place => path.StartsWith(place, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Whether macOS's default wallpaper is the user's on every display and Space, by macOS's own settings
+    /// as XML. Their format isn't documented, so anything unexpected counts as no.
+    /// </summary>
+    internal static bool IsDefaultWallpaper(string? settings)
+    {
+        if (settings is null)
+            return false;
+
+        using var reader = XmlReader.Create(new StringReader(settings),
+            new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, IgnoreWhitespace = true });
+        var providers = XDocument.Load(reader).Descendants("key")
+            .Where(key => key.Value == "Provider" && !key.Ancestors().Any(IsScreenSaver))
+            .Select(key => (key.NextNode as XElement)?.Value)
+            .ToList();
+        return providers.Count > 0 && providers.All(provider => provider == "default");
+
+        static bool IsScreenSaver(XElement value) => (value.PreviousNode as XElement)?.Value == "Idle";
     }
 }

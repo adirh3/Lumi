@@ -60,6 +60,50 @@ public sealed class WindowMaterialsTests
             WindowMaterials.HintFor(UserSettings.WindowMaterialSolid, isMacOS: false));
     }
 
+    [Theory]
+    [InlineData("/System/Library/CoreServices/DefaultDesktop.heic", true)]
+    [InlineData("/Users/me/Pictures/lake.jpg", true)]
+    [InlineData("/Users/me/Desktop Pictures/lake.jpg", true)]
+    [InlineData("/Users/other/Desktop/lake.jpg", true)]
+    [InlineData("/Users/me/Desktop/lake.jpg", false)]
+    [InlineData("/Users/me/Documents/lake.jpg", false)]
+    [InlineData("/Users/me/downloads/lake.jpg", false)]
+    [InlineData("/Users/me/Library/Containers/com.example/lake.jpg", false)]
+    [InlineData("/Users/me/Library/Group Containers/example/lake.jpg", false)]
+    [InlineData("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/lake.jpg", false)]
+    [InlineData("/Users/me/Library/CloudStorage/OneDrive/lake.jpg", false)]
+    [InlineData("/Users/me/Pictures/Photos Library.photoslibrary/originals/lake.jpg", false)]
+    [InlineData("/Volumes/Camera/lake.jpg", false)]
+    public void FullScreenGlassReadsOnlyWallpapersMacOSOpensWithoutAsking(string path, bool expected)
+        => Assert.Equal(expected, WindowMaterials.CanReadWallpaper(path, "/Users/me"));
+
+    [Fact]
+    public void FullScreenGlassShowsTheDefaultWallpaperOnlyWhenItIsTheUsers()
+    {
+        var chosen = Choice("Linked", "default");
+        var moving = Choice("Desktop", "com.apple.wallpaper.choice.aerials");
+        Assert.True(IsDefault(chosen));
+        Assert.True(IsDefault(Choice("Desktop", "default") + Choice("Idle", "com.apple.wallpaper.choice.screen-saver")));
+
+        Assert.False(IsDefault(moving + Choice("Idle", "default")));
+        Assert.False(IsDefault(chosen + $"<key>Displays</key><dict>{moving}</dict>"));
+        Assert.False(IsDefault("<key>AllSpacesAndDisplays</key><string>$null</string>"));
+        Assert.False(WindowMaterials.IsDefaultWallpaper(null));
+
+        static bool IsDefault(string settings) => WindowMaterials.IsDefaultWallpaper($"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict>{settings}</dict></plist>
+            """);
+
+        static string Choice(string use, string provider) => $"""
+            <key>{use}</key>
+            <dict><key>Content</key><dict><key>Choices</key><array>
+                <dict><key>Files</key><array/><key>Provider</key><string>{provider}</string></dict>
+            </array></dict></dict>
+            """;
+    }
+
     public static TheoryData<WindowTransparencyLevel, bool, double> FallbackCases => new()
     {
         { WindowTransparencyLevel.None, false, 0.88 },
