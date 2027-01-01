@@ -91,6 +91,57 @@ validator has positive and negative regression tests in `QaCoreCoverageTests`.
 `summary.json` includes both results and links naturally to the adjacent TRX and
 logs. The script returns nonzero on an incomplete run; it does not retry tests.
 
+## UI work budgets
+
+Run `pwsh -NoProfile -File tools\Test-LumiUiWork.ps1` from the repository root.
+PR validation runs the same command once on Windows x64. These are **operation
+counts, not timings**: listening to Avalonia diagnostics changes the cost of
+each operation. Use the [mobile smoothness benchmark](#mobile-smoothness-benchmark)
+or desktop responsiveness harness for latency, scrolling and pauses.
+
+The runner builds `Category=UiWork` xUnit tests in the two existing test projects.
+It uses separate Release outputs under `.mcp-run\ui-work-annotated`, enables
+XAML source locations and the in-memory PC, and turns on Avalonia diagnostics
+only in the test hosts. A normal build or CoreQA run does not enable the guard.
+Use the runner rather than filtering an ordinary test binary: it also checks
+that every scenario in `tests\UiWork\budgets.json` reported exactly once.
+Missing measurements, skipped tests, incomplete runs and exceeded limits fail.
+The report keeps valid measurements even if another test fails or emits a malformed record.
+
+- Desktop: attach What's new (fixed 1.2 catalog), a populated Settings Appearance
+  page and a formatted Markdown answer in a 1060 x 760 headless Skia window.
+  Every expected highlight tile must be visible and laid out.
+- Mobile: mount Settings alone, then in a separate 390 x 844 shell tap Settings,
+  Appearance, Back and Appearance again. The destinations must be hit-testable
+  and the second visit must reuse the controls. Check realized rows at both
+  ends of a 120-chat drawer and activate a conditional rule without rematching.
+
+Each run writes a fresh `TestResults\ui-work-*\summary.json`, with adjacent
+desktop/mobile TRX files and logs. CI uploads these with the Windows test results.
+Pass `-CompareWith <previous-summary.json>` to show count deltas and the largest
+increase by stylesheet. Only a passing reference with the same platform, probe
+and simulated PC is accepted. Windows runs must also agree on Mica support
+because it adds a choice to Appearance. A comparison never sets or changes a limit.
+
+`checks` counts selector-bearing style attachment attempts, not selector
+subexpressions or direct control-theme lookups. `appSelectors` counts distinct
+application rules actually visited. `conditional` counts results that can
+activate later. `Details.Sheets` separates application checks, rejections and
+conditional matches; `Inactive` shows examples not observed active during that
+action, **not** rules proved safe to remove. `resources` counts lookup requests,
+not dictionary probes. `measures` includes detached sizing probes, while
+`maxAttachedMeasures` counts the most measurements of one attached control.
+`hiddenControls` is the logical control count beneath the hidden Settings detail.
+
+Limits are inclusive, reviewed ceilings. A zero is enforced; `null` records a
+counter without gating it (the animated Settings entry takes a variable number
+of layout passes). When UI, fixture or Avalonia changes are intentional, check
+the rendered content and source breakdown, repeat on fresh test hosts and
+justify any limit changes in the same review. Tighten limits after improvements;
+do not regenerate them from the candidate. To add a scenario, verify its visible
+result, emit a named `UiWorkSample` and register the same counters in the budget
+file. The guard covers those interactions only, not the whole application.
+
 ## Native Android share intent regressions
 
 The Debug APK accepts the `lumi.share_regressions` launch extra to run
