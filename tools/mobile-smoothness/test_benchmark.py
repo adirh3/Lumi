@@ -430,6 +430,50 @@ class MeasurementTests(unittest.TestCase):
             with self.subTest(identity=identity, expected=expected), self.assertRaisesRegex(ValueError, "did not run"):
                 identify(identity, expected)
 
+    def test_each_renderer_replays_its_own_profile_and_only_clean_builds_ship_together(self):
+        import publish_pwa
+
+        replayed = []
+
+        def build(command, *, check):
+            # Stand in for the SDK: make each image identify its runtime, profile and fixture.
+            options = dict(arg[3:].split("=", 1) for arg in command if arg.startswith("-p:"))
+            root = Path(command[command.index("-o") + 1]) / "wwwroot"
+            framework = root / "_framework"
+            framework.mkdir(parents=True)
+            image = "dotnet.native.test.wasm"
+            (framework / "dotnet.js").write_text(image)
+            if "WasmAotProfilePath" not in options:
+                (framework / image).write_bytes(b"interpreter")
+                return
+            profile = Path(options["WasmAotProfilePath"]).read_text()
+            runtime = "worker" if options["LumiPwaRenderWorker"] == "true" else "ordinary"
+            self.assertEqual(runtime, profile)
+            kind = "fixture" if options.get("LumiMobileSmoothness") == "true" else "clean"
+            (framework / image).write_text(f"{kind} {profile}")
+            if "LumiPwaWorkerRoot" in options:
+                worker = benchmark.native_wasm(Path(options["LumiPwaWorkerRoot"]))
+                (root / "worker").write_bytes(worker.read_bytes())
+
+        async def exercise(directory, *, threaded, recording):
+            renderer = "worker" if threaded else "ordinary"
+            if recording:
+                return renderer.encode()
+            root = directory / "publish" / "wwwroot"
+            replayed.append(benchmark.native_wasm(root).read_text())
+            if not threaded:
+                self.assertEqual("fixture worker", (root / "worker").read_text())
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(publish_pwa.subprocess, "run", build), \
+                mock.patch.object(publish_pwa, "run_fixture", exercise), mock.patch("builtins.print"):
+            base = Path(directory)
+            publish_pwa.publish(base / "artifacts", base / "output", None)
+            root = base / "output" / "wwwroot"
+            self.assertCountEqual(["fixture worker", "fixture ordinary"], replayed)
+            self.assertEqual("clean ordinary", benchmark.native_wasm(root).read_text())
+            self.assertEqual("clean worker", (root / "worker").read_text())
+
     def test_two_builds_take_turns_and_an_unstable_pair_is_reported_but_never_certified(self):
         order = []
         ready = {"before": [100, 102, 104], "after": [40, 90, 41]}

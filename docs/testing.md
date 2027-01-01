@@ -257,11 +257,14 @@ backing-store, frame timing, and main-thread long-task summaries. Canvas draw
 batches and worker updates are separate observations, not physical display FPS.
 The report stays in that tab and contains no chat content or credentials.
 
-To qualify the [profile-guided worker](development.md) locally in Firefox on
-Windows or Safari on macOS, use `tools/mobile-smoothness/check_worker.py`. It
-checks that the candidate is smaller than the full-AOT fallback, then checks
-shared memory, pairing-screen pixels, reload and `?renderer=copy-free` on the
-published bundle. Firefox also starts with `Atomics.waitAsync` disabled and must
+The [profile-guided publish](development.md) replays the synthetic phone actions
+on each compiled renderer. The two test runtimes are bundled together under
+`ordinary\replay\publish\wwwroot` in the artifacts folder. Use `?smoothness=1`
+there, never on the clean publish. Scheduled and manual PR Build runs also
+check the clean bundle in Firefox on Windows and Safari on macOS with
+`tools/mobile-smoothness/check_worker.py`. It verifies the active native image
+against each loader, shared memory, pairing-screen pixels, reload and
+`?renderer=copy-free`. Firefox also starts with `Atomics.waitAsync` disabled and must
 open the ordinary build without a retry. To run locally with Selenium 4, Pillow
 and the appropriate driver, pass `firefox` or `safari` and the combined `wwwroot`
 to the script. This loopback check does not pair a device.
@@ -316,7 +319,7 @@ an optimized performance baseline.
 ```powershell
 python -m pip install -r tools\mobile-smoothness\requirements.txt
 
-# Publish to a NEW directory; never mix reference and candidate assets.
+# For a full-AOT reference, publish to a NEW directory. Never mix reference and candidate assets.
 dotnet publish src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj `
   -c Release -p:LumiMobileSmoothness=true -o C:\bench\reference-pwa
 
@@ -978,8 +981,8 @@ Schedules run the default branch. An extended workflow result is not a
 release-package certification: this suite tests a headed Debug app, not the
 installer or a signed/trimmed artifact. Android currently has build, protocol,
 and client coverage; there is no claim of Android device/emulator UI coverage.
-PWA merge checks cover the publish and JavaScript contracts. The local browser
-checks do not replace paired phone, offline or resume checks.
+PWA merge checks cover the profiled publish, fixture replays and JavaScript
+contracts. Browser automation does not replace paired phone, offline or resume checks.
 
 For changes to rich-reply parsing, open a synthetic chat in the **Release AOT** PWA in both
 the default Android renderer and `?renderer=copy-free`. Include an incomplete card that finishes

@@ -1,4 +1,4 @@
-"""Train Mono, replay the phone workload with profile-guided AOT, then publish a clean worker."""
+"""Train and replay each Lumi renderer independently, then bundle the two clean Release builds."""
 
 import argparse
 import asyncio
@@ -11,12 +11,13 @@ from playwright.async_api import async_playwright
 from benchmark import PROBE, ROOT, WebRoot, browser_action, digest, native_wasm, page_identity
 
 
-async def run_fixture(directory, *, recording):
-    # Serve the standalone fixture at the same versioned path as a bundled worker.
+async def run_fixture(directory, *, threaded, recording):
     root = directory / "publish" / "wwwroot"
-    prefix = f"/app/render-worker/{digest(root / 'service-worker-assets.js')}/"
-    with WebRoot(root, isolated=True, standalone_worker=prefix) as server:
-        url = f"http://127.0.0.1:{server.server_port}{prefix}index.html?smoothness=1"
+    # Only the standalone worker needs a versioned entry. Train the ordinary renderer
+    # without isolation, as on a phone that cannot use shared memory.
+    prefix = f"/app/render-worker/{digest(root / 'service-worker-assets.js')}/" if threaded else None
+    with WebRoot(root, isolated=threaded, standalone_worker=prefix) as server:
+        url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1"
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(channel="msedge", headless=True)
             try:
@@ -24,7 +25,7 @@ async def run_fixture(directory, *, recording):
                                               service_workers="block", locale="en-US")
                 if recording:
                     await enable_profiler(page)
-                await exercise(page, url, directory)
+                await exercise(page, url, directory, threaded=threaded)
                 if recording:
                     return await read_profile(page)
             finally:
@@ -43,14 +44,16 @@ async def enable_profiler(page):
     """))
 
 
-async def exercise(page, url, output):
+async def exercise(page, url, output, *, threaded):
     await page.add_init_script(PROBE)
     await page.goto(url, wait_until="domcontentloaded", timeout=120000)
     await page.wait_for_function("window.lumiSmoothness && document.querySelector('.splash-close')", timeout=120000)
-    await page_identity(page, threaded=True)
+    await page_identity(page, threaded)
     cdp = await page.context.new_cdp_session(page)
     for scenario in ("scroll-plain", "scroll-rich", "scroll-code", "scroll-reveal-cold", "switch-rich",
-                     "popup-title", "popup-model", "scroll-models", "composer-rich", "type-plain"):
+                     "popup-title", "popup-model", "scroll-models", "popup-project", "nav-settings",
+                     "settings-appearance", "nav-jobs", "nav-customize", "open-rich", "send-rich",
+                     "composer-rich", "type-plain"):
         await browser_action(page, cdp, scenario, output, scenario, slowdown=False)
     errors = await page.evaluate("__lumiSmoothness.errors")
     if errors:
@@ -80,39 +83,57 @@ async def read_profile(page):
     return data
 
 
-def publish(artifacts, output, version):
-    # Mono's incremental native outputs can survive a change of profile.
-    for directory in (artifacts, output):
-        if directory.exists() and any(directory.iterdir()):
-            raise ValueError(f"Use a fresh worker directory: {directory}")
+def publish_renderer(artifacts, output, version, *, worker=None):
+    threaded = worker is None
+    renderer = "worker" if threaded else "ordinary"
     command = ["dotnet", "publish", str(ROOT / "src" / "Lumi.Mobile.Browser" / "Lumi.Mobile.Browser.csproj"),
-               "-c", "Release", "-p:LumiPwaRenderWorker=true"]
+               "-c", "Release", f"-p:LumiPwaRenderWorker={str(threaded).lower()}"]
     if version:
         command.append(f"-p:Version={version}")
 
-    def build(directory, destination, *options):
-        subprocess.run([*command, "--artifacts-path", str(directory), "-o", str(destination), *options], check=True)
+    def build(directory, destination, *options, bundle=None):
+        args = [*command, "--artifacts-path", str(directory), "-o", str(destination), *options]
+        if bundle is not None:
+            args.append(f"-p:LumiPwaWorkerRoot={bundle / 'publish' / 'wwwroot'}")
+        subprocess.run(args, check=True)
         return native_wasm(destination / "wwwroot").stat().st_size
+
+    def run(directory, *, recording):
+        return asyncio.run(asyncio.wait_for(run_fixture(directory, threaded=threaded, recording=recording), timeout=300))
 
     training = artifacts / "training"
     interpreter_size = build(training, training / "publish", "-p:LumiMobileSmoothness=true",
                              "-p:RunAOTCompilation=false", "-p:WasmProfilers=aot", "-p:EnableDiagnostics=false")
     profile = training / "phone.aotprofile"
-    profile.write_bytes(asyncio.run(asyncio.wait_for(run_fixture(training, recording=True), timeout=300)))
-    print(f"Recorded {profile.stat().st_size:,} bytes of method metadata", flush=True)
+    profile.write_bytes(run(training, recording=True))
+    print(f"{renderer}: recorded {profile.stat().st_size:,} bytes of method metadata", flush=True)
 
     # With profile-only AOT, .NET 11's generic dedup pass emits duplicate Avalonia array wrappers.
     profiled = [f"-p:WasmAotProfilePath={profile}", "-p:WasmDedup=false"]
     replay = artifacts / "replay"
-    if build(replay, replay / "publish", "-p:LumiMobileSmoothness=true", *profiled) <= interpreter_size:
-        raise RuntimeError("The replay has no additional native code compared with the interpreter build")
-    asyncio.run(asyncio.wait_for(run_fixture(replay, recording=False), timeout=300))
+    replay_size = build(replay, replay / "publish", "-p:LumiMobileSmoothness=true", *profiled,
+                        bundle=worker / "replay" if worker else None)
+    if replay_size <= interpreter_size:
+        raise RuntimeError(f"The {renderer} replay has no additional native code compared with the interpreter build")
+    run(replay, recording=False)
 
-    # Only this build, without either the profiler or the synthetic PC, goes into the bundle.
-    size = build(artifacts, output, *profiled)
+    # Never mix the replay worker with the clean shell.
+    size = build(artifacts, output, *profiled, bundle=worker)
     if size <= interpreter_size:
-        raise RuntimeError("The worker has no additional native code compared with the interpreter build")
-    print(f"Profiled worker: {size / 2**20:.1f} MiB")
+        raise RuntimeError(f"The {renderer} publish has no additional native code compared with the interpreter build")
+    print(f"Profiled {renderer}: {size / 2**20:.1f} MiB", flush=True)
+
+
+def publish(artifacts, output, version):
+    # Mono's incremental native outputs can survive a change of profile.
+    if artifacts.is_relative_to(output) or output.is_relative_to(artifacts):
+        raise ValueError("Keep build artifacts separate from the published app")
+    for directory in (artifacts, output):
+        if directory.exists() and any(directory.iterdir()):
+            raise ValueError(f"Use a fresh directory: {directory}")
+    worker = artifacts / "worker"
+    publish_renderer(worker, worker / "publish", version)
+    publish_renderer(artifacts / "ordinary", output, version, worker=worker)
 
 
 if __name__ == "__main__":

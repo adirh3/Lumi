@@ -1658,32 +1658,28 @@ Windows PowerShell commands are:
 ```powershell
 dotnet build src\Lumi.Mobile.Android\Lumi.Mobile.Android.csproj -c Debug -f net11.0-android -r android-arm64
 
-# These are distinct runtime builds. Use a fresh output directory for each package.
-$project = "src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj"
-dotnet publish $project -c Release --artifacts-path .mcp-run\pwa-worker-obj --output .mcp-run\pwa-worker -p:LumiPwaRenderWorker=true
-$worker = (Resolve-Path .mcp-run\pwa-worker\wwwroot).Path
-dotnet publish $project -c Release --output .mcp-run\pwa-publish "-p:LumiPwaWorkerRoot=$worker"
-```
-
-PRs and releases build both runtimes with full AOT. To try a smaller,
-profile-guided worker locally with the same full-AOT fallback, replace the first
-`dotnet publish` above with these commands (Python 3.12 and Microsoft Edge on Windows):
-
-```powershell
+# The same two-renderer publish as PRs and releases. Use two fresh, separate directories.
 python -m pip install -r tools\mobile-smoothness\requirements.txt
-python tools\mobile-smoothness\publish_worker.py --artifacts-path .mcp-run\pwa-worker-obj --output .mcp-run\pwa-worker
+python tools\mobile-smoothness\publish_pwa.py --artifacts-path .mcp-run\pwa-obj --output .mcp-run\pwa-publish
 ```
 
-The trainer runs a disposable interpreter build with Mono's AOT profiler in a
-fresh headless Edge context on loopback. It uses the phone benchmark's real
-touches and completion checks on synthetic chats, menus, the model sheet and
-composer. `BrowserSmoothness.FinishAotProfile` triggers the profile write. The
-same interactions must then pass with the recorded methods compiled via
-`WasmAotProfilePath` and other methods interpreted. Only a third, clean worker
-publish using that profile goes into the bundle. `WasmDedup=false` avoids duplicate
-native Avalonia array wrappers in .NET 11 profile-only builds. Keep training
-outputs separate. Never reuse native intermediates across profiles or ship the
-fixture, profiler or `.aotprofile`.
+`publish_pwa.py` needs Python 3.12 and Microsoft Edge on the Windows runner.
+It trains **each** renderer with its own interpreter build, Mono AOT profile
+and fresh headless browser on loopback. The phone fixture verifies real taps,
+gestures and typing on synthetic chats, menus, Jobs, Customize, Settings and a
+simulated reply. `BrowserSmoothness.FinishAotProfile` triggers the profile write.
+The same interactions must pass again with the recorded methods compiled via
+`WasmAotProfilePath` and other methods interpreted. `WasmDedup=false` avoids
+duplicate native Avalonia array wrappers in .NET 11 profile-only builds.
+
+The `worker` and `ordinary` artifact trees each contain `training`, `replay`
+and clean build outputs. Only the two clean builds go into the published PWA.
+`--version` applies to both runtimes. Never reuse native intermediates across
+profiles or ship the fixture, profiler or `.aotprofile`. A direct Release
+`dotnet publish` without a profile is still a full-AOT benchmark reference.
+When a release explicitly targets a `target_ref` that predates `publish_pwa.py`,
+it builds both renderers with full AOT as before. A failed training or replay
+stops the release; it never switches to full AOT.
 
 The single-threaded publish bundles the worker under a
 content-versioned path and emits a single asset inventory. The installed
