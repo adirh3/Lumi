@@ -1,0 +1,36 @@
+{
+  "desktop-whats-new": {
+    "appSelectors": 35, "checks": 28500, "conditional": 3350, "resources": 925,
+    "measures": 590, "arranges": 500, "maxAttachedMeasures": 10
+  },
+  "desktop-appearance": {
+    "appSelectors": 35, "checks": 168000, "conditional": 5100, "resources": 1950,
+    "measures": 655, "arranges": 630, "maxAttachedMeasures": 8
+  },
+  "desktop-markdown": {
+    "appSelectors": 35, "checks": 2900, "conditional": 75, "resources": 240,
+    "measures": 78, "arranges": 76, "maxAttachedMeasures": 6
+  },
+  "mobile-settings": {
+    "appSelectors": 145, "checks": 48500, "conditional": 1450, "resources": 1400,
+    "measures": 300, "arranges": 200, "maxAttachedMeasures": 8, "hiddenControls": 25
+  },
+  "mobile-enter": {
+    "appSelectors": 145, "checks": 54000, "conditional": 1550, "resources": 1050,
+    "measures": null, "arranges": null, "maxAttachedMeasures": null
+  },
+  "mobile-appearance": {
+    "appSelectors": 145, "checks": 61000, "conditional": 2650, "resources": 1150,
+    "measures": 330, "arranges": 325, "maxAttachedMeasures": 8
+  },
+  "mobile-back": {
+    "appSelectors": 0, "checks": 0, "conditional": 0, "resources": 8,
+    "measures": 15, "arranges": 15, "maxAttachedMeasures": 8
+  },
+  "mobile-repeat": {
+    "appSelectors": 0, "checks": 0, "conditional": 0, "resources": 8,
+    "measures": 15, "arranges": 15, "maxAttachedMeasures": 8
+  },
+  "mobile-drawer": { "rowsAtTop": 40, "rowsAtBottom": 40 },
+  "mobile-activation": { "additionalChecks": 0 }
+}

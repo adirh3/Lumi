@@ -19,6 +19,12 @@
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(LumiUiWorkGuard)' == 'true'">
+    <RuntimeHostConfigurationOption Include="Avalonia.Diagnostics.Diagnostic.IsEnabled" Value="true" />
+    <Compile Include="..\UiWork\UiWorkMeter.cs;..\UiWork\UiWorkSample.cs;..\UiWork\DesktopUiWorkTests.cs" />
+    <EmbeddedResource Include="..\UiWork\budgets.json" LogicalName="UiWork.budgets.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
