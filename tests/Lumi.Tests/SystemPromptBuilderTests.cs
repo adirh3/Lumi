@@ -1,5 +1,8 @@
+using System.Text.RegularExpressions;
+using Lumi.Features.Factory;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.ViewModels;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -29,7 +32,7 @@ public sealed class SystemPromptBuilderTests
     {
         static string Prompt(bool offersSources) => SystemPromptBuilder.Build(new UserSettings { Language = "en" },
             agent: null, project: null, allSkills: [], activeSkills: [], memories: [], offersSources: offersSources);
-        Assert.Contains(Lumi.Services.Sources.SourceTools.Guidance, Prompt(true));
+        Assert.Contains(Lumi.Services.Sources.SourceTools.Guidance(_ => true), Prompt(true));
         Assert.DoesNotContain("read_source", Prompt(false));
     }
 
@@ -914,5 +917,117 @@ public sealed class SystemPromptBuilderTests
             Assert.Contains("macOS 14 or later", prompt);
             Assert.Contains("`open <url-or-path>`", prompt);
         }
+    }
+
+    private static LumiAgent AgentWith(params string[] tools)
+        => new() { Name = "Helper", HasExplicitToolSelection = true, ToolNames = [.. tools] };
+
+    private static string PromptFor(LumiAgent agent, SystemPromptBuilder.PromptPlatform platform = SystemPromptBuilder.PromptPlatform.Windows,
+        Skill? chatOrchestration = null, PromptDetailLevel promptDetail = PromptDetailLevel.Full)
+        => SystemPromptBuilder.Build(new UserSettings { Language = "en", UserName = "Adir" }, agent, project: null, allSkills: [], activeSkills: [],
+            memories: [new Memory { Key = "Preference", Content = "Likes concise answers.", Category = "Preferences" }], platform,
+            backgroundJobs: [new BackgroundJob { Name = "Daily digest", IsEnabled = true }],
+            offersSources: true, chatOrchestration: chatOrchestration, promptDetail: promptDetail);
+
+    [Theory]
+    [InlineData("Windows", PromptDetailLevel.Full)]
+    [InlineData("MacOS", PromptDetailLevel.Full)]
+    [InlineData("Linux", PromptDetailLevel.Full)]
+    [InlineData("Windows", PromptDetailLevel.Minimal)]
+    [InlineData("MacOS", PromptDetailLevel.Minimal)]
+    [InlineData("Linux", PromptDetailLevel.Minimal)]
+    public void Build_DescribesOnlyTheToolsTheAgentAllows(string platformName, PromptDetailLevel promptDetail)
+    {
+        var platform = Enum.Parse<SystemPromptBuilder.PromptPlatform>(platformName);
+        string[] tools = [.. AgentsViewModel.KnownTools.Select(tool => tool.Name)];
+        // Copilot's own skills load whatever the agent allows, so how to reuse them always applies.
+        var named = new Regex($@"\b({string.Join('|', tools.Where(tool => tool != "skill"))})\b");
+
+        Assert.DoesNotMatch(named, PromptFor(AgentWith(), platform, promptDetail: promptDetail));
+        foreach (var tool in tools)
+            Assert.All(named.Matches(PromptFor(AgentWith(tool), platform, promptDetail: promptDetail)), match => Assert.Equal(tool, match.Value));
+        Assert.Equal(PromptFor(new LumiAgent { Name = "Helper" }, platform, promptDetail: promptDetail),
+            PromptFor(AgentWith(tools), platform, promptDetail: promptDetail));
+    }
+
+    [Fact]
+    public void Build_WithoutLumiTools_KeepsWhatDoesNotDependOnThem()
+    {
+        var prompt = PromptFor(AgentWith());
+
+        foreach (var kept in new[]
+                 {
+                     "## Writing Style", "## Safety", "`web_search`", "## Visualizations", "## Link Deliverables", "## Skill reuse",
+                     "Don't edit profile files as a workaround.", "background sync will handle persistence.", "Likes concise answers.",
+                     "--- Active Agent: Helper ---", "## Subagent Model Selection", "--- Response Presentation Check ---"
+                 })
+            Assert.Contains(kept, prompt);
+        foreach (var dropped in new[]
+                 {
+                     "browser automation", "built-in browser", "**Automate any desktop window**", "fetch webpages", "## File Deliverables",
+                     "## Interactive Questions", "**Link the chats you mention.**", "## Background Jobs", "Daily digest", "**Tools available in this chat:**"
+                 })
+            Assert.DoesNotContain(dropped, prompt);
+    }
+
+    [Fact]
+    public void Build_WithOnlyPageOpening_LeavesOutHowToInteractWithPages()
+    {
+        var prompt = PromptFor(AgentWith("browser"));
+
+        Assert.Contains("## Browser Automation", prompt);
+        Assert.Contains("**Open the matching webmail** with `lumi_browser_open`", prompt);
+        foreach (var dropped in new[] { "click buttons", "JavaScript", "**Quiet mode:**", "**Efficiency best practices", "**Automate the browser**" })
+            Assert.DoesNotContain(dropped, prompt);
+    }
+
+    [Theory]
+    [InlineData("ask_question")]
+    [InlineData("ask_input")]
+    public void Build_WithOneWayToAsk_KeepsTheCareForAsking(string tool)
+    {
+        var prompt = PromptFor(AgentWith(tool));
+
+        Assert.Contains("only ask when the choice genuinely affects the outcome", prompt);
+        Assert.Contains("Before asking the user to decide, briefly explain in a visible chat message", prompt);
+        Assert.Contains($"Ask again with `{tool}` only if a decision is still needed.", prompt);
+    }
+
+    [Fact]
+    public void Build_WithoutChatHistoryTools_StillLinksTheChatsItManages()
+    {
+        var prompt = PromptFor(AgentWith("manage_chats", "manage_jobs"));
+
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+        Assert.Contains("use only ids that `manage_chats` returned", prompt);
+        Assert.InRange(prompt.IndexOf("**Link the chats you mention.**", StringComparison.Ordinal),
+            prompt.IndexOf("## Orchestrating Chats", StringComparison.Ordinal), prompt.IndexOf("## Background Jobs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Build_ForARestrictedFactoryParticipant_KeepsOnlyItsScopedChatInstructions()
+    {
+        var prompt = PromptFor(AgentWith("lumi_fetch"), chatOrchestration: FactorySkills.Worker);
+
+        Assert.Contains(FactorySkills.Worker.Content, prompt);
+        Assert.Contains("manage_chats queue", prompt);
+        Assert.Contains("use only ids that `manage_chats` returned", prompt);
+        Assert.DoesNotContain("## Orchestrating Chats", prompt);
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+    }
+
+    [Fact]
+    public void BuildBackgroundJobsContext_LeavesPausedJobsToTheAuthoritativeList()
+    {
+        List<BackgroundJob> jobs =
+        [
+            new() { Name = "Active monitor", IsEnabled = true },
+            new() { Name = "Finished one-shot", IsEnabled = false, LastRunAt = DateTimeOffset.UtcNow.AddDays(-2), LastRunStatus = BackgroundJobRunStatuses.Completed }
+        ];
+
+        var context = SystemPromptBuilder.BuildBackgroundJobsContext(jobs);
+        Assert.Contains("Active monitor", context);
+        Assert.DoesNotContain("Finished one-shot", context);
+        Assert.Contains("Finished one-shot", SystemPromptBuilder.BuildBackgroundJobsContext(jobs, authoritative: true));
     }
 }

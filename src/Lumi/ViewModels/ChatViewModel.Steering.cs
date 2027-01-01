@@ -457,15 +457,10 @@ public partial class ChatViewModel
     /// Verifies that the chat's cached session has no pending invalidation/reconfiguration blocking
     /// reuse and that the chat's selected model is allowed under the current <c>UseBYOKOnly</c> policy.
     /// </summary>
-    internal bool IsCachedSessionReadyForUse(Guid chatId, string? requestedModel = null)
+    private bool CanSubmitToCachedSession(Guid chatId, string? requestedModel = null)
     {
-        // A ready background session can apply a same-ID refresh before the next send, unless its work would end with it.
-        // Busy turns and pending invalidations must wait.
         if (HasPendingSessionRefresh(chatId)
-            && (_pendingSessionInvalidations.Contains(chatId)
-                || IsAssistantBusy(chatId)
-                || !IsChatRuntimeActive(chatId)
-                || CachedSession(chatId) is { Capabilities.KeepsWorkOnReopen: false }))
+            && (_pendingSessionInvalidations.Contains(chatId) || !CanRefreshReadySession(chatId)))
             return false;
 
         var chat = CurrentChat;
@@ -498,6 +493,25 @@ public partial class ChatViewModel
 
         return !IsModelBlockedByByokOnlyFlag(selectedModel);
     }
+
+    /// <summary>
+    /// A ready background session can apply a same-ID refresh before the next send, unless its work would end with it.
+    /// Busy turns must wait.
+    /// </summary>
+    private bool CanRefreshReadySession(Guid chatId)
+        => !IsAssistantBusy(chatId)
+           && IsChatRuntimeActive(chatId)
+           && CachedSession(chatId) is not { Capabilities.KeepsWorkOnReopen: false };
+
+    /// <summary>
+    /// <see cref="CanSubmitToCachedSession"/>, for a session that also has the prompt &amp; tool detail level
+    /// its chat calls for, or can take it before the next send. A message already being submitted when the
+    /// pick changes keeps the level its session opened with instead of failing.
+    /// </summary>
+    internal bool IsCachedSessionReadyForUse(Guid chatId, string? requestedModel = null)
+        => CanSubmitToCachedSession(chatId, requestedModel)
+           && (CurrentChat?.Id == chatId ? CurrentChat : _dataStore.FindChat(chatId)) is { } chat
+           && (!HasPromptDetailMismatch(chat, requestedModel) || CanRefreshReadySession(chatId));
 
     /// <summary>
     /// True when the currently executing turn is running on a different provider than the chat's

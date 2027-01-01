@@ -134,7 +134,7 @@ public partial class ChatViewModel : IContinuation
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCachedSessionReadyForUse(chat.Id, selection?.Model ?? runtime.ActiveModelId))
+                if (!CanSubmitToCachedSession(chat.Id, selection?.Model ?? runtime.ActiveModelId))
                     throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
                 if (selection?.Model is { Length: > 0 } model)
                     runtime.ActiveModelId = model;
@@ -372,8 +372,9 @@ public partial class ChatViewModel : IContinuation
             if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             var service = _agentRuntimes.ForChat(chat).RequireService();
+            var reopens = _pendingSessionReconfigurations.Contains(chat.Id) || HasPromptDetailMismatch(chat);
             // Reconfiguring releases the old session's cancellation source, not this pending resume.
-            using var setup = !service.IsConnected || NeedsSessionSetup(chat)
+            using var setup = !service.IsConnected || reopens || NeedsSessionSetup(chat)
                 ? CancellationTokenSource.CreateLinkedTokenSource(resumeToken) : null;
             if (setup is not null)
             {
@@ -385,7 +386,7 @@ public partial class ChatViewModel : IContinuation
             }
             if (!service.IsConnected)
                 await service.ConnectAsync(resumeToken);
-            if (_pendingSessionReconfigurations.Contains(chat.Id))
+            if (_pendingSessionReconfigurations.Contains(chat.Id) || HasPromptDetailMismatch(chat))
                 ReconfigureSession(chat);
             var restored = !NeedsSessionSetup(chat)
                 || await EnsureSessionAsync(chat, resumeToken, allowCreateFallback: false);
@@ -447,7 +448,7 @@ public partial class ChatViewModel : IContinuation
                     chat, resumedSession, selection, resumeToken, waitForDeferred: false);
             }
             resumeToken.ThrowIfCancellationRequested();
-            if (!IsCachedSessionReadyForUse(chat.Id))
+            if (!CanSubmitToCachedSession(chat.Id))
                 throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
             if (!string.IsNullOrWhiteSpace(selection.Model))
                 runtime.ActiveModelId = selection.Model;

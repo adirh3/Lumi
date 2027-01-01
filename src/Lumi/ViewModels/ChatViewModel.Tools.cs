@@ -164,7 +164,7 @@ public partial class ChatViewModel
         var sourceTools = Sources is { } sources ? new SourceTools(sources, new SourceChat(this, chatId)) : null;
         tools.AddRange(sourceTools?.Create() ?? []);
         tools.AddRange(BuildLumiManagementTools(chatId, workDir, skillProvider,
-            SourceTools.IsAllowed(activeAgent, SourceTools.ReadName) ? sourceTools : null));
+            ToolDisplayHelper.IsAllowed(activeAgent, SourceTools.ReadName) ? sourceTools : null));
         tools.AddRange(BuildWebTools());
         if (NativeBrowserLogic.IsEmbeddedBrowserAvailable)
             tools.AddRange(BuildBrowserTools(chatId));
@@ -172,14 +172,7 @@ public partial class ChatViewModel
             tools.AddRange(BuildUIAutomationTools(chatId));
         // A change-only job's run uses it to say whether it found anything new; without it, every run replies.
 
-        if (activeAgent is { HasToolRestrictions: true })
-        {
-            var allowedToolNames = new HashSet<string>(
-                ToolDisplayHelper.ToRuntimeToolNames(activeAgent.ToolNames),
-                StringComparer.Ordinal);
-            tools = tools.Where(tool => allowedToolNames.Contains(tool.Name)).ToList();
-        }
-
+        tools.RemoveAll(tool => !ToolDisplayHelper.IsAllowed(activeAgent, tool.Name));
         AddConfiguredTools(chatId, tools);
         return tools;
     }
@@ -771,11 +764,13 @@ public partial class ChatViewModel
         // If a session refresh is already pending (for example UseBYOKOnly or BYOK accounts
         // changed in Settings while a turn is running) or the selected BYOK model wasn't registered
         // when this session opened, let the next turn's same-ID resume apply the updated catalog.
+        // A model that calls for another prompt & tool detail level waits for that resume too.
         var missingFromCatalog = modelRoute.IsByok
             && _runtimeStates.TryGetValue(chat.Id, out var currentRuntime)
             && currentRuntime.RegisteredByokModelIds is { } registered
             && !registered.Contains(modelRoute.ByokModel!.Id);
-        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog)
+        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog
+            || HasPromptDetailMismatch(chat, modelRoute.SelectionToken))
         {
             try
             {
@@ -1033,7 +1028,7 @@ public partial class ChatViewModel
         if (!LumiSkillProvider.IsAllowedForAgent(activeAgent))
             return null;
 
-        Skill[] builtIn = Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ManageName) ? [SourceAuthoring.Skill] : [];
+        Skill[] builtIn = Sources is not null && ToolDisplayHelper.IsAllowed(activeAgent, SourceTools.ManageName) ? [SourceAuthoring.Skill] : [];
         return new LumiSkillProvider(async cancellationToken =>
             await Dispatcher.UIThread.InvokeAsync<IReadOnlyList<Skill>>(
                 () => _dataStore.Data.Skills.Select(skill => new Skill

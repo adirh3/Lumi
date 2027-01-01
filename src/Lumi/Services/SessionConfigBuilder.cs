@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 using Lumi.Models;
+using Lumi.Services.ImageGeneration;
 using Microsoft.Extensions.AI;
 
 namespace Lumi.Services;
@@ -100,7 +101,8 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         var config = new CreateSessionOptions
         {
@@ -140,7 +142,7 @@ public sealed class LightweightSessionOptions
         };
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
-            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
+            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery, promptDetail);
         ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
 
         return config;
@@ -175,7 +177,8 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         var config = new ResumeSessionOptions
         {
@@ -216,7 +219,7 @@ public sealed class LightweightSessionOptions
         };
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
-            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
+            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery, promptDetail);
         ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
 
         return config;
@@ -412,22 +415,35 @@ public sealed class LightweightSessionOptions
            && action.ValueKind == System.Text.Json.JsonValueKind.String
            && string.Equals(action.GetString()?.Trim(), "report_outcome", StringComparison.OrdinalIgnoreCase);
 
-    // Keep everyday tools available across lookups and resumes. Only these infrequent,
+    // Keep everyday tools available across lookups and resumes in Full mode; only infrequent,
     // explicitly requested operations go through Copilot's native tool search.
     private static bool IsProgressive(string name) => name is "manage_settings" or "manage_plugins";
 
-    private static List<AIFunctionDeclaration> DescribeLumiTools(List<AIFunction> tools)
-        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool));
+    // Minimal defers Lumi's other tools too, so their full schemas load on demand without shrinking or
+    // disabling them, except a few small ones: a local model that must look announce_file up often ends its
+    // reply without it, and every lookup changes the tool list, so the whole prompt is read again.
+    // image_generation stands in for Copilot's native tool, which stays loaded at both levels. A tool can also
+    // declare that it never defers, as a Factory's do.
+    private static bool ShouldDeferTool(AIFunction tool, PromptDetailLevel promptDetail)
+        => IsProgressive(tool.Name) || (promptDetail == PromptDetailLevel.Minimal
+            && tool.Name is not ("announce_file" or "ask_question" or "ask_input" or "lumi_fetch"
+                or "search_chats" or "read_chat" or "recall_memory" or GeneratedImageResults.ToolName)
+            && !CopilotToolDefer.Never.Equals(tool.AdditionalProperties.GetValueOrDefault("defer")));
 
-    private sealed class LumiTool(AIFunction innerFunction) : DelegatingAIFunction(innerFunction)
+    private static List<AIFunctionDeclaration> DescribeLumiTools(
+        List<AIFunction> tools,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
+        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool, ShouldDeferTool(tool, promptDetail)));
+
+    private sealed class LumiTool(AIFunction innerFunction, bool defer) : DelegatingAIFunction(innerFunction)
     {
-        public override IReadOnlyDictionary<string, object?> AdditionalProperties { get; } = Describe(innerFunction);
+        public override IReadOnlyDictionary<string, object?> AdditionalProperties { get; } = Describe(innerFunction, defer);
 
-        private static Dictionary<string, object?> Describe(AIFunction function)
+        private static Dictionary<string, object?> Describe(AIFunction function, bool defer)
         {
             var properties = new Dictionary<string, object?>(function.AdditionalProperties, StringComparer.Ordinal)
             {
-                ["defer"] = IsProgressive(function.Name) ? CopilotToolDefer.Auto : CopilotToolDefer.Never
+                ["defer"] = defer ? CopilotToolDefer.Auto : CopilotToolDefer.Never
             };
             // Tools that only read or talk to the user run without approval in every mode.
             if (Permissions.ApprovalPolicy.SkipsApproval(function.Name))
@@ -587,7 +603,8 @@ public sealed class LightweightSessionOptions
         Func<UserInputRequest, UserInputInvocation, Task<UserInputResponse>>? userInputHandler,
         SessionHooks? hooks,
         string? agentName,
-        bool enableCapabilityDiscovery = true)
+        bool enableCapabilityDiscovery = true,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         config.Inference.ReasoningSummary = DefaultReasoningSummary;
 
@@ -608,12 +625,12 @@ public sealed class LightweightSessionOptions
             config.Agents.Definitions = customAgents;
 
         if (tools is { Count: > 0 })
-        {
-            config.Tools.Definitions = DescribeLumiTools(tools);
-            // Auto alone still sends both schemas below the runtime's default 30-tool threshold.
-            if (tools.Any(static tool => IsProgressive(tool.Name)))
-                config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
-        }
+            config.Tools.Definitions = DescribeLumiTools(tools, promptDetail);
+
+        // Auto alone still sends schemas below the runtime's default 30-tool threshold. Minimal always lowers
+        // it: a chat with no Lumi tool to defer can still have connectors whose tools should wait.
+        if (promptDetail == PromptDetailLevel.Minimal || tools?.Any(static tool => IsProgressive(tool.Name)) == true)
+            config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
 
         if (mcpPlan is not null)
         {

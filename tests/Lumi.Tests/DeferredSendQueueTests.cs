@@ -5041,6 +5041,8 @@ public sealed partial class DeferredSendQueueTests
     [InlineData("prompt")]
     [InlineData("workspace")]
     [InlineData("agent")]
+    [InlineData("agent with another prompt detail")]
+    [InlineData("global prompt detail")]
     public async Task ReadySession_ConfigurationRefreshPreservesSessionAndBackgroundLifetime(string change)
     {
         using var ui = HeadlessTestSession.Start();
@@ -5067,11 +5069,22 @@ public sealed partial class DeferredSendQueueTests
                 host.DataStore.Data.Projects.Add(project);
                 host.ViewModel.SetProjectId(project.Id);
             }
-            else if (change == "agent")
+            else if (change.StartsWith("agent", StringComparison.Ordinal))
             {
                 var agent = new LumiAgent { Name = "Fixture agent", HasExplicitToolSelection = true };
+                if (change != "agent")
+                {
+                    host.MarkSessionPromptDetail(PromptDetailLevel.Full);
+                    agent.PromptDetail = PromptDetailLevel.Minimal;
+                }
                 host.DataStore.Data.Agents.Add(agent);
                 host.ViewModel.SetActiveAgent(agent);
+            }
+            else if (change == "global prompt detail")
+            {
+                // Settings refresh only the chat on screen. Any other chat notices on its next send.
+                host.MarkSessionPromptDetail(PromptDetailLevel.Full);
+                host.DataStore.Data.Settings.PromptDetail = PromptDetailLevel.Minimal;
             }
             else
                 host.ViewModel.InvalidateSystemPromptSession();

@@ -279,6 +279,18 @@ models may ignore it. It is separate from reasoning effort and does not change
 automatic AI features such as titles or follow-up suggestions. A reply already
 running finishes normally; the next reply uses the new choice.
 
+**Settings > AI & Models > Model > Prompt & tool detail** chooses how much Lumi
+loads before your first message. **Full**, the default, sends all of Lumi's guidance
+and the definitions of its everyday tools. **Minimal** sends a shorter prompt and
+loads most of Lumi's tool definitions through Copilot tool search only when a chat
+needs them, which leaves smaller or local models more room for the conversation. It
+keeps a few small tools loaded, such as the ones that show you a file or ask you a
+question, and doesn't turn any tool off. Claude Code, Antigravity and other connected
+agents get the shorter prompt too, but still load every tool definition at the start.
+You can also set the level on an agent or a BYOK model: the agent's choice comes first,
+then the model's, then this setting. My Lumi always uses **Full**. As above, a change
+starts with the next reply.
+
 The Debug UI responsiveness harness includes a **Model picker** category:
 `dotnet run --project src\Lumi\Lumi.csproj -- --ui-perf-harness --ui-perf-filter model-picker`.
 It measures opening, reopening, searching and scrolling a synthetic 64-model
@@ -2571,9 +2583,10 @@ Both tools follow the agent's tool selection and **Lumi's settings and data**
 approval rules. Approval cards show the action and target, including the
 requested value when changing a setting. Their definitions load on demand through Copilot tool search,
 not in the initial chat prompt. Chats offering either tool use search even for
-small tool sets, so eligible connector tools can also load on demand. Lumi
-still preloads its everyday tools on creation and resume, and helper sessions
-keep their own restricted tool lists.
+small tool sets, so eligible connector tools can also load on demand. With **Full**
+prompt & tool detail, Lumi still preloads its everyday tools on creation and resume;
+with **Minimal**, all but a few small ones load on demand too. Helper sessions keep
+their own restricted tool lists.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 

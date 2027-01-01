@@ -4,6 +4,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Microsoft.Copilot;
 using Microsoft.Extensions.AI;
 
 namespace Lumi.Features.Factory;
@@ -95,6 +96,8 @@ internal sealed class FactoryTools(FactoryService factory, Chat chat)
         {
             Name = name,
             Description = description,
+            // The team works and reports through these, so a model must never have to look them up first.
+            AdditionalProperties = new Dictionary<string, object?> { ["defer"] = CopilotToolDefer.Never },
             SerializerOptions = AppDataJsonContext.Default.Options,
             JsonSchemaCreateOptions = new()
             {
