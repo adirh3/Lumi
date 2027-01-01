@@ -1521,6 +1521,7 @@
   "Chat_ContextWindow_Total": "Total",
   "Chat_ContextWindow_CompactNow": "Compact now",
   "Chat_ContextWindow_CompactDescription": "Summarizes older session history immediately. The visible chat transcript stays unchanged.",
+  "Chat_ContextWindow_SessionCost": "Session cost",
   "Chat_CopilotUsageTitle": "Copilot AI credits",
   "Chat_CopilotUsageCaption": "Reported GitHub Copilot model usage in this chat",
   "Chat_CopilotUsagePartial": "Only part of this chat’s Copilot usage was reported.",

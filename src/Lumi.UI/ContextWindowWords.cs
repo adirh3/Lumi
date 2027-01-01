@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.UI;
 
@@ -20,6 +21,8 @@ public static class ContextWindowWords
         current > 0 && limit > 0 ? Math.Min(Percent(current, limit), 99.9) * 3.6 : 0;
 
     public static bool IsHigh(long current, long limit) => Percent(current, limit) >= HighPercent;
+
+    public static string? Cost(SessionCost? cost) => cost is null ? null : $"{cost.Amount} {cost.Currency}";
 
     /// <summary>"950", "12.4K", "1.05M", as the language writes them.</summary>
     public static string Tokens(long tokens) => tokens switch

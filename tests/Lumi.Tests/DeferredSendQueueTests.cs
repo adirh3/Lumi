@@ -1312,6 +1312,14 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal((5_000, 34), (host.ViewModel.TotalInputTokens, host.Chat.TotalOutputTokens));
             Assert.Equal((43_000, 43_000), (host.ViewModel.ContextCurrentTokens, host.Chat.ContextCurrentTokens));
             Assert.DoesNotContain(news, static name => name is nameof(ChatViewModel.CurrentChat) or nameof(ChatViewModel.ContextCurrentTokens));
+
+            // A report queued by the old session must not change its replacement's snapshot.
+            rpc.Emit(new SessionUsageInfoEvent { Data = new() { CurrentTokens = 70_000, TokenLimit = 272_000, MessagesLength = 10 } });
+            host.ReleaseSessionResources();
+            host.Chat.SessionCost = new(8, "credits");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(43_000, host.Chat.ContextCurrentTokens);
+            Assert.Equal("8 credits", host.ViewModel.SessionCostDisplay);
         }, CancellationToken.None);
     }
 

@@ -271,6 +271,7 @@ public sealed class RemoteChatStatus
     public RemoteModelSwitchState ModelSwitch { get; set; }
     public long ContextCurrentTokens { get; set; }
     public long ContextTokenLimit { get; set; }
+    public SessionCost? SessionCost { get; set; }
     public RemoteCopilotUsage? CopilotUsage { get; set; }
     public string? PlanContent { get; set; }
 
@@ -327,6 +328,9 @@ public sealed class RemoteChatStatus
     public bool HasComposerCatalogs { get; set; }
     public string? DetailsVersion { get; set; }
 }
+
+/// <summary>The agent's cumulative cost for one session, in its own currency or unit (such as credits).</summary>
+public sealed record SessionCost(decimal Amount, string Currency);
 
 /// <summary>
 /// Reported chat usage, not account quota. An absent object hides the row (including on older hosts);

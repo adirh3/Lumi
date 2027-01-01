@@ -195,6 +195,9 @@ internal sealed partial class AcpAgentSession : IAgentSession
         if (!takesInstructions && (meta is null || launch?.Metadata is not null) && !_isResting)
             _unsentInstructions = _instructions; // One that rested has them in its conversation.
 
+        // An agent can report usage before it answers, even before we know a new session's id.
+        lock (_gate)
+            _openingUsage = [];
         JsonNode opened;
         try
         {
@@ -203,9 +206,16 @@ internal sealed partial class AcpAgentSession : IAgentSession
         catch (AcpException) when (id is not null && resumes && loads)
         {
             // Loading can read a session that resuming can't, and it tells when there is none.
+            lock (_gate)
+                _openingUsage.Clear();
             opened = await RequestAsync("session/load", setup.DeepClone().AsObject(), ct).ConfigureAwait(false);
         }
-        SessionId = id ?? (string?)opened["sessionId"] ?? throw new InvalidDataException(Loc.Get("AgentRuntime_Incompatible"));
+        lock (_gate)
+        {
+            SessionId = id ?? (string?)opened["sessionId"] ?? throw new InvalidDataException(Loc.Get("AgentRuntime_Incompatible"));
+            if (!_isResting)
+                PublishOpeningUsage();
+        }
         ReadConfiguration(opened, answered: true);
         _mode = (string?)opened["modes"]?["currentModeId"];
         foreach (var mode in opened["modes"]?["availableModes"] as JsonArray ?? [])
@@ -227,6 +237,12 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private void Rest()
     {
         _isResting = !_hasConversation || Capabilities.CanResume;
+        // Before the first prompt the next process starts a new session, even if it reuses the id.
+        if (!_hasConversation && _usage is not null)
+        {
+            _usage = null;
+            Emit(new SessionContextClearedEvent { Data = new() { MessagesCleared = 0 } });
+        }
         _ = _connection!.DisposeAsync().AsTask();
     }
 
@@ -256,7 +272,11 @@ internal sealed partial class AcpAgentSession : IAgentSession
                 await ChooseModelAsync(model, new() { ReasoningEffort = effort }, limit.Token).ConfigureAwait(false);
                 // The user can pick other approvals while it starts.
                 lock (_gate)
+                {
                     _isResting = _asksAboutEverything != ShouldAskAboutEverything;
+                    if (!_isResting)
+                        PublishOpeningUsage();
+                }
             }
             await SetModeAsync(limit.Token).ConfigureAwait(false);
         }

@@ -8,6 +8,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
@@ -328,6 +329,7 @@
           </Panel>
 
           <!-- While its chat is open: what it has used, and Stop while it works. -->
+          <lc:SessionCostRow x:Name="MyLumiSessionCost" Margin="16,8,16,0" DataContext="{Binding ChatUsage}" />
           <ContentControl x:Name="MyLumiSetupCopilotUsage" Margin="16,8,16,0"
                           Content="{Binding Shell.Chat}"
                           ContentTemplate="{DynamicResource CopilotUsageTemplate}">

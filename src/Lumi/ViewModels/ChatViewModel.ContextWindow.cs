@@ -92,6 +92,7 @@ public partial class ChatViewModel : IContextWindow
     public bool IsContextCompactingForCurrentChat => IsContextCompacting && _contextCompactionChatId == CurrentChat?.Id;
 
     public string? ContextModelDisplay => FormatModelDisplay(ContextDetailsModelId);
+    public string? SessionCostDisplay => ContextWindowWords.Cost(CurrentChat?.SessionCost);
 
     public string ContextRemainingDisplay => ContextWindowWords.Remaining(ContextCurrentTokens, ContextTokenLimit);
     public string ContextUsageDetailDisplay => ContextWindowWords.Used(ContextCurrentTokens, ContextTokenLimit);
@@ -904,6 +905,7 @@ public partial class ChatViewModel : IContextWindow
 
     private void ResetContextForSessionInvalidation(Chat chat)
     {
+        chat.SessionCost = null;
         if (_runtimeStates.TryGetValue(chat.Id, out var runtime))
         {
             runtime.ContextCurrentTokens = 0;

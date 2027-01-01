@@ -87,6 +87,13 @@ public sealed class RemoteChatHeaderTests
 
         AssertSame<IChatFacts>(pc, phone.Header);
         AssertSame<IContextWindow>(pc, phone.Header);
+        chat.SessionCost = new(0.00015m, "credits");
+        phone.ApplyStatus(wire.Transcript().Status);
+        Assert.Equal($"{0.00015m} credits", phone.Header.SessionCostDisplay);
+        AssertSame<IContextWindow>(pc, phone.Header);
+        chat.SessionCost = null;
+        phone.ApplyStatus(wire.Transcript().Status);
+        Assert.Null(phone.Header.SessionCostDisplay);
         AssertSame<IQueuedSends>(pc, phone);
         AssertSame<IContinuation>(pc, phone);
         // What a command wrote travels only once its row is open.
@@ -195,6 +202,7 @@ public sealed class RemoteChatHeaderTests
             Approvals = [new() { Id = "session/request", Title = "Run a command", Answers = [RemoteProtocol.ApprovalAnswers.Deny] }],
             HasUnreadMessages = true, MobileUnreadMark = Guid.NewGuid(), StatusText = "Reading", Model = "gpt-6-luna",
             ModelSwitch = RemoteModelSwitchState.AfterReply, ContextCurrentTokens = 5, ContextTokenLimit = 9,
+            SessionCost = new(0.045m, "USD"),
             CopilotUsage = new(1.5, true), PlanContent = "- [ ] One", IsPlanOmitted = true, Suggestions = ["Go on"], IsWritingSuggestions = true,
             Quality = "High", QualityLevels = ["Low", "High"], ContextWindowTier = "Long", ContextWindowTiers = ["Default", "Long"],
             AgentName = "Coding Lumi", AgentId = Guid.NewGuid(), AgentGlyph = "⚙", AgentSelectionVersion = new(Guid.NewGuid(), 3),

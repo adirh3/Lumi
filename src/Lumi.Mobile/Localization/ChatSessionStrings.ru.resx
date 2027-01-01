@@ -1000,6 +1000,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>Стандартное</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}К</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}М</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>Стоимость сеанса</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>Параметры чата</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Перейти к текущей активности Lumi</value></data>

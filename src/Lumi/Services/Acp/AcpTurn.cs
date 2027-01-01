@@ -238,11 +238,8 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
                 }));
                 FinishTool(plan, true, "");
                 break;
-            case "usage_update" when update["used"] is { } used && update["size"] is { } size:
-                emit(new SessionUsageInfoEvent
-                {
-                    Data = new() { CurrentTokens = (long)used, TokenLimit = (long)size, MessagesLength = 0 }
-                });
+            case "usage_update":
+                // The session reports the snapshot. Here it only marks the end of a step.
                 break;
             default:
                 return;

@@ -133,7 +133,7 @@ public static class ChatForkFactory
             // - CopilotSessionId / AgentSessionId: sharing a server session would make
             //   both chats write into the same conversation. The caller assigns a *forked* session
             //   id when the native fork succeeds; leaving it null opts into transcript replay.
-            // - Token and context counters: they describe the source session's usage.
+            // - Token and context counters and session cost: they describe the source session's usage.
             // - FollowUpSuggestions: they belong to the source's last assistant turn.
             // - IsPinned: a fork starts unpinned so it doesn't displace the original.
         };

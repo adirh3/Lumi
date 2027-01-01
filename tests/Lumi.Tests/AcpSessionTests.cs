@@ -161,7 +161,12 @@ public sealed class AcpSessionTests
     public async Task AnUpdateLumiCannotReadDoesNotEndTheConversation()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
-        Assert.Equal("Fine.", await chat.RunAsync("update('odd'); update({sessionUpdate:'tool_call',toolCallId:7,status:'in_progress'}); say('Fine.')"));
+        Assert.Equal("Fine.", await chat.RunAsync("""
+            update('odd'); update({sessionUpdate:'tool_call',toolCallId:7,status:'in_progress'});
+            update({sessionUpdate:'usage_update',used:7,size:100,cost:{amount:'unknown',currency:'USD'}}); say('Fine.')
+            """));
+        Assert.Equal(7, Assert.Single(chat.Events<SessionUsageInfoEvent>()).Data.CurrentTokens);
+        Assert.Null(chat.Session.SessionCost);
         Assert.True(chat.Session.IsConnected);
     }
 
@@ -689,6 +694,34 @@ public sealed class AcpSessionTests
         await chat.NextAsync<SessionIdleEvent>();
         Assert.Equal("Then I leave it.", chat.Events<AssistantMessageEvent>()[^1].Data.Content);
         Assert.Equal(2, chat.Events<AssistantTurnStartEvent>().Length);
+    }
+
+    [SkippableFact]
+    public async Task LoadingReplaysOnlyTheLastUsageOfTheRightSessionAndNeverItsTranscript()
+    {
+        IAgentService service = AcpPeer.Service("load-only");
+        await using var loaded = await service.ResumeSessionAsync("original", Options<ResumeSessionOptions>());
+        var received = new List<SessionEvent>();
+        using var subscription = loaded.On<SessionEvent>(received.Add);
+        var context = Assert.IsType<SessionUsageInfoEvent>(Assert.Single(received)).Data;
+        Assert.Equal((20, 100), (context.CurrentTokens, context.TokenLimit));
+        Assert.True(loaded.SessionCost is { Amount: 0.045m, Currency: "USD" });
+
+        var later = new List<SessionUsageInfoEvent>();
+        using var another = loaded.On<SessionUsageInfoEvent>(later.Add);
+        Assert.Equal(20, Assert.Single(later).Data.CurrentTokens);
+        Assert.Single(received);
+    }
+
+    [SkippableFact]
+    public async Task AReopenedProcessCanReportUsageBeforeItResumes()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("usage", strict: static () => { }), PermissionMode.AllowAll);
+        Assert.Equal(10, Assert.Single(chat.Events<SessionUsageInfoEvent>()).Data.CurrentTokens);
+        await chat.RunAsync("say('Ready.')");
+        await chat.ApplyAsync(PermissionMode.Assisted);
+        Assert.Equal("session/resume", await chat.RunAsync("say(setup.method)"));
+        Assert.Equal([10L, 20L], chat.Events<SessionUsageInfoEvent>().Select(report => report.Data.CurrentTokens));
     }
 
     [SkippableFact]

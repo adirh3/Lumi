@@ -560,6 +560,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(shell.MyLumiDraft?.IsEditing);
             Assert.False(shell.Chat.IsCompanionCardOpen);
             Assert.False(shell.Chat.IsRunSettingsSheetOpen);
+            var cost = Required<Border>(view, "MyLumiSessionCost");
+            Assert.False(cost.IsVisible);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id, SessionCost = new(17, "credits") });
+            Pump(window);
+            Assert.True(cost.IsEffectivelyVisible);
+            Assert.Equal("17 credits", cost.FindControl<TextBlock>("SessionCostValue")!.Text);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id });
+            Pump(window);
+            Assert.False(cost.IsVisible);
             Assert.True(Required<ChatDetailView>(view, "ChatSurface").IsEffectivelyVisible);
             Assert.False(Required<Button>(view, "MyLumiSetupSave").IsEffectivelyVisible);
             var modelPill = Required<Button>(view, "MyLumiModelButton");

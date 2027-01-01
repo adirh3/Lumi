@@ -1523,6 +1523,7 @@
   "Chat_ContextWindow_Total": "סה״כ",
   "Chat_ContextWindow_CompactNow": "דחוס עכשיו",
   "Chat_ContextWindow_CompactDescription": "מסכם מיד היסטוריה ישנה בסשן. תמליל הצ׳אט הגלוי נשאר ללא שינוי.",
+  "Chat_ContextWindow_SessionCost": "עלות הסשן",
   "Chat_CopilotUsageTitle": "קרדיטים של Copilot",
   "Chat_CopilotUsageCaption": "השימוש המדווח במודלים של GitHub Copilot בצ׳אט הזה",
   "Chat_CopilotUsagePartial": "רק חלק מהשימוש ב-Copilot בצ׳אט הזה דווח.",

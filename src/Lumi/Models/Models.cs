@@ -1425,6 +1425,18 @@ public class Chat : INotifyPropertyChanged, IChatRow
     /// <summary>Reported GitHub Copilot model usage, independent of the current context size.</summary>
     public CopilotChatUsage? CopilotCreditUsage { get; set; }
 
+    /// <summary>The latest cost reported by the current session, not a total across sessions.</summary>
+    public SessionCost? SessionCost
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SessionCost)));
+        }
+    }
+
     /// <summary>Latest known context window usage for this chat.</summary>
     public long ContextCurrentTokens { get; set; }
 

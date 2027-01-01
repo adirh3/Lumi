@@ -96,6 +96,7 @@
              IsVisible="{Binding HasContextLastCompactionDisplay}"
              Margin="10,0,10,8" FontSize="{DynamicResource Font.SizeCardLabel}" TextAlignment="Center" TextWrapping="Wrap"
              Foreground="{DynamicResource Brush.TextSecondary}" />
+  <lc:SessionCostRow x:Name="SessionCostRow" Margin="4,0,4,6" />
   <Border x:Name="ChatCopilotUsageCard" Classes="header-card-well" Margin="4,0,4,6"
           Padding="12,9" IsVisible="{Binding ShowsCopilotCreditUsage}">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">

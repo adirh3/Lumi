@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "Общий",
   "Chat_ContextWindow_CompactNow": "Сжать сейчас",
   "Chat_ContextWindow_CompactDescription": "Сводит старую историю сессии в краткое содержание немедленно. Видимая транскрипция чата остается неизменной.",
+  "Chat_ContextWindow_SessionCost": "Стоимость сеанса",
   "Chat_CopilotUsageTitle": "ИИ-кредиты Copilot",
   "Chat_CopilotUsageCaption": "Учтённое использование моделей GitHub Copilot в этом чате",
   "Chat_CopilotUsagePartial": "Учтена только часть использования Copilot в этом чате.",

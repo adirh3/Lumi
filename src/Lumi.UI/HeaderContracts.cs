@@ -92,6 +92,7 @@ public interface IContextWindow : INotifyPropertyChanged
     bool HasContextLastCompactionDisplay { get; }
     string? ContextLastCompactionDisplay { get; }
 
+    string? SessionCostDisplay => null;
     bool ShowsCopilotCreditUsage { get; }
     string? CopilotCreditsDisplay { get; }
     string CopilotCreditUsageDetail { get; }

@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "总计",
   "Chat_ContextWindow_CompactNow": "立即压缩",
   "Chat_ContextWindow_CompactDescription": "立即总结较早的会话记录。可见的聊天记录保持不变。",
+  "Chat_ContextWindow_SessionCost": "会话费用",
   "Chat_CopilotUsageTitle": "Copilot AI 点数",
   "Chat_CopilotUsageCaption": "此聊天中报告的 GitHub Copilot 模型用量",
   "Chat_CopilotUsagePartial": "此聊天仅报告了部分 Copilot 用量。",

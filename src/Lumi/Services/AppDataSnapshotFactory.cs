@@ -526,6 +526,7 @@ internal static class AppDataSnapshotFactory
             TotalInputTokens = source.TotalInputTokens,
             TotalOutputTokens = source.TotalOutputTokens,
             CopilotCreditUsage = source.CopilotCreditUsage,
+            SessionCost = source.SessionCost,
             ContextCurrentTokens = source.ContextCurrentTokens,
             HasExactContextUsage = source.HasExactContextUsage,
             ContextTokenLimit = source.ContextTokenLimit,

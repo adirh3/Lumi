@@ -784,6 +784,7 @@ internal sealed class RemoteEventHub : IDisposable
             case nameof(ChatViewModel.SelectedModel):
             case nameof(ChatViewModel.ContextCurrentTokens):
             case nameof(ChatViewModel.ContextTokenLimit):
+            case nameof(ChatViewModel.SessionCostDisplay):
             case nameof(ChatViewModel.PlanContent):
             case nameof(ChatViewModel.SuggestionA):
             case nameof(ChatViewModel.SuggestionB):

@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "合計",
   "Chat_ContextWindow_CompactNow": "今すぐ圧縮",
   "Chat_ContextWindow_CompactDescription": "古いセッション履歴をすぐに要約します。表示中の会話履歴は変わりません。",
+  "Chat_ContextWindow_SessionCost": "セッションの費用",
   "Chat_CopilotUsageTitle": "Copilot AI クレジット",
   "Chat_CopilotUsageCaption": "このチャットで報告された GitHub Copilot モデルの使用量",
   "Chat_CopilotUsagePartial": "このチャットの Copilot 使用量は一部しか報告されていません。",

@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "Gesamt",
   "Chat_ContextWindow_CompactNow": "Jetzt verdichten",
   "Chat_ContextWindow_CompactDescription": "Fasst den älteren Sitzungsverlauf sofort zusammen. Der sichtbare Chatverlauf bleibt unverändert.",
+  "Chat_ContextWindow_SessionCost": "Sitzungskosten",
   "Chat_CopilotUsageTitle": "Copilot-KI-Credits",
   "Chat_CopilotUsageCaption": "Gemeldete GitHub-Copilot-Modellnutzung in diesem Chat",
   "Chat_CopilotUsagePartial": "Nur ein Teil der Copilot-Nutzung dieses Chats wurde gemeldet.",

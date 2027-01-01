@@ -1000,6 +1000,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>ברירת מחדל</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0} אלף</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0} מיליון</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>עלות הסשן</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>קרדיטים של Copilot</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>אפשרויות שיחה</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>מעבר למה ש-Lumi עושה עכשיו</value></data>

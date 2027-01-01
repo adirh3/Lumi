@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "합계",
   "Chat_ContextWindow_CompactNow": "지금 압축",
   "Chat_ContextWindow_CompactDescription": "이전 세션 기록을 즉시 요약해요. 표시된 채팅 기록은 그대로 유지돼요.",
+  "Chat_ContextWindow_SessionCost": "세션 비용",
   "Chat_CopilotUsageTitle": "Copilot AI 크레딧",
   "Chat_CopilotUsageCaption": "이 채팅에서 보고된 GitHub Copilot 모델 사용량",
   "Chat_CopilotUsagePartial": "이 채팅의 Copilot 사용량 중 일부만 보고되었습니다.",

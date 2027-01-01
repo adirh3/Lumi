@@ -4278,6 +4278,50 @@ public sealed class MobileShellViewTests
         });
     }
 
+    [Theory]
+    [InlineData("en", "Session cost")]
+    [InlineData("he", "עלות הסשן")]
+    public async Task TheContextCardShowsTheSessionsOwnUnitOnlyWhileReported(string language, string label)
+    {
+        await Run((shell, window) =>
+        {
+            var previous = ChatSessionStrings.Language;
+            try
+            {
+                ChatSessionStrings.Load(language);
+                window.Content = new MobileShellView { DataContext = shell };
+                Pair(shell);
+                OpenChat(shell);
+                Layout(window, shell, 412, 892);
+                var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, SessionCost = new(0.045m, "USD") };
+                shell.Chat.ApplyStatus(status);
+                Tap(window, Named(window, "HeaderDetailsButton"));
+                Pump(window);
+                Assert.True(Named(window, "RunSettingsContextButton").IsEnabled);
+                shell.Chat.OpenContextFromRunSettingsCommand.Execute(null);
+                Pump(window);
+                var row = Named(window, "SessionCostRow");
+                var value = row.FindControl<TextBlock>("SessionCostValue")!;
+                Assert.True(row.IsEffectivelyVisible);
+                Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == label);
+                Assert.Equal($"{0.045m} USD", value.Text);
+                Assert.False(Named(window, "ChatCopilotUsageCard").IsVisible);
+                status.SessionCost = new(0, "credits");
+                shell.Chat.ApplyStatus(status);
+                Pump(window);
+                Assert.Equal("0 credits", value.Text);
+                status.SessionCost = null;
+                shell.Chat.ApplyStatus(status);
+                Pump(window);
+                Assert.False(row.IsVisible);
+            }
+            finally
+            {
+                ChatSessionStrings.Load(previous);
+            }
+        });
+    }
+
     [Fact]
     public async Task CopilotCreditsRenderOnTheContextCardAndOnTheCompanionCard()
     {
@@ -4328,6 +4372,15 @@ public sealed class MobileShellViewTests
             var card = Named(window, "CompanionCardCopilotUsage");
             Assert.True(card.IsEffectivelyVisible);
             Assert.Contains($"{12.5:#,0.###}", Texts(card));
+            var cost = Named(window, "CompanionCardSessionCost");
+            Assert.False(cost.IsVisible);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, SessionCost = new(0, "credits") });
+            Pump(window);
+            Assert.False(card.IsVisible);
+            Assert.True(cost.IsEffectivelyVisible);
+            Assert.Contains("0 credits", Texts(cost));
+            ApplyUsage(null);
+            Assert.False(cost.IsVisible);
 
             void ApplyUsage(RemoteCopilotUsage? usage)
             {

@@ -1510,6 +1510,7 @@
   "Chat_ContextWindow_Total": "Total",
   "Chat_ContextWindow_CompactNow": "Compactar agora",
   "Chat_ContextWindow_CompactDescription": "Resume imediatamente o histórico antigo da sessão. O histórico visível da conversa não muda.",
+  "Chat_ContextWindow_SessionCost": "Custo da sessão",
   "Chat_CopilotUsageTitle": "Créditos de IA do Copilot",
   "Chat_CopilotUsageCaption": "Uso registrado de modelos do GitHub Copilot nesta conversa",
   "Chat_CopilotUsagePartial": "Só parte do uso do Copilot nesta conversa foi registrada.",
