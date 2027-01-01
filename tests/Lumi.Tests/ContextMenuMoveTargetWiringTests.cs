@@ -338,6 +338,38 @@ public sealed class ContextMenuMoveTargetWiringTests
     }
 
     [Fact]
+    public async Task ChatMenuCanResumeAOneShotWatchAfterAQuestionButNotAfterCompletion()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var source = new Chat { Title = "Worker" };
+            var target = new Chat { Title = "Lead" };
+            var watch = new BackgroundJob
+            {
+                ChatId = target.Id, SourceChatId = source.Id, IsEnabled = true, IsTemporary = true,
+                TriggerType = BackgroundJobTriggerTypes.ChatEvent, ChatEventTypes = [ChatLifecycleEventTypes.Idle]
+            };
+            var store = new DataStore(new AppData { Chats = [source, target], BackgroundJobs = [watch] });
+            using var jobs = new BackgroundJobService(store, new ChatEventHub(), (_, _, _) => Task.CompletedTask);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                backgroundJobService: jobs, startBackgroundJobs: false);
+
+            await jobs.DispatchChatEventAsync(new(source.Id, source.Title, "question", DateTimeOffset.Now, "Which build?"));
+            Assert.Equal(1, watch.RunCount);
+            main.PauseChatJobsCommand.Execute(target);
+            Assert.True(main.CanResumeChatJobs(target));
+            main.ResumeChatJobsCommand.Execute(target);
+            Assert.True(watch.IsEnabled);
+
+            await jobs.DispatchChatEventAsync(new(source.Id, source.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.Now));
+            Assert.Equal(2, watch.RunCount);
+            Assert.False(watch.IsEnabled);
+            Assert.False(main.CanResumeChatJobs(target));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BulkPauseBroadcastsToSecondaryWindowJobsEditorWithoutClobberingOtherEdits()
     {
         using var session = HeadlessTestSession.Start();

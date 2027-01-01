@@ -159,6 +159,80 @@ public sealed class BackgroundJobChatEventTests
     }
 
     [Fact]
+    public async Task CompletionWatch_WakesForBlockingQuestionThenRunsOriginalInstructionsOnIdle()
+    {
+        var worker = new Chat { Title = "Worker" };
+        var lead = new Chat { Title = "Lead" };
+        var watch = CreateChatEventJob(worker.Id, lead.Id);
+        watch.IsTemporary = true;
+        var errors = CreateChatEventJob(worker.Id, lead.Id);
+        errors.ChatEventTypes = [ChatLifecycleEventTypes.Error];
+        var hub = new ChatEventHub();
+        var calls = new List<(Guid JobId, string Prompt, string Context)>();
+        using var service = new BackgroundJobService(
+            new DataStore(new AppData { Chats = [worker, lead], BackgroundJobs = [watch, errors] }),
+            hub, (job, context, _) =>
+            {
+                calls.Add((job.Id, job.Prompt, context));
+                return Task.CompletedTask;
+            });
+
+        hub.PublishAttention(new(lead.Id, ChatAttentionKind.Question, "Other chat?", "other"));
+        hub.PublishAttention(new(worker.Id, ChatAttentionKind.Approval, "Approve?", "approval"));
+        hub.PublishAttention(new(worker.Id, ChatAttentionKind.Input, "Form", "form"));
+        hub.PublishAttention(new(worker.Id, ChatAttentionKind.Reply, "Reply"));
+        hub.PublishAttention(new(worker.Id, ChatAttentionKind.Question, "Which build?", "choice"));
+        await WaitUntilAsync(() => watch.RunCount > 0 && !watch.IsRunning);
+
+        var wake = Assert.Single(calls);
+        Assert.Equal(watch.Id, wake.JobId);
+        Assert.Contains("event 'question'", wake.Context);
+        Assert.Contains(worker.Id.ToString(), wake.Context);
+        Assert.Contains("Which build?", wake.Context);
+        Assert.Contains("manage_chats", wake.Prompt);
+        Assert.DoesNotContain(watch.Prompt, wake.Prompt);
+        Assert.True(watch.IsEnabled);
+
+        hub.ResolveAttention(worker.Id, "choice");
+        await service.DispatchChatEventAsync(new(worker.Id, worker.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.Now));
+
+        Assert.Equal(2, calls.Count);
+        Assert.Equal("Review the worker result.", calls[1].Prompt);
+        Assert.Contains("event 'idle'", calls[1].Context);
+        Assert.False(watch.IsEnabled);
+        Assert.Equal(0, errors.RunCount);
+    }
+
+    [Fact]
+    public async Task CompletionWatch_SkipsQuestionAnsweredWhileTargetIsBusy()
+    {
+        var worker = new Chat { Title = "Worker" };
+        var lead = new Chat { Title = "Lead" };
+        var watch = CreateChatEventJob(worker.Id, lead.Id);
+        watch.IsTemporary = true;
+        var hub = new ChatEventHub();
+        var contexts = new List<string>();
+        var busy = true;
+        using var service = new BackgroundJobService(
+            new DataStore(new AppData { Chats = [worker, lead], BackgroundJobs = [watch] }),
+            hub, (_, context, _) =>
+            {
+                contexts.Add(context);
+                return Task.CompletedTask;
+            }, _ => Volatile.Read(ref busy));
+
+        hub.PublishAttention(new(worker.Id, ChatAttentionKind.Question, "Which build?", "choice"));
+        await WaitUntilAsync(() => watch.LastRunStatus == BackgroundJobRunStatuses.Waiting);
+        hub.ResolveAttention(worker.Id, "choice");
+        Volatile.Write(ref busy, false);
+        await service.DispatchChatEventAsync(new(worker.Id, worker.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.Now))
+            .WaitAsync(TimeSpan.FromSeconds(4));
+
+        Assert.Contains("event 'idle'", Assert.Single(contexts));
+        Assert.False(watch.IsEnabled);
+    }
+
+    [Fact]
     public void RemoveBackgroundJobsForChat_RemovesSourceSubscriptions()
     {
         var sourceChat = new Chat { Title = "Worker" };

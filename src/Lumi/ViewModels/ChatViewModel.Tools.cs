@@ -1351,7 +1351,7 @@ public partial class ChatViewModel
                     [Description("The prompt/instructions Lumi should receive whenever this job invokes the chat. Required for create.")] string? prompt = null,
                     [Description("Optional target chat ID or exact title. If omitted, uses the current chat.")] string? chatIdentifier = null,
                     [Description("For chat_event triggers: source chat ID or exact title to observe. Must differ from the target chat.")] string? sourceChatIdentifier = null,
-                    [Description("For chat_event triggers: event filters. Supported values: turn_start, turn_end, idle, error, aborted, or * for any. Defaults to idle.")] string[]? chatEventTypes = null,
+                    [Description("For chat_event triggers: turn_start, turn_end, idle (default), error, aborted, or * for any. An idle or * watch also wakes on a blocking question without consuming a one-shot watch.")] string[]? chatEventTypes = null,
 #if WINDOWS
                     [Description("Trigger type: time, script, chat_event, browser_script, or source. For a list a source can watch use source, with sources.")] string? triggerType = null,
                     [Description("For source: what to watch, as [{provider, operation, args?, event?, filter?, account?}], with args and filter as in read_source. A fact, such as a sender, goes into args. A meaning, such as a receipt, goes only into a semantic filter, never also as a keyword into args, which would miss whatever is worded differently. event is created, updated or any (default). The first check is quiet; later ones wake the chat only for new or changed matches.")] SourceSubscription[]? sources = null,

@@ -1536,6 +1536,13 @@ it is doing. Editing one of your messages from the phone changes it in place, as
 files straight away, or, on a phone that can take a photo (the Android app or a mobile browser), offers
 **Files and photos** and **Take photo**.
 
+### Watching another chat finish
+
+A job watching **Finished** (`idle`) or all events also wakes its chat when the other chat stops
+to ask a question. This wake is for the question, not the completion instructions. Even a one-shot
+job keeps watching for the result. If someone answers before the watching chat is available, Lumi
+skips the question wake. Forms and approval requests don't trigger it.
+
 ### Jobs that report only changes
 
 A job that watches for something, such as an approval or a build, doesn't need to post a reply

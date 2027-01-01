@@ -27,6 +27,9 @@ public sealed class BackgroundJobService : IDisposable
     /// <summary>How a chat-event job run from the Jobs page begins its wake.</summary>
     internal const string ManualChatEventRunContextPrefix = Lumi.UI.JobWakeWords.RunManuallyPrefix;
 
+    // An extra wake for completion watchers, not a session lifecycle transition.
+    private const string QuestionEvent = "question";
+
     private static readonly TimeSpan MaxWallClockWaitSlice = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SchedulerRetryDelay = TimeSpan.FromSeconds(15);
     private static readonly Encoding ScriptEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -81,6 +84,7 @@ public sealed class BackgroundJobService : IDisposable
         _chatSessionStore = chatSessionStore;
         _chatEvents = chatSessionStore.ChatEvents;
         _chatEvents.EventPublished += OnChatEventPublished;
+        _chatEvents.AttentionRaised += OnAttentionRaised;
     }
 
     public BackgroundJobService(
@@ -93,6 +97,7 @@ public sealed class BackgroundJobService : IDisposable
         _fallbackChatViewModel = fallbackChatViewModel;
         _chatEvents = fallbackChatViewModel.ChatEvents;
         _chatEvents.EventPublished += OnChatEventPublished;
+        _chatEvents.AttentionRaised += OnAttentionRaised;
     }
 
     internal BackgroundJobService(
@@ -111,6 +116,7 @@ public sealed class BackgroundJobService : IDisposable
         if (browserTriggerRunner is not null)
             _browserTriggerRunner = browserTriggerRunner;
         _chatEvents.EventPublished += OnChatEventPublished;
+        _chatEvents.AttentionRaised += OnAttentionRaised;
     }
 
     private static ChatSurfaceRegistry CreateSingleSurfaceRegistry(ChatViewModel chatViewModel)
@@ -325,11 +331,31 @@ public sealed class BackgroundJobService : IDisposable
     private void OnChatEventPublished(ChatLifecycleEvent chatEvent)
         => _ = DispatchChatEventSafelyAsync(chatEvent);
 
-    private async Task DispatchChatEventSafelyAsync(ChatLifecycleEvent chatEvent)
+    private void OnAttentionRaised(ChatAttention attention)
     {
+        if (attention.Kind != ChatAttentionKind.Question || _dataStore.FindChat(attention.ChatId) is not { } chat)
+            return;
+
+        _ = DispatchChatEventSafelyAsync(
+            new(chat.Id, chat.Title, QuestionEvent, DateTimeOffset.Now, attention.Text), attention.RequestId);
+    }
+
+    private async Task DispatchChatEventSafelyAsync(ChatLifecycleEvent chatEvent, string? questionId = null)
+    {
+        // The target may be busy long enough for someone else to answer first.
+        var resolved = false;
+        void OnResolved(Guid chatId, string requestId)
+        {
+            if (chatId == chatEvent.ChatId && requestId == questionId)
+                Volatile.Write(ref resolved, true);
+        }
+
+        if (questionId is not null)
+            _chatEvents.AttentionResolved += OnResolved;
         try
         {
-            await DispatchChatEventAsync(chatEvent, _disposeCts.Token);
+            await DispatchChatEventAsync(chatEvent, _disposeCts.Token,
+                questionId is null ? null : () => !Volatile.Read(ref resolved));
         }
         catch (OperationCanceledException) when (IsStopping)
         {
@@ -339,11 +365,21 @@ public sealed class BackgroundJobService : IDisposable
             Trace.TraceError(
                 $"[BackgroundJobs] Chat event dispatch failed for {chatEvent.ChatId}/{chatEvent.EventType}: {FlattenException(ex)}");
         }
+        finally
+        {
+            if (questionId is not null)
+                _chatEvents.AttentionResolved -= OnResolved;
+        }
     }
+
+    private static bool MatchesChatEvent(BackgroundJob job, ChatLifecycleEvent chatEvent) =>
+        ChatLifecycleEventTypes.Matches(job.ChatEventTypes,
+            chatEvent.EventType == QuestionEvent ? ChatLifecycleEventTypes.Idle : chatEvent.EventType);
 
     internal async Task DispatchChatEventAsync(
         ChatLifecycleEvent chatEvent,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<bool>? questionPending = null)
     {
         ArgumentNullException.ThrowIfNull(chatEvent);
 
@@ -366,7 +402,7 @@ public sealed class BackgroundJobService : IDisposable
                     if (job.TriggerType != BackgroundJobTriggerTypes.ChatEvent
                         || !job.IsEnabled
                         || job.SourceChatId != chatEvent.ChatId
-                        || !ChatLifecycleEventTypes.Matches(job.ChatEventTypes, chatEvent.EventType))
+                        || !MatchesChatEvent(job, chatEvent))
                     {
                         continue;
                     }
@@ -397,7 +433,7 @@ public sealed class BackgroundJobService : IDisposable
                         continue;
                     }
 
-                    delivery = CreateChatEventDelivery(job, chatEvent);
+                    delivery = CreateChatEventDelivery(job, chatEvent, questionPending);
                 }
 
                 if (delivery is not null)
@@ -418,14 +454,24 @@ public sealed class BackgroundJobService : IDisposable
 
     private static ChatEventDelivery CreateChatEventDelivery(
         BackgroundJob job,
-        ChatLifecycleEvent sourceEvent)
+        ChatLifecycleEvent sourceEvent,
+        Func<bool>? questionPending)
     {
+        var invocation = SnapshotInvocationJob(job, sourceEvent.ChatId);
+        if (sourceEvent.EventType == QuestionEvent)
+        {
+            // Completion instructions may assume the work is done. Save them for the actual completion.
+            invocation.Prompt = "The source chat is waiting for an answer, not finished. Check manage_chats(action: \"status\") "
+                + "for its live question and choices. Only answer if the user supplied the answer or delegated the decision; "
+                + "otherwise bring the question to the user. The completion watch stays active.";
+        }
         return new ChatEventDelivery(
             job,
             job.ConfigurationVersion,
             job.ChatId,
-            SnapshotInvocationJob(job, sourceEvent.ChatId),
+            invocation,
             sourceEvent,
+            questionPending,
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
@@ -694,7 +740,8 @@ public sealed class BackgroundJobService : IDisposable
             && BackgroundJobSchedule.NormalizeTriggerType(job.TriggerType) == BackgroundJobTriggerTypes.ChatEvent
             && job.ChatId == delivery.TargetChatId
             && job.SourceChatId == delivery.SourceEvent.ChatId
-            && ChatLifecycleEventTypes.Matches(job.ChatEventTypes, delivery.SourceEvent.EventType);
+            && MatchesChatEvent(job, delivery.SourceEvent)
+            && delivery.QuestionPending?.Invoke() != false;
     }
 
     internal static bool TryRearmInterruptedRun(BackgroundJob job, DateTimeOffset now)
@@ -911,7 +958,9 @@ public sealed class BackgroundJobService : IDisposable
                 // edited meanwhile may read the state differently, but what a source job watches has a state of its own.
                 if (browserRun is not null && browserResult?.StateJson is { } update && (browserRun.Watch is not null || StillRunnable()))
                     _dataStore.TrySaveBrowserJobState(job, browserRun.StateKey, update);
-                Complete(BackgroundJobRunStatuses.Completed, summary);
+                // Completed retires a one-shot watch and rules it out of Resume jobs.
+                var interimQuestion = chatEventDelivery is { SourceEvent.EventType: QuestionEvent, InvocationJob.IsTemporary: true };
+                Complete(interimQuestion ? BackgroundJobRunStatuses.Idle : BackgroundJobRunStatuses.Completed, summary);
             }
         }
         catch (BackgroundJobDeliveryInvalidatedException)
@@ -1484,6 +1533,7 @@ public sealed class BackgroundJobService : IDisposable
             return;
 
         _chatEvents.EventPublished -= OnChatEventPublished;
+        _chatEvents.AttentionRaised -= OnAttentionRaised;
         _disposeCts.Cancel();
         _browserTriggerRunner.Dispose();
         try
@@ -1533,6 +1583,7 @@ public sealed class BackgroundJobService : IDisposable
         Guid TargetChatId,
         BackgroundJob InvocationJob,
         ChatLifecycleEvent SourceEvent,
+        Func<bool>? QuestionPending,
         TaskCompletionSource Completion);
 
     internal sealed record ScriptTriggerResult(
