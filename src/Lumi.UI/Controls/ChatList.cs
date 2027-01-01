@@ -23,6 +23,12 @@ public interface IChatListHost
     /// <summary>Something lies over the chats, so keys in the list do nothing.</summary>
     bool IsCovered { get; }
 
+    bool IsSelectingChats => false;
+    bool IsChatSelected(Guid id) => false;
+    bool SelectChat(IChatRow chat, bool range, bool additive) => false;
+    void SelectAllMatchingChats() { }
+    void CancelChatSelection() { }
+
     void Open(IChatRow chat);
 
     /// <summary>Enter on the chat that is open already.</summary>
@@ -73,6 +79,7 @@ public sealed class ChatList
     private Point _lastPressedPosition;
     // The chat that was open as the press began.
     private IChatRow? _pressedOpen;
+    private IChatRow? _touchSelection;
     private IPointer? _finger;
     private Point _fingerDown;
     private bool _isScrollOrHold;
@@ -143,7 +150,18 @@ public sealed class ChatList
             {
                 if (box.DataContext is ChatListSection { ParentId: { } parentId })
                     box.Classes.Set("parent-hover", parentId == hovered?.Id);
-                box.SelectedItem = open is null ? null : box.Items.OfType<IChatRow>().FirstOrDefault(chat => chat.Id == open);
+                box.SelectedItem = _host.IsSelectingChats || open is null ? null
+                    : box.Items.OfType<IChatRow>().FirstOrDefault(chat => chat.Id == open);
+            }
+            foreach (var row in Rows)
+            {
+                var selected = row.DataContext is IChatRow chat && _host.IsChatSelected(chat.Id);
+                row.Classes.Set("bulk-selected", selected);
+                if (row.GetVisualDescendants().OfType<ChatRowContent>().FirstOrDefault() is { } content)
+                {
+                    content.IsSelecting = _host.IsSelectingChats;
+                    content.IsBatchSelected = selected;
+                }
             }
         }
         finally
@@ -156,6 +174,11 @@ public sealed class ChatList
     {
         if (_isSyncing || e.Source is not ListBox { SelectedItem: IChatRow chat } box || !box.Classes.Contains("chat-list"))
             return;
+        if (_host.IsSelectingChats)
+        {
+            Sync();
+            return;
+        }
 
         _isSyncing = true;
         foreach (var other in Boxes)
@@ -173,6 +196,7 @@ public sealed class ChatList
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _pressedOpen = null;
+        _touchSelection = null;
         _finger = e.Pointer.Type == PointerType.Mouse ? null : e.Pointer;
         _fingerDown = e.GetPosition(TopLevel.GetTopLevel(_scroller));
         _isScrollOrHold = false;
@@ -192,6 +216,24 @@ public sealed class ChatList
         // Row actions never select, fold or double-click the chat behind them.
         if (source.FindAncestorOfType<Button>(includeSelf: true) is not null || item.DataContext is not IChatRow chat)
             return;
+
+        if (_finger is not null && _host.IsSelectingChats)
+        {
+            _touchSelection = chat;
+            return;
+        }
+
+        var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        if ((_host.IsSelectingChats || (e.KeyModifiers & (command | KeyModifiers.Shift)) != 0)
+            && _host.SelectChat(chat, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(command)))
+        {
+            _lastPressed = null;
+            _toggled = null;
+            e.Handled = true;
+            item.Focus(NavigationMethod.Tab);
+            Sync();
+            return;
+        }
 
         if (chat.Id == _host.OpenChatId)
             _pressedOpen = chat;
@@ -231,6 +273,18 @@ public sealed class ChatList
         OnPointerMoved(sender, e);
         _finger = null;
         e.Handled |= _isScrollOrHold;
+        if (_touchSelection is { } selected)
+        {
+            _touchSelection = null;
+            if (!_isScrollOrHold && _host.IsSelectingChats
+                && e.Source is Visual target
+                && target.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext == selected)
+            {
+                _host.SelectChat(selected, false, false);
+                e.Handled = true;
+                Sync();
+            }
+        }
     }
 
     private void OnTapped(object? sender, TappedEventArgs e)
@@ -296,6 +350,52 @@ public sealed class ChatList
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (_host.IsSelectingChats && !_host.IsCovered)
+        {
+            if (e.Key is Key.Up or Key.Down && e.KeyModifiers == KeyModifiers.Shift
+                && e.Source is Visual focused
+                && focused.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } current)
+            {
+                var candidates = Positions().ToList();
+                var currentIndex = candidates.FindIndex(
+                    position => position.Box.ContainerFromIndex(position.Index) == current);
+                if (currentIndex >= 0)
+                {
+                    var next = candidates[Math.Clamp(currentIndex + (e.Key == Key.Up ? -1 : 1), 0, candidates.Count - 1)];
+                    if (next.Box.Items[next.Index] is IChatRow target)
+                    {
+                        _host.SelectChat(target, true, false);
+                        FocusRow(next);
+                        Sync();
+                    }
+                }
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape)
+            {
+                _host.CancelChatSelection();
+                e.Handled = true;
+                Sync();
+                return;
+            }
+            if (e.Key == Key.A && e.KeyModifiers == command)
+            {
+                _host.SelectAllMatchingChats();
+                e.Handled = true;
+                Sync();
+                return;
+            }
+            if (e.Key == Key.Space && e.Source is Visual source
+                && source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is IChatRow selected)
+            {
+                _host.SelectChat(selected, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(command));
+                e.Handled = true;
+                Sync();
+                return;
+            }
+        }
         if (e.Handled || e.KeyModifiers != KeyModifiers.None
             || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Left or Key.Right))
             return;
@@ -317,6 +417,12 @@ public sealed class ChatList
 
         if (e.Key == Key.Enter)
         {
+            if (_host.IsSelectingChats)
+            {
+                _host.SelectChat(chat, false, false);
+                Sync();
+                return;
+            }
             if (_host.OpenChatId == chat.Id)
                 _host.Enter(chat);
             else

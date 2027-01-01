@@ -375,6 +375,7 @@ public partial class MainWindow : DpiAwareWindow
         _chatListScroller.AddHandler(PointerPressedEvent, (_, _) => DismissChatHoverPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
         _chatListScroller.AddHandler(GotFocusEvent, OnChatListFocused, RoutingStrategies.Bubble);
         _chatList = new ChatList(_chatListScroller, this);
+        AddHandler(KeyDownEvent, OnChatSelectionKeyDown, RoutingStrategies.Tunnel);
         this.FindControl<ItemsControl>("ChatGroupsHost")?.AddHandler(
             RequestBringIntoViewEvent, OnChatListBringIntoView);
         this.FindControl<ItemsControl>("ArchivedChatGroupsHost")?.AddHandler(
@@ -1149,6 +1150,12 @@ public partial class MainWindow : DpiAwareWindow
                 Dispatcher.UIThread.Post(() => _chatList.TypeTitle(chatId, newTitle));
             };
             vm.ChatSelectionSyncRequested += _ => _chatList.QueueSync();
+            vm.ChatMultiSelectionChanged += () =>
+            {
+                if (vm.IsSelectingChats)
+                    DismissChatHoverPreview();
+                _chatList.QueueSync();
+            };
             vm.SubChatsExpanded += parent => _chatList.RevealSubChats(parent.Id);
             vm.PropertyChanging += (_, args) =>
             {

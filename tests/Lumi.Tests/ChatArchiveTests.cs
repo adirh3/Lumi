@@ -52,6 +52,333 @@ public sealed class ChatArchiveTests
     private static Chat[] Rows(IEnumerable<ChatGroup> groups) => groups.SelectMany(group => group.Chats).ToArray();
 
     [Fact]
+    public async Task MultiSelect_AllMatchingIgnoresPagingAndPins_AndBatchArchiveNeverLoadsHistory()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var project = new Project { Name = "Scope" };
+            var tag = new ChatTag { Name = "Match" };
+            const int count = 10_000;
+            var chats = Enumerable.Range(0, count).Select(index => new Chat
+            {
+                Title = $"Chat {index}", ProjectId = project.Id, TagId = tag.Id,
+                IsPinned = index % 3 == 0
+            }).ToArray();
+            var excluded = new Chat { Title = "Another project", TagId = tag.Id };
+            var otherTag = new Chat { Title = "Another tag", ProjectId = project.Id };
+            var archived = new Chat { Title = "Archived", ProjectId = project.Id, TagId = tag.Id, IsArchived = true };
+            var data = CreateData([.. chats, excluded, otherTag, archived]);
+            data.Projects.Add(project);
+            data.ChatTags.Add(tag);
+            var store = new DataStore(data);
+            using var main = CreateMain(store);
+            main.SelectedProjectFilter = project.Id;
+            main.SetChatFilter(new ChatListFilter([tag.Id]));
+            Assert.Equal(50, Rows(main.ChatGroups).Length);
+
+            main.SelectAllMatchingChatsCommand.Execute(null);
+
+            Assert.Equal(count, main.SelectedChatCount);
+            Assert.All(chats, chat => Assert.True(main.IsChatSelected(chat.Id)));
+            Assert.False(main.IsChatSelected(archived.Id));
+            var dates = chats.Select(chat => chat.UpdatedAt).ToArray();
+            var saves = 0;
+            var refreshes = 0;
+            store.IndexSaved += () => saves++;
+            main.ChatFilterCountsChanged += () => refreshes++;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            await main.ArchiveSelectedChatsCommand.ExecuteAsync(null);
+            Assert.Equal(1, saves);
+            Assert.Equal(1, refreshes);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5),
+                $"Archiving {count} metadata rows took {watch.Elapsed}.");
+
+            Assert.All(chats, chat =>
+            {
+                Assert.True(chat.IsArchived);
+                Assert.Empty(chat.Messages);
+            });
+            Assert.All(chats, chat => Assert.False(chat.IsPinned));
+            Assert.Equal(dates, chats.Select(chat => chat.UpdatedAt));
+            Assert.False(excluded.IsArchived);
+            Assert.False(otherTag.IsArchived);
+            Assert.False(main.IsSelectingChats);
+
+            main.IsArchiveExpanded = true;
+            main.SelectAllMatchingChatsCommand.Execute(null);
+            Assert.Equal(count + 1, main.SelectedChatCount);
+            await main.RestoreSelectedChatsCommand.ExecuteAsync(null);
+            Assert.False(archived.IsArchived);
+            Assert.All(chats, chat => Assert.False(chat.IsArchived));
+            Assert.All(chats, chat => Assert.False(chat.IsPinned));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiSelect_MovesLargeChildOnlySelectionWithoutMovingParents()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var tag = new ChatTag { Name = "Children" };
+            var destination = new Project { Name = "Destination" };
+            var parents = Enumerable.Range(0, 10_000).Select(index => new Chat { Title = $"Parent {index}" }).ToArray();
+            var children = parents.Select(parent => new Chat
+            {
+                Title = "Selected child", ParentChatId = parent.Id, TagId = tag.Id
+            }).ToArray();
+            var data = CreateData([.. parents, .. children]);
+            data.ChatTags.Add(tag);
+            data.Projects.Add(destination);
+            var store = new DataStore(data);
+            using var main = CreateMain(store);
+            main.SetChatFilter(new ChatListFilter([tag.Id]));
+            main.SelectAllMatchingChatsCommand.Execute(null);
+            Assert.Equal(children.Length, main.SelectedChatCount);
+            var saves = 0;
+            store.IndexSaved += () => saves++;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            await main.MoveSelectedChatsCommand.ExecuteAsync(destination);
+            Assert.Equal(1, saves);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5),
+                $"Moving {children.Length} selected sub-chats took {watch.Elapsed}.");
+            Assert.All(parents, parent => Assert.Null(parent.ProjectId));
+            Assert.All(children, child =>
+            {
+                Assert.Equal(destination.Id, child.ProjectId);
+                Assert.Null(child.ParentChatId);
+                Assert.Empty(child.Messages);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiSelect_RangeBetweenActiveAndArchivedUsesOnlyLoadedRows()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var active = Enumerable.Range(0, 200).Select(index => new Chat
+            {
+                Title = $"Active {index}", UpdatedAt = DateTimeOffset.Now.AddMinutes(-index)
+            }).ToArray();
+            var archived = new Chat { Title = "Archived", IsArchived = true };
+            using var main = CreateMain(new DataStore(CreateData([.. active, archived])));
+            main.IsArchiveExpanded = true;
+            var lastLoaded = Rows(main.ChatGroups).Last();
+            main.SelectChat(lastLoaded, false, true);
+            main.SelectChat(archived, true, false);
+            Assert.Equal(2, main.SelectedChatCount);
+            Assert.True(main.IsChatSelected(lastLoaded.Id));
+            Assert.True(main.IsChatSelected(archived.Id));
+            Assert.False(main.IsChatSelected(active.Last().Id));
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiSelect_PersistsBatchMetadataWithAutoSaveDisabled()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var first = new Chat
+            {
+                Title = "Bulk archive first", IsPinned = true,
+                Messages = [new() { Role = "user", Content = "Keep the first transcript" }]
+            };
+            var second = new Chat
+            {
+                Title = "Bulk archive second",
+                Messages = [new() { Role = "user", Content = "Keep the second transcript" }]
+            };
+            var store = new DataStore();
+            try
+            {
+                store.Data.Chats.AddRange([first, second]);
+                await store.SaveChatAsync(first);
+                await store.SaveChatAsync(second);
+                store.Data.Settings.AutoSaveChats = false;
+                using var main = CreateMain(store);
+                main.SelectChat(first, false, true);
+                main.SelectChat(second, false, true);
+                await main.ArchiveSelectedChatsCommand.ExecuteAsync(null);
+            }
+            finally
+            {
+                store.CloseChatStorage();
+            }
+            var reopened = new DataStore();
+            try
+            {
+                var savedFirst = reopened.FindChat(first.Id)!;
+                var savedSecond = reopened.FindChat(second.Id)!;
+                Assert.True(savedFirst.IsArchived);
+                Assert.True(savedSecond.IsArchived);
+                Assert.False(savedFirst.IsPinned);
+                Assert.False(savedSecond.IsPinned);
+                Assert.Equal("Keep the first transcript",
+                    Assert.Single(await reopened.ReadChatMessagesAsync(savedFirst)).Content);
+                Assert.Equal("Keep the second transcript",
+                    Assert.Single(await reopened.ReadChatMessagesAsync(savedSecond)).Content);
+            }
+            finally
+            {
+                reopened.CloseChatStorage();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiSelect_RangeCrossesGroups_AndScopeChangesClearTheSelection()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var pinned = new Chat { Title = "Pinned", IsPinned = true };
+            var recent = new Chat { Title = "Recent", UpdatedAt = DateTimeOffset.Now };
+            var older = new Chat { Title = "Older", UpdatedAt = DateTimeOffset.Now.AddDays(-2) };
+            var last = new Chat { Title = "Last", UpdatedAt = DateTimeOffset.Now.AddDays(-20) };
+            using var main = CreateMain(new DataStore(CreateData(pinned, recent, older, last)));
+            main.SelectChat(pinned, false, true);
+            main.SelectChat(older, true, false);
+            Assert.Equal(3, main.SelectedChatCount);
+            Assert.False(main.IsChatSelected(last.Id));
+            main.SelectChat(recent, false, true);
+            Assert.False(main.IsChatSelected(recent.Id));
+            Assert.Equal(2, main.SelectedChatCount);
+            main.SetChatFilter(new ChatListFilter(Status: ChatFilterStatus.Read));
+            Assert.False(main.IsSelectingChats);
+            Assert.Equal(0, main.SelectedChatCount);
+            main.SelectChat(last, false, false);
+            main.SelectedProjectFilter = Guid.NewGuid();
+            Assert.False(main.IsSelectingChats);
+            Assert.Equal(0, main.SelectedChatCount);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiSelect_BulkActionsKeepFamilies_AndTagOnlyTheSelectedRows()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var parent = new Chat { Title = "Parent" };
+            var child = new Chat { Title = "Child", ParentChatId = parent.Id };
+            var untouched = new Chat { Title = "Untouched", IsPinned = true };
+            var project = new Project { Name = "Destination" };
+            var tag = new ChatTag { Name = "Chosen" };
+            var data = CreateData(parent, child, untouched);
+            data.Projects.Add(project);
+            data.ChatTags.Add(tag);
+            using var main = CreateMain(new DataStore(data));
+            main.SelectChat(parent, false, true);
+            main.SelectChat(child, false, true);
+            await main.ArchiveSelectedChatsCommand.ExecuteAsync(null);
+            Assert.True(parent.IsArchived);
+            Assert.True(child.IsArchived);
+            Assert.False(untouched.IsArchived);
+
+            main.IsArchiveExpanded = true;
+            main.SelectChat(child, false, true);
+            await main.PinSelectedChatsCommand.ExecuteAsync(null);
+            Assert.True(parent.IsPinned);
+            main.SelectChat(child, false, true);
+            await main.UnpinSelectedChatsCommand.ExecuteAsync(null);
+            Assert.False(parent.IsPinned);
+            Assert.True(untouched.IsPinned);
+
+            main.SelectChat(parent, false, true);
+            main.SelectChat(child, false, true);
+            await main.MoveSelectedChatsCommand.ExecuteAsync(project);
+            Assert.Equal(project.Id, parent.ProjectId);
+            Assert.Equal(project.Id, child.ProjectId);
+            Assert.Equal(parent.Id, child.ParentChatId);
+            main.SelectChat(child, false, true);
+            await main.TagSelectedChatsCommand.ExecuteAsync(tag);
+            Assert.Equal(tag.Id, child.TagId);
+            Assert.Null(parent.TagId);
+            Assert.Null(untouched.TagId);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public async Task MultiSelect_ModifierAndRangeClicksDoNotOpenChats_AndEscapeRestoresNormalClicks(string language)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load(language);
+            var chats = Enumerable.Range(0, 4).Select(index => new Chat
+            {
+                Title = $"Chat {index}", UpdatedAt = DateTimeOffset.Now.AddMinutes(-index)
+            }).ToArray();
+            using var main = CreateMain(new DataStore(CreateData(chats)));
+            var window = new MainWindow { DataContext = main, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                window.UpdateLayout();
+                Assert.All(window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ChatPinButton"),
+                    pin => Assert.False(pin.IsEffectivelyVisible));
+                var original = main.ActiveChatId;
+                var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                void Click(Chat chat, RawInputModifiers modifiers)
+                {
+                    window.UpdateLayout();
+                    var row = window.GetVisualDescendants().OfType<ListBoxItem>()
+                        .First(item => ReferenceEquals(item.DataContext, chat));
+                    var point = row.TranslatePoint(new Point(30, row.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(point, MouseButton.Left, modifiers);
+                    window.MouseUp(point, MouseButton.Left, modifiers);
+                }
+                Click(chats[0], command);
+                Assert.True(main.IsSelectingChats);
+                Assert.Equal(original, main.ActiveChatId);
+                Assert.All(window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ChatPinButton"),
+                    pin => Assert.False(pin.IsEffectivelyVisible));
+                Click(chats[2], RawInputModifiers.Shift);
+                Assert.Equal(3, main.SelectedChatCount);
+                Assert.Equal(original, main.ActiveChatId);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.True(window.FindControl<Border>("ChatSelectionBar")!.IsVisible);
+                Assert.Contains("3", main.ChatSelectionCountText);
+                Assert.Equal(language == "he" ? "בחירת שיחות" : "Select chats", Loc.Get("ChatSelection_Start"));
+                var touchRow = window.GetVisualDescendants().OfType<ListBoxItem>()
+                    .First(item => ReferenceEquals(item.DataContext, chats[3]));
+                var start = touchRow.TranslatePoint(new Point(30, touchRow.Bounds.Height / 2), window)!.Value;
+                var drag = window.TouchBegin(start);
+                Assert.False(main.IsChatSelected(chats[3].Id));
+                window.TouchMove(drag, start - new Vector(0, 24));
+                window.TouchEnd(drag, start - new Vector(0, 24));
+                Assert.False(main.IsChatSelected(chats[3].Id));
+                window.UpdateLayout();
+                start = touchRow.TranslatePoint(new Point(30, touchRow.Bounds.Height / 2), window)!.Value;
+                window.TouchEnd(window.TouchBegin(start), start);
+                Assert.True(main.IsChatSelected(chats[3].Id));
+                window.TouchEnd(window.TouchBegin(start), start);
+                Assert.False(main.IsChatSelected(chats[3].Id));
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.False(main.IsSelectingChats);
+                Assert.Equal(0, main.SelectedChatCount);
+                Click(chats[3], RawInputModifiers.None);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (main.ActiveChatId != chats[3].Id)
+                    await Task.Delay(10, timeout.Token);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void MetadataAndSnapshot_PreserveArchiveWithoutChangingOldChats()
     {
         var chat = new Chat { Title = "Keep this", IsArchived = true };
@@ -100,7 +427,7 @@ public sealed class ChatArchiveTests
             {
                 var archived = Assert.Single(reopened.Data.Chats, item => item.Id == chat.Id);
                 Assert.True(archived.IsArchived);
-                Assert.True(archived.IsPinned);
+                Assert.False(archived.IsPinned);
                 Assert.Equal(updatedAt, archived.UpdatedAt);
                 Assert.Equal("Saved history", Assert.Single(await reopened.ReadChatMessagesAsync(archived)).Content);
                 using var main = CreateMain(reopened);
@@ -116,6 +443,7 @@ public sealed class ChatArchiveTests
             {
                 var restored = Assert.Single(restoredStore.Data.Chats, item => item.Id == chat.Id);
                 Assert.False(restored.IsArchived);
+                Assert.False(restored.IsPinned);
                 Assert.Equal("Saved history", Assert.Single(await restoredStore.ReadChatMessagesAsync(restored)).Content);
             }
             finally
@@ -126,7 +454,7 @@ public sealed class ChatArchiveTests
     }
 
     [Fact]
-    public async Task Toggle_KeepsFamilyHistoryPinsAndActiveSession_AndNewChildrenInheritArchive()
+    public async Task Toggle_UnpinsFamilyAndKeepsHistoryAndActiveSession_AndNewChildrenInheritArchive()
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
@@ -150,7 +478,8 @@ public sealed class ChatArchiveTests
             Assert.True(child.IsArchived);
             Assert.False(other.IsArchived);
             Assert.True(child.IsRunning);
-            Assert.True(parent.IsPinned);
+            Assert.False(parent.IsPinned);
+            Assert.False(child.IsPinned);
             Assert.Equal(updatedAt, parent.UpdatedAt);
             Assert.Equal("Keep my history", Assert.Single(parent.Messages).Content);
             Assert.Same(parent, main.ChatVM.CurrentChat);
@@ -165,6 +494,7 @@ public sealed class ChatArchiveTests
 
             await main.ToggleChatArchiveCommand.ExecuteAsync(created);
             Assert.All(new[] { parent, child, created }, chat => Assert.False(chat.IsArchived));
+            Assert.All(new[] { parent, child, created }, chat => Assert.False(chat.IsPinned));
             Assert.Contains(parent, Rows(main.ChatGroups));
             Assert.False(main.HasArchivedChats);
             if (data.Chats.FirstOrDefault(chat => chat.IsCompanion) is { } companion)

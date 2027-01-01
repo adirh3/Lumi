@@ -261,7 +261,7 @@
          only surfaces (My Lumi's card, a row's wash, a field, a button's hover) reach past them, 8 px from
          the edges. The list of chats keeps to them with the rules every list of chats shares. -->
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatRows.axaml" />
-    <Style Selector="Panel#SidebarChat.compact ctrl|FitRowPanel.chat-row-meta">
+    <Style Selector="Grid#SidebarChat.compact ctrl|FitRowPanel.chat-row-meta">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     </Styles>
@@ -1309,7 +1309,14 @@
 
           <StackPanel DockPanel.Dock="Top" IsVisible="{Binding #SidebarChat.IsVisible}">
             <Border x:Name="UnreadInboxRoot" Height="34" Margin="46,2,8,0">
-              <Button x:Name="UnreadInboxToggle" Classes="subtle unread-toggle" Classes.open="{Binding IsUnreadPanelOpen}"
+              <Grid ColumnDefinitions="Auto,*">
+              <Button x:Name="SelectChatsButton" Classes="subtle"
+                      IsEnabled="{Binding !IsApplyingChatSelection}" Width="32" Height="32" Padding="0"
+                      ToolTip.Tip="{loc:Str ChatSelection_Start}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                      AutomationProperties.Name="{loc:Str ChatSelection_Start}" Command="{Binding BeginChatSelectionCommand}">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Checklist}" Width="18" Height="18" />
+              </Button>
+              <Button x:Name="UnreadInboxToggle" Grid.Column="1" Classes="subtle unread-toggle" Classes.open="{Binding IsUnreadPanelOpen}"
                       HorizontalAlignment="Right" VerticalAlignment="Center"
                       Command="{Binding ToggleUnreadPanelCommand}"
                       ToolTip.Tip="{Binding NotificationTooltipText}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
@@ -1320,6 +1327,7 @@
                                    HasItems="{Binding HasNotifications}" HasWaiting="{Binding HasPendingNotifications}"
                                    Label="{Binding NotificationButtonText}" />
               </Button>
+              </Grid>
             </Border>
 
             <!-- The companion stays above the list, independent of its scope and density. -->
@@ -1554,8 +1562,37 @@
           <Panel>
 
           <!-- ── 0: Chat sidebar ── -->
-          <Panel x:Name="SidebarChat" Classes.compact="{Binding IsCompactDensity}" ClipToBounds="True">
-                  <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+          <Grid x:Name="SidebarChat" RowDefinitions="Auto,*" Classes.compact="{Binding IsCompactDensity}" ClipToBounds="True">
+                  <Border x:Name="ChatSelectionBar" IsVisible="{Binding IsSelectingChats}" Margin="8,4,8,4"
+                          IsEnabled="{Binding !IsApplyingChatSelection}"
+                          Padding="10,8" CornerRadius="12" Background="{DynamicResource Brush.SubtlePressed}">
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding ChatSelectionCountText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="subtle" Width="28" Height="28" Padding="6"
+                                AutomationProperties.Name="{loc:Str ChatSelection_Cancel}"
+                                Command="{Binding CancelChatSelectionCommand}">
+                          <PathIcon Data="{StaticResource Icon.Close}" />
+                        </Button>
+                      </Grid>
+                      <Button x:Name="SelectAllMatchingChatsButton" Classes="subtle" HorizontalAlignment="Left"
+                              Content="{Binding ChatSelectionAllText}" Command="{Binding SelectAllMatchingChatsCommand}" />
+                      <WrapPanel>
+                        <Button x:Name="ArchiveSelectedChatsButton" Classes="subtle" Content="{loc:Str Menu_Archive}"
+                                IsEnabled="{Binding HasSelectedChats}" Command="{Binding ArchiveSelectedChatsCommand}" />
+                        <Button x:Name="RestoreSelectedChatsButton" Classes="subtle" Content="{loc:Str Menu_Unarchive}"
+                                IsEnabled="{Binding HasSelectedChats}" Command="{Binding RestoreSelectedChatsCommand}" />
+                        <Button x:Name="SelectedChatActionsButton" Classes="subtle" Content="{loc:Str ChatSelection_Actions}"
+                                IsEnabled="{Binding HasSelectedChats}" Click="OnSelectedChatActionsClick" />
+                      </WrapPanel>
+                      <TextBlock Text="{loc:Str ChatSelection_Families}" TextWrapping="Wrap" FontSize="11"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" />
+                      <TextBlock Text="{Binding ChatSelectionError}" TextWrapping="Wrap"
+                                 IsVisible="{Binding ChatSelectionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                 Foreground="{DynamicResource Brush.DangerDefault}" />
+                    </StackPanel>
+                  </Border>
+                  <ScrollViewer Grid.Row="1" x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                 Classes="hover-scroll" Margin="0,4,0,0" OpacityMask="{StaticResource Sidebar.ListFade}"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
                     <StackPanel>
@@ -1749,7 +1786,7 @@
                   </ScrollViewer>
                   <!-- While sliding, only a screenful of titles is projected. The live list stays
                        mounted underneath at its own offset, with its selection and folds untouched. -->
-                  <ItemsControl x:Name="ProjectChatPreview" IsHitTestVisible="False" IsVisible="False" Margin="8,4,8,0">
+                  <ItemsControl Grid.Row="1" x:Name="ProjectChatPreview" IsHitTestVisible="False" IsVisible="False" Margin="8,4,8,0">
                     <ItemsControl.Styles>
                       <Style Selector="Border.preview-current">
                         <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
@@ -1788,9 +1825,9 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" TextWrapping="Wrap"
+                  <TextBlock Grid.Row="1" x:Name="ProjectPreviewEmpty" IsVisible="False" TextWrapping="Wrap"
                              Foreground="{DynamicResource Brush.TextSecondary}" Margin="20" />
-          </Panel>
+          </Grid>
 
           <!-- ── 1: Jobs sidebar ── -->
           <Panel x:Name="SidebarJobs" IsVisible="False" DataContext="{x:Null}" x:DataType="vm:BackgroundJobsViewModel">

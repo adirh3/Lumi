@@ -143,6 +143,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedNavIndexChanged(int value)
     {
+        if (value != 0)
+            CancelChatSelection();
         // Settings reopens on the page used last; when that is Memories, its own page opens instead.
         if (value == 7 && SettingsVM is not null && SettingsTarget == MemoriesNavIndex)
         {
@@ -1949,6 +1951,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_isDisposed)
             return;
+        if (_changingSelectedChats)
+            return;
 
         if (e.PropertyName == nameof(Chat.IsArchived))
         {
@@ -2124,6 +2128,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // Retained groups can change their rows without an outer collection notification.
         if (rowsChanged)
             ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+        NotifyChatMultiSelection();
     }
 
     private bool SynchronizeChatGroups(ObservableCollection<ChatGroup> target, ChatFamilies families,
@@ -3527,6 +3532,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedProjectFilterChanged(Guid? value)
     {
+        CancelChatSelection();
         RefreshChatList();
 
         // A reveal already has a destination. Give it the new filter in ShowChatSurface,

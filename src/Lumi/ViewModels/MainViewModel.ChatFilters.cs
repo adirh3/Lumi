@@ -85,6 +85,7 @@ public partial class MainViewModel
         if (!SetProperty(ref _chatFilter, filter, nameof(ChatFilter)))
             return;
 
+        CancelChatSelection();
         _retainedStatusMatch = null;
         RebuildChatGroups();
         if (SelectedNavIndex == 0 && !_isRevealingChat)

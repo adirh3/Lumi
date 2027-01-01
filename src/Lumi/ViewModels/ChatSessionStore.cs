@@ -341,31 +341,40 @@ public sealed class ChatSessionStore : IDisposable
     /// own leaves its parent for the top level. False, moving nothing, while a send is reserved for any chat
     /// that would move.
     /// </summary>
-    internal bool TryMoveChatToProject(Chat chat, Guid? projectId)
+    internal bool TryMoveChatToProject(Chat chat, Guid? projectId) =>
+        TryMoveChatToProject(chat, projectId, _dataStore.GetSubChats(chat.Id), _dataStore.FindChat(chat.ParentChatId));
+
+    internal bool TryMoveChatToProject(Chat chat, Guid? projectId, IEnumerable<Chat> children, Chat? parent)
     {
-        List<Chat> moving = [chat, .. _dataStore.GetSubChats(chat.Id)];
-        if (moving.Any(member => member.ProjectId != projectId && IsSendReserved(member)))
+        if (!CanMoveChatToProject(chat, projectId, children))
             return false;
 
         TryApplyProject(chat, projectId);
-        KeepFamilyTogether(chat);
+        KeepFamilyTogether(chat, children, parent);
         return true;
     }
+
+    internal bool CanMoveChatToProject(Chat chat, Guid? projectId, IEnumerable<Chat>? children = null) =>
+        !(children ?? _dataStore.GetSubChats(chat.Id)).Prepend(chat)
+            .Any(member => member.ProjectId != projectId && IsSendReserved(member));
 
     /// <summary>
     /// After <paramref name="chat"/> moved to another project (here, from its composer or from a phone): its
     /// sub-chats follow it, and a sub-chat no longer in its parent's project leaves its parent for the top level.
     /// </summary>
-    internal void KeepFamilyTogether(Chat chat)
+    internal void KeepFamilyTogether(Chat chat) =>
+        KeepFamilyTogether(chat, _dataStore.GetSubChats(chat.Id), _dataStore.FindChat(chat.ParentChatId));
+
+    private void KeepFamilyTogether(Chat chat, IEnumerable<Chat> children, Chat? parent)
     {
         if (chat.ParentChatId is not null)
         {
-            if (_dataStore.FindChat(chat.ParentChatId) is not { } parent || parent.ProjectId != chat.ProjectId)
+            if (parent is null || parent.ProjectId != chat.ProjectId)
                 DetachSubChat(chat);
             return;
         }
 
-        foreach (var subChat in _dataStore.GetSubChats(chat.Id))
+        foreach (var subChat in children)
         {
             // A send reserved for a sub-chat keeps it where it is (only a move made in place, as the composer's,
             // can meet one), so it leaves the family instead.
