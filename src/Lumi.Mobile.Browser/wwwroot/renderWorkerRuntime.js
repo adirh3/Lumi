@@ -14,15 +14,28 @@ function markReadyWorkers(module) {
     };
 }
 
-export function configureRenderWorker(dotnet) {
+export function configureRenderWorker(dotnet, onStartupProgress) {
     if (!crossOriginIsolated || typeof SharedArrayBuffer !== 'function')
         throw new Error('The server did not enable cross-origin isolation for the render worker.');
 
-    return dotnet.withModuleConfig({ preRun: markReadyWorkers })
+    let instantiated = false;
+    return dotnet
+        .withModuleConfig({
+            preRun(module) {
+                markReadyWorkers(module);
+                instantiated = true;
+                onStartupProgress();
+            },
+            onDownloadResourceProgress() {
+                if (instantiated)
+                    onStartupProgress();
+            }
+        })
         .withConfig({
             jsThreadBlockingMode: 'ThrowWhenBlockingWait',
-            pthreadPoolInitialSize: 16,
-            pthreadPoolUnusedSize: 4
+            // The first frame used ten workers in the phone fixture. Starting with seven can deadlock.
+            pthreadPoolInitialSize: 12,
+            pthreadPoolUnusedSize: 2
         });
 }
 

@@ -230,7 +230,7 @@ public sealed class RemoteWebAppTests
     }
 
     [Fact]
-    public async Task VersionedWorkerAssetsAndTheirAndroidAppShellAreCrossOriginIsolated()
+    public async Task VersionedWorkerAssetsAndQualifiedAppShellsAreCrossOriginIsolated()
     {
         using var fixture = new WebFixture();
         var worker = $"render-worker/{new string('a', 64)}";
@@ -277,16 +277,27 @@ public sealed class RemoteWebAppTests
             Assert.Equal("no-cache", android.Header("Cache-Control"));
         }
 
-        // Unfolded foldables/tablets in Edge/Chrome "Desktop site" mode send a Linux Chromium UA.
-        var foldableDesktopSite = await fixture.RequestAsync("GET", "/app/",
-            new() { ["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0" });
-        Assert.Equal("same-origin", foldableDesktopSite.Header("Cross-Origin-Opener-Policy"));
-        Assert.Equal("require-corp", foldableDesktopSite.Header("Cross-Origin-Embedder-Policy"));
+        // Unfolded phones in "Desktop site" mode and desktop Chromium use the same runtime.
+        foreach (var platform in new[] { "X11; Linux x86_64", "Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7" })
+        {
+            var desktop = await fixture.RequestAsync("GET", "/app/",
+                new() { ["User-Agent"] = $"Mozilla/5.0 ({platform}) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0" });
+            Assert.Equal("same-origin", desktop.Header("Cross-Origin-Opener-Policy"));
+            Assert.Equal("require-corp", desktop.Header("Cross-Origin-Embedder-Policy"));
+        }
 
-        var safari = await fixture.RequestAsync("GET", "/app/",
-            new() { ["User-Agent"] = "Mozilla/5.0 (iPhone) Safari/605.1" });
-        Assert.DoesNotContain("Cross-Origin-Embedder-Policy:", safari.Headers);
-        Assert.Equal("Accept-Encoding, User-Agent", safari.Header("Vary"));
+        var firefox = await fixture.RequestAsync("GET", "/app/",
+            new() { ["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; rv:143.0) Gecko/20100101 Firefox/143.0" });
+        Assert.Equal("same-origin", firefox.Header("Cross-Origin-Opener-Policy"));
+        Assert.Equal("require-corp", firefox.Header("Cross-Origin-Embedder-Policy"));
+
+        foreach (var agent in new[] { "Safari/605.1", "CriOS/158 Safari/605.1", "FxiOS/143 Safari/605.1" })
+        {
+            var webkit = await fixture.RequestAsync("GET", "/app/",
+                new() { ["User-Agent"] = $"Mozilla/5.0 (iPhone) AppleWebKit/605.1 {agent}" });
+            Assert.DoesNotContain("Cross-Origin-Embedder-Policy:", webkit.Headers);
+            Assert.Equal("Accept-Encoding, User-Agent", webkit.Header("Vary"));
+        }
     }
 
     [Fact]

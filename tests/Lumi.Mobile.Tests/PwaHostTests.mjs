@@ -604,7 +604,14 @@ test('native picker errors still reach the caller without retaining its input or
 
 const workerEntry = `render-worker/${'a'.repeat(64)}/index.html`;
 
+function pendingStartup() {
+    let resolve;
+    const promise = new Promise(done => resolve = done);
+    return { promise, resolve };
+}
+
 function startup(failedModule, {
+    storage = new Map(), storageError, poolReady, shared = true, atomics = Atomics,
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
     canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve(),
     mainError, mainExitCode = 0, gateway, firstFrame, maxTouchPoints = 0, scheduler, onRuntime
@@ -624,6 +631,7 @@ function startup(failedModule, {
     const recoveriesShown = [];
     let runtimeStopped = false;
     let moduleConfig;
+    let workerProgress;
     let reloads = 0;
     let recoveries = 0;
     let started = false;
@@ -633,8 +641,14 @@ function startup(failedModule, {
     const launchUrl = location.href;
     location.reload = () => reloads++;
     location.replace = url => navigations.push(url);
-    const window = eventTarget({
-        location, isSecureContext: secure, crossOriginIsolated: isolated
+    const pwa = host({ storage, storageError, notifications: { userAgent } });
+    const window = Object.assign(pwa.window, {
+        location, isSecureContext: secure, crossOriginIsolated: isolated, localStorage: pwa.window.sessionStorage
+    });
+    Object.assign(pwa.context, {
+        Worker: class {}, OffscreenCanvas: supported ? class {} : undefined, WebGL2RenderingContext: class {},
+        SharedArrayBuffer: shared ? SharedArrayBuffer : undefined, Atomics: atomics,
+        HTMLCanvasElement: class { transferControlToOffscreen() {} }
     });
     const mainUrl = new URL('main.js', location);
     const interop = {
@@ -667,6 +681,10 @@ function startup(failedModule, {
         withApplicationArgumentsFromQuery() { return this; },
         create: async () => {
             assert.equal(typeof context.crypto.subtle, 'object');
+            if (poolReady) {
+                workerProgress();
+                await poolReady;
+            }
             lifecycle.push('runtime-created');
             onRuntime?.();
             return runtime;
@@ -677,9 +695,7 @@ function startup(failedModule, {
         lumiGatewayLaunch: gateway,
         history: { replaceState(_, __, href) { location.href = new URL(href, location).href; } },
         crypto: secure ? { subtle: {} } : { getRandomValues() {} },
-        AbortSignal, WebAssembly, setTimeout, clearTimeout,
-        Worker: class {}, OffscreenCanvas: supported ? class {} : undefined,
-        HTMLCanvasElement: class { transferControlToOffscreen() {} },
+        AbortSignal, WebAssembly, setTimeout: pwa.context.setTimeout, clearTimeout: pwa.context.clearTimeout,
         fetch: async () => entry
             ? { ok: true, async json() { return { entry }; } }
             : { status: 404 },
@@ -687,14 +703,14 @@ function startup(failedModule, {
         lumiLocalization: language
             ? { language, ready: localizationReady, text: (key, fallback) => fallback }
             : undefined,
-        document: {
+        document: eventTarget({
             documentElement: { dataset: {} },
             getElementById: id => id === 'lumi-recovery-home' ? recoveryHome : retry,
             querySelector: () => ({
                 classList: { contains: name => splashClasses.has(name), add: name => splashClasses.add(name) },
                 querySelector: () => label
             })
-        },
+        }),
         console: { error: error => errors.push(error), warn: (...args) => warnings.push(args) },
         async loadModule(name) {
             const url = new URL(name, mainUrl);
@@ -716,6 +732,8 @@ function startup(failedModule, {
             }
             if (name.endsWith('/pwaHost.js'))
                 return {
+                    isAndroidDevice: pwa.context.isAndroidDevice,
+                    supportsRenderWorker: pwa.context.supportsRenderWorker,
                     checkAppUpdate() {}, registerAppCache() {}, prepareAppCache() {}, reloadWebApp: () => recoveries++,
                     listenForNotificationClicks() {},
                     openRecoveryChatList: copyFree => navigations.push(copyFree === true ? 'copy-free chat list' : 'chat list'),
@@ -737,7 +755,7 @@ function startup(failedModule, {
                 return import(`data:text/javascript,${encodeURIComponent(source('httpDigest.js'))}`);
             if (name.endsWith('/renderWorkerRuntime.js'))
                 return {
-                    configureRenderWorker(builder) { return builder; },
+                    configureRenderWorker(builder, progress) { workerProgress = progress; return builder; },
                     verifyRenderWorkerRuntime() { lifecycle.push('checked-worker-ABI'); }
                 };
             if (name === './workerFrames.js')
@@ -755,6 +773,7 @@ function startup(failedModule, {
     return {
         retry, label, errors, modules, ready, installed, warnings, lifecycle, interop, notificationClicks,
         window, navigations, recoveriesShown, recoveryHome, reload, goBack: () => goBack(),
+        timers: pwa.timers, document: context.document,
         get splashVisible() { return !splashClasses.has('splash-close'); },
         get inputsHidden() { return !!context.document.documentElement.dataset.lumiRenderBoot; },
         get runtimeStopped() { return runtimeStopped; },
@@ -775,6 +794,21 @@ test('a web invitation reaches the app without remaining in history, even if sta
         assert.equal(app.window.location.href, 'https://lumi.test/app/?lumi-home=1');
         assert.equal(app.started, !failure);
     }
+});
+
+test('a worker bootstrap failure hands an invitation to the fallback only before the app takes it', async () => {
+    const invitation = `#lumi-pair=${'c'.repeat(64)}`;
+    const options = { entry: workerEntry, search: invitation };
+    const bootstrap = startup(`./${workerEntry.replace('index.html', '_framework/dotnet.js')}`, options);
+    await bootstrap.ready;
+    assert.equal(bootstrap.started, false);
+    assert.equal(bootstrap.window.location.hash, '');
+    assert.deepEqual(bootstrap.navigations, [`https://lumi.test/app/?renderer=copy-free${invitation}`]);
+
+    const managed = startup(null, { ...options, canvas: 'webgl' });
+    await managed.ready;
+    assert.equal(managed.started, true);
+    assert.deepEqual(managed.navigations, ['https://lumi.test/app/?renderer=copy-free']);
 });
 
 test('the Android setup page puts a QR invitation only in the Lumi intent, never in the APK link', async () => {
@@ -870,8 +904,7 @@ test('picker preparation requires the runtime, precedes app startup, and fails w
 
 test('both renderers keep the splash exclusive until Avalonia presents the first screen', async () => {
     for (const options of [{}, { userAgent: 'Android Chrome/145', entry: workerEntry }]) {
-        let presented;
-        const firstFrame = new Promise(resolve => presented = resolve);
+        const { promise: firstFrame, resolve: presented } = pendingStartup();
         const app = startup(null, { ...options, firstFrame });
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(app.started, true);
@@ -937,18 +970,23 @@ test('without a worker package, Android Chromium keeps the copy-free clock and p
     }
 });
 
-test('eligible Android Chromium loads the versioned runtime in the installed document', async () => {
-    const app = startup(null, { userAgent: 'Android Chrome/145.0.0.0', entry: workerEntry, search: '?lumi-chat=chat' });
-    await app.ready;
-    assert.deepEqual(app.navigations, []);
-    assert.equal(app.window.location.pathname, '/app/');
-    assert.equal(app.window.location.search, '?lumi-chat=chat');
-    assert.equal(app.started, true);
-    assert.ok(app.modules.includes(`./${workerEntry.replace('index.html', '_framework/dotnet.js')}`));
-    assert.equal(app.label.textContent, 'Opening Lumi...');
-    assert.ok(!app.modules.includes('./_framework/dotnet.js'));
-    assert.equal(app.errors.length, 0);
-    for (const options of [{ supported: false }, { isolated: false }, { entry: '../_framework/index.html' },
+test('an isolated capable document loads the worker in place independently of the browser name', async () => {
+    for (const userAgent of ['Android Chrome/145', 'Windows NT 10.0 Chrome/158 Edg/158', 'X11; Linux x86_64 Chrome/158',
+        'Firefox/162', 'iPhone CriOS/158 Safari/605']) {
+        const app = startup(null, { userAgent, entry: workerEntry, search: '?lumi-chat=chat' });
+        await app.ready;
+        assert.deepEqual(app.navigations, []);
+        assert.equal(app.window.location.pathname, '/app/');
+        assert.equal(app.window.location.search, '?lumi-chat=chat');
+        assert.equal(app.started, true);
+        assert.ok(app.modules.includes(`./${workerEntry.replace('index.html', '_framework/dotnet.js')}`));
+        assert.equal(app.label.textContent, 'Opening Lumi...');
+        assert.ok(!app.modules.includes('./_framework/dotnet.js'));
+        assert.equal(app.errors.length, 0);
+    }
+    for (const options of [{ supported: false }, { shared: false }, { isolated: false }, { entry: '../_framework/index.html' },
+        { userAgent: 'Firefox/143', atomics: {} },
+        { userAgent: 'Windows Chrome/158', isolated: false }, { userAgent: 'iPhone CriOS/158 Safari/605', isolated: false },
         { search: '?workerframes=clock' }, { search: '?renderer=copy-free' }]) {
         const fallback = startup(null, { userAgent: 'Android Chrome/145', entry: workerEntry, ...options });
         await fallback.ready;
@@ -957,6 +995,85 @@ test('eligible Android Chromium loads the versioned runtime in the installed doc
         assert.ok(fallback.modules.includes('./_framework/dotnet.js'));
         assert.equal(fallback.errors.length, 0);
     }
+});
+
+test('an interrupted launch skips only that worker revision and commits success only after an actual frame', async () => {
+    const storage = new Map();
+    const options = { storage, entry: workerEntry };
+    const { promise: firstFrame, resolve } = pendingStartup();
+    const interrupted = startup(null, { ...options, firstFrame, search: `?lumi-chat=private#lumi-pair=${'c'.repeat(64)}` });
+    await new Promise(done => setImmediate(done));
+    assert.equal(interrupted.started, true);
+    assert.equal(interrupted.splashVisible, true);
+    assert.equal(storage.size, 1);
+    assert.doesNotMatch([...storage.values()][0], /private|lumi-pair|cccccccc/);
+    const restarted = startup(null, options);
+    await restarted.ready;
+    assert.ok(restarted.modules.includes('./_framework/dotnet.js'));
+    assert.equal(restarted.modules.some(name => name.endsWith('renderWorkerRuntime.js')), false);
+    const direct = startup(null, { ...options, renderThread: true });
+    await direct.ready;
+    assert.deepEqual(direct.navigations, ['https://lumi.test/app/?renderer=copy-free']);
+    assert.equal(direct.started, false);
+    const next = startup(null, { storage, entry: `render-worker/${'b'.repeat(64)}/index.html` });
+    await next.ready;
+    assert.ok(next.lifecycle.includes('checked-worker-ABI'));
+    assert.equal(storage.size, 0);
+    resolve();
+    await interrupted.ready;
+});
+
+test('a normal navigation before first paint and a completed launch both let the worker start again', async () => {
+    const storage = new Map();
+    const { promise: firstFrame, resolve } = pendingStartup();
+    const app = startup(null, { entry: workerEntry, storage, firstFrame });
+    await new Promise(done => setImmediate(done));
+    assert.equal(storage.size, 1);
+    app.window.dispatch('pagehide');
+    assert.equal(storage.size, 0);
+    resolve();
+    await app.ready;
+    const restart = startup(null, { entry: workerEntry, storage });
+    await restart.ready;
+    assert.ok(restart.lifecycle.includes('checked-worker-ABI'));
+    assert.equal(storage.size, 0);
+});
+
+test('a stalled runtime or missing first frame falls back once; late callbacks cannot reveal the failed app', async () => {
+    for (const phase of ['poolReady', 'firstFrame']) {
+        const pending = pendingStartup();
+        const app = startup(null, { entry: workerEntry, search: '?lumi-chat=chat', [phase]: pending.promise });
+        await new Promise(done => setImmediate(done));
+        assert.equal(app.started, phase === 'firstFrame');
+        const [deadline] = app.timers.values();
+        assert.ok(deadline.ms <= 30_000);
+        app.document.hidden = true;
+        deadline.callback();
+        assert.deepEqual(app.navigations, []);
+        app.document.hidden = false;
+        app.document.dispatch('visibilitychange');
+        [...app.timers.values()].at(-1).callback();
+        pending.resolve();
+        await app.ready;
+        assert.deepEqual(app.navigations, ['https://lumi.test/app/?lumi-chat=chat&renderer=copy-free']);
+        assert.equal(app.splashVisible, true);
+        assert.equal(app.started, phase === 'firstFrame');
+    }
+    const blocked = startup(null, { entry: workerEntry, storageError: new Error('unavailable') });
+    await blocked.ready;
+    assert.ok(blocked.modules.includes('./_framework/dotnet.js'));
+});
+
+test('an abort before the managed entry point can fall back, without running the aborted app', async () => {
+    const pending = pendingStartup();
+    const app = startup(null, { entry: workerEntry, poolReady: pending.promise });
+    await new Promise(done => setImmediate(done));
+    app.moduleConfig.onAbort('worker bootstrap failed');
+    app.moduleConfig.onExit(1);
+    pending.resolve();
+    await app.ready;
+    assert.deepEqual(app.navigations, ['https://lumi.test/app/?renderer=copy-free']);
+    assert.equal(app.started, false);
 });
 
 test('a failed worker boot falls back immediately, and live worker graphics loss recovers automatically', async () => {
@@ -1048,7 +1165,7 @@ async function tunnelLaunch({ ready = true, isolated = true } = {}) {
         }
     } });
     app.window.crossOriginIsolated = isolated;
-    Object.assign(app.context, { location, Worker: class {}, OffscreenCanvas: class {},
+    Object.assign(app.context, { location, Worker: class {}, OffscreenCanvas: class {}, WebGL2RenderingContext: class {},
         HTMLCanvasElement: class { transferControlToOffscreen() {} } });
     const launch = { modules: [], timers: [] };
     const context = vm.createContext({
@@ -1949,7 +2066,7 @@ function worker({
     scope = 'https://lumi.test/app/', networkError, networkStatus = 200, networkType = 'basic',
     networkHeaders, fetchNetwork,
     appClients = [], legacyFramework, assets, cacheAsset, notificationText, maxActions,
-    userAgent, userAgentData, updating = false
+    userAgent, userAgentData, updating = false, atomics = Atomics
 } = {}) {
     const handlers = new Map();
     const requests = [];
@@ -2043,7 +2160,7 @@ function worker({
         skipWaiting() { skips++; }
     };
     vm.runInNewContext(source('service-worker.js'), {
-        self, URL, Request, Response, Set, AbortController,
+        self, URL, Request, Response, Set, AbortController, Atomics: atomics,
         setTimeout(callback, ms) {
             timers.set(++timerId, { callback, ms });
             return timerId;
@@ -2090,11 +2207,11 @@ function worker({
             handlers.get(name)({ waitUntil(value) { pending = value; } });
             await pending;
         },
-        async message(type, url, renderer, language, touch) {
+        async message(type, url, renderer, language) {
             let pending;
             const replies = [];
             handlers.get('message')({
-                data: { type, renderer, language, touch },
+                data: { type, renderer, language },
                 ports: [{ postMessage: value => replies.push(value) }],
                 source: { id: 'requester', url, postMessage: message => updateReplies.push(message.type) },
                 waitUntil(value) { pending = value; }
@@ -2229,23 +2346,26 @@ test('a late first install repairs the active renderer first and automatically s
     assert.equal(app.network.length, 0);
 });
 
-test('Linux desktop mode prioritizes the renderer the screen uses and also retains the fallback', async () => {
+test('qualified desktop browsers cache the worker first without a touch hint and also retain the fallback', async () => {
     const workerFile = workerEntry.replace('index.html', '_framework/runtime.wasm');
     const fallback = '_framework/runtime.wasm';
     const assets = ['index.html', 'render-worker-entry.json', workerFile, fallback].map(url => ({ url, hash: `sha256-${url}` }));
     const origin = 'https://lumi.test/app/';
-    for (const touch of [true, false]) {
-        const app = worker({ assets, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0', userAgentData: { platform: 'Linux' } });
+    for (const userAgent of ['Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0', 'Windows NT 10.0 Chrome/158 Edg/158',
+        'Windows NT 10.0 Firefox/162.0']) {
+        const app = worker({ assets, userAgent });
         await app.lifecycle('install');
-        const renderer = touch ? 'worker' : 'ordinary';
-        assert.equal(await app.message('lumi-cache-app', origin, renderer), true);
-        const installed = await app.message('lumi-installed', origin, undefined, 'en', touch);
-        assert.equal(installed.renderer, renderer);
+        assert.equal(await app.message('lumi-cache-app', origin, 'worker'), true);
+        const installed = await app.message('lumi-installed', origin, undefined, 'en');
+        assert.equal(installed.renderer, 'worker');
         assert.equal(installed.ready, true);
-        assert.equal((await app.message('lumi-installed', origin, undefined, 'en', !touch)).ready, true);
         assert.deepEqual(app.requests.filter(r => r.url.endsWith('.wasm')).map(r => r.url),
-            [origin + (touch ? workerFile : fallback), origin + (touch ? fallback : workerFile)]);
+            [origin + workerFile, origin + fallback]);
     }
+    const older = worker({ assets, userAgent: 'Windows NT 10.0 Firefox/143.0', atomics: {}, updating: true });
+    await older.lifecycle('install');
+    assert.deepEqual(older.requests.filter(r => r.url.endsWith('.wasm')).map(r => r.url), [origin + fallback]);
+    assert.equal((await older.message('lumi-installed', origin, undefined, 'en')).renderer, 'ordinary');
 });
 
 test('an interrupted background fill keeps the active language ready and retries just the missing font', async () => {

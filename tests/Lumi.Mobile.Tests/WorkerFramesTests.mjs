@@ -33,15 +33,22 @@ test('the pinned runtime only marks a pooled worker ready after its own load com
     const context = vm.createContext({ crossOriginIsolated: true, SharedArrayBuffer });
     const configure = vm.runInContext(source('renderWorkerRuntime.js')
         .replaceAll('export function ', 'function ') + '\nconfigureRenderWorker;', context);
-    let configureModule;
+    let configureModule, progress;
     const builder = {
-        withModuleConfig({ preRun }) { configureModule = preRun; return this; },
+        withModuleConfig({ preRun, onDownloadResourceProgress }) {
+            configureModule = preRun;
+            progress = onDownloadResourceProgress;
+            return this;
+        },
         withConfig({ jsThreadBlockingMode }) {
             assert.equal(jsThreadBlockingMode, 'ThrowWhenBlockingWait');
             return this;
         }
     };
-    configure(builder);
+    let resets = 0;
+    configure(builder, () => resets++);
+    progress(1, 5);
+    assert.equal(resets, 0, 'A cold WASM download still has its longer deadline');
     const ready = [];
     const pool = {
         async loadWasmModuleToWorker(worker) {
@@ -50,6 +57,9 @@ test('the pinned runtime only marks a pooled worker ready after its own load com
         }
     };
     configureModule({ PThread: pool });
+    assert.equal(resets, 1, 'A stalled worker pool must no longer have the download deadline');
+    progress(3, 5);
+    assert.equal(resets, 2, 'Ongoing assembly downloads count as progress');
     const workers = [{ info: {} }, { info: {} }];
     const loads = workers.map(worker => pool.loadWasmModuleToWorker(worker));
     assert.ok(workers.every(worker => !worker.loaded));

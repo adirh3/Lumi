@@ -207,10 +207,15 @@ batches and worker updates are separate observations, not physical display FPS.
 The report stays in that tab and contains no chat content or credentials.
 
 To qualify the actual render worker, use the [two-runtime Release publish](development.md)
-and pair Android Chrome at `/app/` to an isolated Debug desktop. Check that the
-canonical document is isolated, loads its versioned worker assets without
-navigation, and visibly draws the chat. Return from Home and Recents without a
-new document; kill the browser process and reopen to check the chat, scroll
+and pair Chrome or Firefox at `/app/` to an isolated Debug desktop. The document
+should be isolated, load its versioned worker assets without navigation and
+visibly draw the chat. For a WebKit trial, open the versioned entry in
+`render-worker-entry.json` on the same private HTTPS origin. Check the running
+renderer after each launch: `getDotnetRuntime(0).runtimeBuildInfo.wasmEnableThreads`
+must be true. A fallback is not a worker pass, even when it feels as fast.
+Keep WebKit opt-in until Safari passes on an actual paired iPhone.
+Return from Home and Recents without a new document; kill the browser process
+and reopen to check the chat, scroll
 position and unsent draft. With the gateway cookie missing but the Microsoft
 account still signed in, a fresh launch should restore access before starting
 the paired client. A verified local runtime may start while that check runs.
@@ -382,7 +387,9 @@ identity includes the slowdown and the renderer where the browser exposes it.
 `--workerframes clock` (URL: `?workerframes=clock`) keeps the worker clock,
 touch resampling and retained drawing buffer, but presents the WebGL canvas
 directly without copying it to the worker. This is the fallback for the bundled
-render worker on Android Chromium; `workerframes=0` disables both worker paths.
+render worker on Android Chromium. Desktop Chromium and compatible Firefox also use the bundled
+render worker, but fall back to ordinary rendering without the Android clock.
+`workerframes=0` disables both worker paths.
 `--refresh-hz`
 can require a known refresh mode instead of silently accepting a different one.
 PWA trials also record `controlAndCanvasReadyMs`: cold app navigation until its diagnostic

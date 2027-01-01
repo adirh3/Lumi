@@ -22,15 +22,23 @@ let renderer;
 let preparedWorker;
 const observedWorkers = new WeakSet();
 
+export function supportsRenderWorker() {
+    // Without asynchronous mailbox waits the pinned runtime can load every worker
+    // without ever starting .NET. WebGL 2 and shared memory alone aren't enough.
+    return window.crossOriginIsolated && typeof SharedArrayBuffer === 'function'
+        && typeof globalThis.Atomics?.waitAsync === 'function'
+        && typeof Worker === 'function' && typeof OffscreenCanvas === 'function'
+        && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === 'function'
+        && typeof WebGL2RenderingContext === 'function';
+}
+
 export async function canStartFromCache() {
     const worker = navigator.serviceWorker?.controller;
     if (!worker || location.pathname !== appUrl.pathname || location.search)
         return false;
-    const info = await requestCache(worker, { type: 'lumi-installed', touch: isAndroidDevice() }, 1000);
+    const info = await requestCache(worker, { type: 'lumi-installed' }, 1000);
     return worker === navigator.serviceWorker.controller && info?.ready === true
-        && (info.renderer === 'ordinary' || info.renderer === 'worker'
-            && window.crossOriginIsolated && typeof Worker === 'function'
-            && typeof OffscreenCanvas === 'function' && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === 'function');
+        && (info.renderer === 'ordinary' || info.renderer === 'worker' && supportsRenderWorker());
 }
 
 export function prepareAppCache(useWorker) {
@@ -94,7 +102,7 @@ export function setAppCanGoBack(value) {
     updateBackWatcher?.();
 }
 
-function isAndroidDevice() {
+export function isAndroidDevice() {
     const agent = navigator.userAgent ?? '';
     return /Android/.test(agent)
         || navigator.userAgentData?.platform === 'Android'

@@ -1665,19 +1665,31 @@ $worker = (Resolve-Path .mcp-run\pwa-worker\wwwroot).Path
 dotnet publish $project -c Release --output .mcp-run\pwa-publish "-p:LumiPwaWorkerRoot=$worker"
 ```
 
-The second publish bundles the first under a content-versioned path and emits a
-single asset inventory. The installed document stays at `/app/`: a worker-capable
-Android Chromium browser gets cross-origin isolation on that shell and loads the
-selected runtime from its versioned asset directory without changing documents.
-Use its `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
+The single-threaded publish bundles the worker under a
+content-versioned path and emits a single asset inventory. The installed
+document stays at `/app/`. The desktop currently isolates that shell for Chromium
+and Firefox. WebKit keeps the ordinary entry until paired-device qualification;
+its explicit trial is the path in `render-worker-entry.json`, relative to `/app/`.
+In either document `supportsRenderWorker` checks isolation, shared memory,
+`Atomics.waitAsync`, canvas transfer and WebGL 2. Without async atomic waits
+the runtime can stall with the worker pool loaded but no managed threads.
+Use the combined `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
 Debug desktop to exercise the shipped pairing, update and fallback paths. A
 publish without `LumiPwaWorkerRoot` only has the copy-free renderer. The bundled
 threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.2: requalify worker
 pool readiness and dispatcher ownership before changing either. Avalonia 12.2
 owns the UI dispatcher and the separate canvas render worker. Lumi dispatches
 document callbacks to the UI worker in the threaded build; in the ordinary build,
-the final native editor update runs inline before Enter can send. Lumi keeps the
-worker only if it can open WebGL 2. The ordinary build uses Avalonia's default
+the final native editor update runs inline before Enter can send. The worker starts
+with 12 pooled threads and replenishes its reserve of two. A worker launch is
+confirmed only by WebGL 2 and a rendered composition batch. After WASM instantiation
+a 30-second progress timeout covers the pool and first frame; hidden tabs get
+time to resume. A short-lived local marker holds only the worker revision and time.
+If the browser kills the page before confirmation, that revision is skipped for
+up to ten minutes. A normal navigation or a confirmed frame clears the attempt.
+Only a fallback before `runMain` carries an unconsumed invitation, as a fragment.
+Neither the startup marker nor the cache stores the invitation.
+The ordinary build uses Avalonia's default
 WebGL 2, WebGL 1 and software choices. The worker bridge reports canvas readiness and graphics
 failure so Lumi can fall back before startup, automatically recover from a
 normal mobile WebGL context loss (deferring reload until the app is visible
@@ -1765,7 +1777,7 @@ without running install scripts. Both heads use `viewer.mjs` and the same read-o
 only the web head ships PDF.js. The PWA's `documents/` assets are integrity-checked on first use,
 not precached at install or during cache repair, and are shared by the two renderers. The Office
 worker needs a real origin. Serve document modules with `Cross-Origin-Embedder-Policy: require-corp`
-so the isolated Android Chromium shell can start their workers rather than parsing PDFs on the UI
+so the isolated shell can start their workers rather than parsing PDFs on the UI
 thread. Don't put the viewer in the opaque HTML attachment sandbox or relax that
 sandbox. Android serves only the viewer assets and the one file through a WebView request handler.
 The PWA passes bytes to the packaged renderer; neither supplies a device credential or a file URL.

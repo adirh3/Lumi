@@ -131,16 +131,16 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
                  || relative.StartsWith("documents/", StringComparison.Ordinal)
                  && relative.EndsWith(".mjs", StringComparison.Ordinal))
         {
-            // An isolated Chromium shell blocks workers served without its embedder policy.
+            // An isolated shell blocks workers served without its embedder policy.
             headers["Cross-Origin-Embedder-Policy"] = "require-corp";
         }
         else if (relative == "index.html" && assets.HasRenderWorker)
         {
             headers["Vary"] = "Accept-Encoding, User-Agent";
-            if (context.Request.Header("User-Agent") is { } agent
-                && agent.Contains("Chrome/", StringComparison.Ordinal)
-                && (agent.Contains("Android", StringComparison.Ordinal)
-                    || agent.Contains("X11; Linux", StringComparison.Ordinal)))
+            // Stage isolation on the regular entry independently of the versioned worker trial.
+            // WebKit (including CriOS and FxiOS) still needs paired-device qualification.
+            if (context.Request.Header("User-Agent") is { } agent &&
+                (agent.Contains("Chrome/", StringComparison.Ordinal) || agent.Contains("Firefox/", StringComparison.Ordinal)))
             {
                 headers["Cross-Origin-Opener-Policy"] = "same-origin";
                 headers["Cross-Origin-Embedder-Policy"] = "require-corp";

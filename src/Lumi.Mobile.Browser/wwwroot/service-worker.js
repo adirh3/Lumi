@@ -7,20 +7,17 @@ const shellUrl = new URL('index.html', appUrl).href;
 const assetUrls = new Set(self.lumiAssets.map(asset => new URL(asset.url, appUrl).href));
 const workerPrefix = new URL('render-worker/', appUrl).href;
 const userAgent = self.navigator?.userAgent ?? '';
-const isAndroid = /Android/.test(userAgent) || self.navigator?.userAgentData?.platform === 'Android';
-const hasWorker = assetUrls.has(new URL('render-worker-entry.json', appUrl).href) && /Chrome\//.test(userAgent);
-const useWorkerByDefault = hasWorker && isAndroid;
-// A foldable in desktop mode can report Linux even in client hints. Only the page
-// knows its pointer type, so don't download the other runtime on first install.
-const needsPointerHint = hasWorker && !isAndroid && /X11; Linux/.test(userAgent);
+// Match the desktop's isolation rollout for update precaching. The page checks actual API support.
+const useWorkerByDefault = assetUrls.has(new URL('render-worker-entry.json', appUrl).href)
+    && typeof globalThis.Atomics?.waitAsync === 'function' && /(?:Chrome|Firefox)\//.test(userAgent);
 const lazyAssets = new Map(self.lumiAssets.filter(asset => asset.url.startsWith('render-worker/')
     || asset.url.startsWith('documents/')
     || asset.url.startsWith('fonts/scripts/')
-    || ((useWorkerByDefault || needsPointerHint) && asset.url.startsWith('_framework/')))
+    || (useWorkerByDefault && asset.url.startsWith('_framework/')))
     .map(asset => [new URL(asset.url, appUrl).href, asset.hash]));
 
 // Not `match`: about once in a hundred starts, Chromium aborts a script that `match` hands to one of the runtime's
-// sixteen workers, and .NET waits for that worker forever, behind the splash. `matchAll` was never seen to.
+// pooled workers, and .NET waits for that worker forever, behind the splash. `matchAll` was never seen to.
 const findRuntimeAsset = async (cache, url) => (await cache.matchAll(url))[0];
 
 const isImmutable = url => url.startsWith('render-worker/')
@@ -50,20 +47,14 @@ async function cacheAssets(cache, assets, reuse, priority = 'auto') {
 
 self.addEventListener('install', event => {
     // Integrity also rejects a tunnel sign-in page returned in place of an app asset.
-    // On an update, precache the exact runtime this browser boots (render-worker on Android
-    // Chromium, fallback _framework elsewhere) so restarting after Update now opens from
-    // local cache instead of downloading over the tunnel during the splash screen.
+    // An update should open from the local cache rather than download over the tunnel.
+    // On first install a worker-capable page fetches just the runtime it actually starts.
     // Other fonts and the second renderer are filled in after startup.
     const updating = self.registration.active != null;
-    const precacheWorker = updating && useWorkerByDefault;
     const assets = self.lumiAssets.filter(asset => {
-        if (asset.url.startsWith('fonts/scripts/') || asset.url.startsWith('documents/'))
-            return false;
         if (asset.url.startsWith('render-worker/'))
-            return precacheWorker || (useWorkerByDefault && asset.url.endsWith('/renderWorkerRuntime.js'));
-        if (asset.url.startsWith('_framework/'))
-            return !useWorkerByDefault && (updating || !needsPointerHint);
-        return updating || !lazyAssets.has(new URL(asset.url, appUrl).href);
+            return useWorkerByDefault && (updating || asset.url.endsWith('/renderWorkerRuntime.js'));
+        return !lazyAssets.has(new URL(asset.url, appUrl).href);
     });
     event.waitUntil(caches.open(cacheName).then(cache => cacheAssets(cache, assets, !updating)));
     // Do not skipWaiting: a desktop update must not replace a running app's WASM or draft.
@@ -122,7 +113,7 @@ function neededFor(url, renderer, language) {
 
 self.addEventListener('message', event => {
     if (event.data?.type === 'lumi-installed' && event.source?.url?.startsWith(appUrl.href)) {
-        const renderer = useWorkerByDefault || needsPointerHint && event.data.touch ? 'worker' : 'ordinary';
+        const renderer = useWorkerByDefault ? 'worker' : 'ordinary';
         event.waitUntil((async () => {
             const missing = await missingAssets(await caches.open(cacheName));
             const ready = !missing.some(asset => neededFor(asset.url, renderer, event.data.language));

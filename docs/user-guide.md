@@ -2150,13 +2150,13 @@ intermediates more room to be reused. It is not an upfront allocation or a hard 
 graphics memory: resources still in use and buffers outside the cache can exceed it. Rendering
 resolution and quality are unchanged.
 
-On compatible Android Chromium browsers, Lumi uses Avalonia's WebGL 2 render
-worker to draw directly into the visible canvas. Layout and browser input no
-longer have to share that rendering thread. This needs a secure, cross-origin
-isolated connection. If the worker cannot start, Lumi opens the ordinary app
-with copy-free rendering instead; if graphics fail while you are working,
-Lumi asks you to reload rather than discarding an unsent draft automatically.
-Other browsers keep the single-threaded renderer.
+On compatible Chromium and Firefox browsers, Lumi can draw on a separate thread
+while it handles input and lays out the page. This needs WebGL 2 and a secure,
+cross-origin isolated connection. If the render worker cannot start, Lumi opens
+with the ordinary renderer instead. If the browser closes during startup, reopening
+Lumi temporarily skips that worker. Safari and browsers on iPhone and iPad use
+the ordinary renderer by default. If Lumi stops while you're working, it offers
+to reload rather than automatically discarding an unsent draft.
 
 `/app/?workerframes=clock` explicitly selects the copy-free worker clock on compatible
 Chromium browsers (its frame clock adapts the MIT-licensed
