@@ -328,10 +328,12 @@ function keepRendererChoice(url, copyFree) {
         url.searchParams.set('renderer', 'copy-free');
 }
 
-function navigateToApp(marker, copyFree = false) {
+function navigateToApp(marker, copyFree = false, invitation) {
     const url = new URL(appUrl);
     if (marker)
         url.searchParams.set(marker, '1');
+    if (invitation)
+        url.hash = `lumi-pair=${invitation}`;
     const current = new URL(window.location.href).searchParams;
     const chat = current.get('lumi-chat');
     if (current.get('lumi-home') === '1')
@@ -353,9 +355,9 @@ export function openRecoveryChatList(copyFree = false) {
     navigateToApp('lumi-home', copyFree);
 }
 
-export function retryAfterCrash(copyFree = false) {
+export function retryAfterCrash(copyFree = false, invitation) {
     // A stopped runtime needs a fresh document, not a cache repair or a repeated notification.
-    navigateToApp(undefined, copyFree);
+    navigateToApp(undefined, copyFree, invitation);
 }
 
 export function reloadWebApp() {

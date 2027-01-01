@@ -211,7 +211,11 @@ public sealed class RemoteRouteSecurityTests
             MobilePlatformServices.HostEnvironment = new FixedHostEnvironment(desktop.BaseUrl);
             var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
             await using var shell = new MobileShellViewModel(store: store, post: action => action());
-            shell.Connect.SetWebInvitation(invitation);
+            shell.Connect.TakeWebInvitation = () =>
+            {
+                Assert.Equal(1, shell.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Hello));
+                return invitation;
+            };
             await shell.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(shell.IsPaired, shell.Connect.ErrorText);
             await desktop.SubscriberConnected.WaitAsync(TimeSpan.FromSeconds(10));

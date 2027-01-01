@@ -134,11 +134,8 @@ public sealed partial class ConnectViewModel : ObservableObject
         OnPropertyChanged(nameof(NetworkAdvice));
     }
 
-    internal void SetWebInvitation(string invitation)
-    {
-        if (_fixedBaseUrl is not null)
-            _invitation = new(_fixedBaseUrl, invitation);
-    }
+    // A web renderer can still fall back while the page boots. Claim its invitation only after hello.
+    internal Func<string?>? TakeWebInvitation { private get; set; }
 
     partial void OnPairingCodeChanged(string value)
     {
@@ -307,6 +304,10 @@ public sealed partial class ConnectViewModel : ObservableObject
             _targetBaseUrl = LumiRemoteClient.NormalizeBaseUrl(baseUrl);
             TargetHostName = string.IsNullOrWhiteSpace(hello.HostName) ? displayName : hello.HostName;
 
+            var invitation = _invitation;
+            if (_fixedBaseUrl == _targetBaseUrl && TakeWebInvitation?.Invoke() is { } webTicket)
+                invitation = new(_targetBaseUrl, webTicket);
+
             if (hello.IsPaired)
             {
                 StatusText = null;
@@ -317,7 +318,6 @@ public sealed partial class ConnectViewModel : ObservableObject
             StatusText = null;
             PairingCode = "";
             CanRequestApproval = _client.OffersPairingApproval(hello);
-            var invitation = _invitation;
             SetInvitation(null);
             if (invitation?.BaseUrl == _targetBaseUrl && invitation.Invitation is { } ticket && CanRequestApproval)
             {

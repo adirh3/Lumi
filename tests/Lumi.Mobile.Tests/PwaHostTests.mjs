@@ -611,7 +611,7 @@ function pendingStartup() {
 }
 
 function startup(failedModule, {
-    storage = new Map(), storageError, poolReady, shared = true, atomics = Atomics,
+    storage = new Map(), storageError, poolReady, beforePairing, shared = true, atomics = Atomics,
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
     canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve(),
     mainError, mainExitCode = 0, gateway, firstFrame, maxTouchPoints = 0, scheduler, onRuntime
@@ -638,7 +638,8 @@ function startup(failedModule, {
     let culture;
     let runtimeConfig = {};
     const location = new URL(`${secure ? 'https' : 'http'}://lumi.test/app/${renderThread ? workerEntry : ''}${search}`);
-    const launchUrl = location.href;
+    const browserHost = viewportHost().context;
+    let claimedInvitation;
     location.reload = () => reloads++;
     location.replace = url => navigations.push(url);
     const pwa = host({ storage, storageError, notifications: { userAgent } });
@@ -662,11 +663,15 @@ function startup(failedModule, {
         getConfig: () => ({ mainAssemblyName: 'Lumi.Mobile.Browser' }),
         getAssemblyExports: async () => ({ Lumi: { Mobile: { Browser: { BrowserInterop: interop } } } }),
         runMain: async (_, [appUrl, assets]) => {
-            assert.equal(appUrl, launchUrl);
+            assert.equal(appUrl, location.href);
+            assert.ok(!appUrl.includes('#lumi-pair='));
             lifecycle.push('app-start');
             started = true;
             if (mainError)
                 throw mainError;
+            if (beforePairing)
+                await beforePairing;
+            claimedInvitation = browserHost.takeWebInvitation();
             if (assets.includes('/render-worker/'))
                 window.dispatch('lumi-render-worker-canvas', { detail: canvas });
             return mainExitCode;
@@ -721,6 +726,7 @@ function startup(failedModule, {
                 throw new Error(`HTTP 503 loading ${name}`);
             if (name.endsWith('/browserHost.js'))
                 return { configureBrowserRecovery(retryRuntime) { reload.addEventListener('click', retryRuntime); },
+                    setWebInvitation: browserHost.setWebInvitation, takeWebInvitation: browserHost.takeWebInvitation,
                     configureNativeTextInputs() {}, configureViewportInsets() {}, configureMediaPreviews() {}, configureDocumentPreviews() {},
                     configureMicrophone() {},
                     recoverFromGraphicsLoss: options => recoveriesShown.push(options),
@@ -737,7 +743,7 @@ function startup(failedModule, {
                     checkAppUpdate() {}, registerAppCache() {}, prepareAppCache() {}, reloadWebApp: () => recoveries++,
                     listenForNotificationClicks() {},
                     openRecoveryChatList: copyFree => navigations.push(copyFree === true ? 'copy-free chat list' : 'chat list'),
-                    retryAfterCrash: copyFree => navigations.push(copyFree === true ? 'copy-free retry' : 'retry'),
+                    retryAfterCrash: pwa.context.retryAfterCrash,
                     configureAppLifecycle() {}, configureAppUpdates() {},
                     configureAppBack(callback) {
                         assert.ok(started);
@@ -778,6 +784,7 @@ function startup(failedModule, {
         get inputsHidden() { return !!context.document.documentElement.dataset.lumiRenderBoot; },
         get runtimeStopped() { return runtimeStopped; },
         get moduleConfig() { return moduleConfig; },
+        get claimedInvitation() { return claimedInvitation; },
         get started() { return started; },
         get reloads() { return reloads; },
         get recoveries() { return recoveries; },
@@ -793,10 +800,11 @@ test('a web invitation reaches the app without remaining in history, even if sta
         await app.ready;
         assert.equal(app.window.location.href, 'https://lumi.test/app/?lumi-home=1');
         assert.equal(app.started, !failure);
+        assert.equal(app.claimedInvitation, failure ? undefined : 'a'.repeat(64));
     }
 });
 
-test('a worker bootstrap failure hands an invitation to the fallback only before the app takes it', async () => {
+test('a worker fallback hands off an invitation exactly until the app claims it for pairing', async () => {
     const invitation = `#lumi-pair=${'c'.repeat(64)}`;
     const options = { entry: workerEntry, search: invitation };
     const bootstrap = startup(`./${workerEntry.replace('index.html', '_framework/dotnet.js')}`, options);
@@ -805,9 +813,27 @@ test('a worker bootstrap failure hands an invitation to the fallback only before
     assert.equal(bootstrap.window.location.hash, '');
     assert.deepEqual(bootstrap.navigations, [`https://lumi.test/app/?renderer=copy-free${invitation}`]);
 
+    const pending = pendingStartup();
+    const stalled = startup(null, { ...options, beforePairing: pending.promise });
+    await new Promise(done => setImmediate(done));
+    assert.equal(stalled.started, true);
+    assert.equal(stalled.window.location.hash, '');
+    [...stalled.timers.values()][0].callback();
+    pending.resolve();
+    await stalled.ready;
+    assert.deepEqual(stalled.navigations, bootstrap.navigations);
+    assert.equal(stalled.claimedInvitation, null, 'Late startup must not reuse the ticket sent to the fallback');
+
+    const manual = startup(null, { ...options, mainError: new Error('managed startup failed') });
+    await manual.ready;
+    assert.deepEqual(manual.navigations, []);
+    manual.reload.dispatch('click');
+    assert.deepEqual(manual.navigations, bootstrap.navigations);
+
     const managed = startup(null, { ...options, canvas: 'webgl' });
     await managed.ready;
     assert.equal(managed.started, true);
+    assert.equal(managed.claimedInvitation, 'c'.repeat(64));
     assert.deepEqual(managed.navigations, ['https://lumi.test/app/?renderer=copy-free']);
 });
 
@@ -1064,6 +1090,26 @@ test('a stalled runtime or missing first frame falls back once; late callbacks c
     assert.ok(blocked.modules.includes('./_framework/dotnet.js'));
 });
 
+test('a suspended launch gets a fresh deadline on resume even if the old timer never ran while hidden', async () => {
+    const pending = pendingStartup();
+    const app = startup(null, { entry: workerEntry, firstFrame: pending.promise });
+    await new Promise(done => setImmediate(done));
+    const [deadline] = app.timers.values();
+    app.document.hidden = true;
+    app.document.dispatch('visibilitychange');
+    assert.equal(app.timers.size, 0);
+    app.document.hidden = false;
+    app.document.dispatch('visibilitychange');
+    const [resumed] = app.timers.values();
+    assert.notEqual(resumed, deadline);
+    assert.equal(resumed.ms, deadline.ms);
+    pending.resolve();
+    await app.ready;
+    assert.equal(app.splashVisible, false);
+    assert.equal(app.timers.size, 0);
+    assert.deepEqual(app.navigations, []);
+});
+
 test('an abort before the managed entry point can fall back, without running the aborted app', async () => {
     const pending = pendingStartup();
     const app = startup(null, { entry: workerEntry, poolReady: pending.promise });
@@ -1133,7 +1179,7 @@ test('a failed managed entry point stops before waiting for the worker canvas or
         assert.equal(app.notificationClicks.length, 0);
         app.reload.dispatch('click');
         app.recoveryHome.dispatch('click');
-        assert.deepEqual(app.navigations, ['copy-free retry', 'copy-free chat list']);
+        assert.deepEqual(app.navigations, ['https://lumi.test/app/?renderer=copy-free', 'copy-free chat list']);
     }
 });
 
@@ -2368,6 +2414,23 @@ test('qualified desktop browsers cache the worker first without a touch hint and
     assert.equal((await older.message('lumi-installed', origin, undefined, 'en')).renderer, 'ordinary');
 });
 
+test('a desktop update can open either renderer offline before the first background repair', async () => {
+    const origin = 'https://lumi.test/app/';
+    const fallback = '_framework/runtime.wasm';
+    const workerFile = workerEntry.replace('index.html', fallback);
+    const assets = ['index.html', 'render-worker-entry.json', workerFile, fallback]
+        .map(url => ({ url, hash: `sha256-${url}` }));
+    for (const userAgent of ['Windows Chrome/158', 'X11; Linux Chrome/158', 'Firefox/162']) {
+        const app = worker({ userAgent, assets, updating: true, missingCache: true, networkError: new Error('Offline') });
+        await app.lifecycle('install');
+        await app.lifecycle('activate');
+        assert.equal((await app.fetch(origin + '?renderer=copy-free', { mode: 'navigate' })).cached, origin + 'index.html');
+        for (const file of [fallback, workerFile])
+            assert.equal((await app.fetch(origin + file)).cached, origin + file);
+        assert.equal(app.network.length, 0);
+    }
+});
+
 test('an interrupted background fill keeps the active language ready and retries just the missing font', async () => {
     const assets = ['index.html', 'fonts/scripts/NotoSansArabic.ttf', 'fonts/scripts/NotoSansJP-Regular.otf']
         .map(url => ({ url, hash: `sha256-${url}` }));
@@ -3291,12 +3354,17 @@ test('published inventory covers final app/WASM bytes with stable content hashes
     assert.ok(!assets.some(asset => asset.url.startsWith(workerRoot + 'documents/')));
     assert.ok(assets.some(asset => asset.url.startsWith(workerRoot + '_framework/') && asset.url.endsWith('.wasm')));
     assert.ok(!assets.some(asset => asset.url.startsWith(workerRoot + 'service-worker')));
+    assert.ok(!assets.some(asset => asset.url.endsWith('.aotprofile')));
     assert.equal(new Set(assets.map(asset => asset.url)).size, assets.length);
     for (const asset of assets) {
         assert.ok(!asset.url.includes('\\') && !asset.url.includes('..'));
         assert.ok(!/\.(br|gz|map)$/.test(asset.url));
         assert.notEqual(asset.url, 'service-worker-assets.js');
         const bytes = readFileSync(path.join(publishRoot, ...asset.url.split('/')));
+        if (asset.url.endsWith('.wasm')) {
+            assert.ok(!bytes.includes('AOTPROFILE'), `Mono profiler present in ${asset.url}`);
+            assert.ok(!bytes.includes('FinishAotProfile'), `Training hook present in ${asset.url}`);
+        }
         assert.equal(asset.hash, 'sha256-' + createHash('sha256').update(bytes).digest('base64'), asset.url);
     }
     for (const name of [...assets.map(asset => asset.url), 'service-worker-assets.js']) {

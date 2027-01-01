@@ -156,6 +156,19 @@ export function getOrigin() {
     return globalThis.location.origin;
 }
 
+// The pairing exchange and a startup fallback compete for the same one-use ticket.
+// Keep it in this document only; whichever takes it first leaves nothing to replay.
+let webInvitation;
+export function setWebInvitation(ticket) {
+    webInvitation = ticket;
+}
+
+export function takeWebInvitation() {
+    const ticket = webInvitation;
+    webInvitation = undefined;
+    return ticket ?? null;
+}
+
 export function openComputerWebApp(origin) {
     // Start a new document. Never carry a pairing fragment, chat, notification or renderer choice.
     try {

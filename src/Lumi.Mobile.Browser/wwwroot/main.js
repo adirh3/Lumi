@@ -9,7 +9,9 @@ import {
     hasPendingNativeInput,
     isRuntimeStopped,
     recoverFromGraphicsLoss,
-    showRuntimeRecovery
+    setWebInvitation,
+    showRuntimeRecovery,
+    takeWebInvitation
 } from './browserHost.js';
 
 window.dispatchEvent(new Event('lumi-pwa-main'));
@@ -31,16 +33,19 @@ const workerFrameMode = search.get('workerframes');
 const workerAttemptKey = 'lumi.pwa.worker-start.v1';
 const workerAttemptLifetimeMs = 10 * 60_000;
 let retryStartup = () => window.location.reload();
-let pendingEntry;
+let mainStarted = false;
 let workerStarted = false;
 let workerFailed = false;
+let startupLimitMs = 0;
 let startupTimeout;
 const uiText = (key, fallback, ...args) =>
     globalThis.lumiLocalization?.text(key, fallback, ...args) ?? fallback;
 
 function useCopyFreeRenderer() {
-    // Only a failure before runMain can hand an unconsumed invitation to the fallback.
-    const destination = new URL(pendingEntry ?? location.href);
+    const destination = new URL(location.href);
+    const invitation = takeWebInvitation();
+    if (invitation)
+        destination.hash = `lumi-pair=${invitation}`;
     destination.pathname = '/app/';
     destination.searchParams.set('renderer', 'copy-free');
     destination.searchParams.delete('lumi-refresh');
@@ -101,16 +106,19 @@ function beginWorkerStart(assets) {
 }
 
 function watchWorkerStartup(timeout = 30_000) {
-    if (workerStarted || workerFailed || isRuntimeStopped())
-        return;
+    startupLimitMs = timeout;
+    resetWorkerDeadline();
+}
+
+function resetWorkerDeadline() {
+    // A frozen tab can deliver an overdue timeout only after it becomes visible again.
     clearTimeout(startupTimeout);
+    if (document.hidden || workerStarted || workerFailed || isRuntimeStopped())
+        return;
     startupTimeout = setTimeout(() => {
-        // Hidden tabs can suspend both workers and animation frames.
-        if (document.hidden)
-            document.addEventListener('visibilitychange', () => watchWorkerStartup(timeout), { once: true });
-        else
+        if (!document.hidden)
             reportWorkerFailure(new Error('Render worker startup timed out.'));
-    }, timeout);
+    }, startupLimitMs);
 }
 
 function reportWorkerFailure(error, { contextLost = false } = {}) {
@@ -139,7 +147,7 @@ document.getElementById('startup-retry').addEventListener('click', () => retrySt
 
 function runtimeFailed(error) {
     // Only a failed worker bootstrap can be retried automatically, not a managed operation.
-    if (startupTimeout !== undefined && pendingEntry)
+    if (startupLimitMs && !mainStarted)
         reportWorkerFailure(error);
     else
         showRuntimeRecovery();
@@ -196,9 +204,11 @@ const notify = callback => (...args) => {
 
 async function start() {
     // Remove the invitation from history immediately, before downloading the runtime.
-    pendingEntry = location.href;
-    if (/^#lumi-pair=[0-9a-f]{64}$/i.test(location.hash))
+    const invitation = /^#lumi-pair=([0-9a-f]{64})$/i.exec(location.hash)?.[1];
+    if (invitation) {
+        setWebInvitation(invitation);
         history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     if (location.protocol === 'http:' && !window.isSecureContext && globalThis.crypto?.subtle === undefined) {
         const { installHttpDigest } = await import('./httpDigest.js');
@@ -236,8 +246,12 @@ async function start() {
     const runtimeAssets = worker?.assets ?? hostAssets;
     const retryWithCopyFree = () => !!worker && (!workerStarted || workerFailed);
     listenForNotificationClicks(isRuntimeStopped, retryWithCopyFree);
-    configureBrowserRecovery(() => isRuntimeStopped() ? retryAfterCrash(retryWithCopyFree()) : retryStartup(),
-        { onAutoReload: () => window.location.reload() });
+    configureBrowserRecovery(() => {
+        if (isRuntimeStopped())
+            retryAfterCrash(retryWithCopyFree(), worker && !workerStarted ? takeWebInvitation() : null);
+        else
+            retryStartup();
+    }, { onAutoReload: () => window.location.reload() });
     document.getElementById('lumi-recovery-home').addEventListener('click', () => openRecoveryChatList(retryWithCopyFree()));
     if (worker && firstCache && !navigator.serviceWorker.controller) {
         // Let a genuinely first install intercept the large runtime downloads, but do not stall
@@ -258,6 +272,7 @@ async function start() {
         window.addEventListener('lumi-render-worker-error', event => reportWorkerFailure(event.detail));
         window.addEventListener('lumi-render-worker-context-lost', () =>
             reportWorkerFailure(new Error('WebGL context lost.'), { contextLost: true }));
+        document.addEventListener('visibilitychange', resetWorkerDeadline);
         retryStartup = useCopyFreeRenderer;
         watchWorkerStartup(6 * 60_000);
     }
@@ -333,10 +348,9 @@ async function start() {
 
     if (workerFailed || isRuntimeStopped())
         return;
-    const entry = pendingEntry;
-    pendingEntry = undefined;
+    mainStarted = true;
     try {
-        const exitCode = await runtime.runMain(config.mainAssemblyName, [entry, runtimeAssets.pathname]);
+        const exitCode = await runtime.runMain(config.mainAssemblyName, [location.href, runtimeAssets.pathname]);
         if (exitCode) {
             console.error('[Lumi PWA] The app exited with code', exitCode);
             showRuntimeRecovery();
@@ -433,11 +447,11 @@ async function start() {
 try {
     await start();
 } catch (error) {
-    if (startupTimeout !== undefined)
+    if (startupLimitMs)
         reportWorkerFailure(error);
     else
         showFatalError(error);
 } finally {
-    if (startupTimeout !== undefined)
-        clearTimeout(startupTimeout);
+    document.removeEventListener('visibilitychange', resetWorkerDeadline);
+    clearTimeout(startupTimeout);
 }

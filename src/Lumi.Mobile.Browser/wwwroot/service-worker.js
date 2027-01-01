@@ -7,6 +7,8 @@ const shellUrl = new URL('index.html', appUrl).href;
 const assetUrls = new Set(self.lumiAssets.map(asset => new URL(asset.url, appUrl).href));
 const workerPrefix = new URL('render-worker/', appUrl).href;
 const userAgent = self.navigator?.userAgent ?? '';
+const androidChromium = /Chrome\//.test(userAgent)
+    && (/Android/.test(userAgent) || self.navigator?.userAgentData?.platform === 'Android');
 // Match the desktop's isolation rollout for update precaching. The page checks actual API support.
 const useWorkerByDefault = assetUrls.has(new URL('render-worker-entry.json', appUrl).href)
     && typeof globalThis.Atomics?.waitAsync === 'function' && /(?:Chrome|Firefox)\//.test(userAgent);
@@ -54,6 +56,10 @@ self.addEventListener('install', event => {
     const assets = self.lumiAssets.filter(asset => {
         if (asset.url.startsWith('render-worker/'))
             return useWorkerByDefault && (updating || asset.url.endsWith('/renderWorkerRuntime.js'));
+        // Activation can retire the old cache before a page repairs the new one. Keep the ordinary
+        // runtime available offline on the browsers that had it before the worker rollout.
+        if (updating && !androidChromium && asset.url.startsWith('_framework/'))
+            return true;
         return !lazyAssets.has(new URL(asset.url, appUrl).href);
     });
     event.waitUntil(caches.open(cacheName).then(cache => cacheAssets(cache, assets, !updating)));

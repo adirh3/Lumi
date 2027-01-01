@@ -206,6 +206,15 @@ backing-store, frame timing, and main-thread long-task summaries. Canvas draw
 batches and worker updates are separate observations, not physical display FPS.
 The report stays in that tab and contains no chat content or credentials.
 
+To qualify the [profile-guided worker](development.md) locally in Firefox on
+Windows or Safari on macOS, use `tools/mobile-smoothness/check_worker.py`. It
+checks that the candidate is smaller than the full-AOT fallback, then checks
+shared memory, pairing-screen pixels, reload and `?renderer=copy-free` on the
+published bundle. Firefox also starts with `Atomics.waitAsync` disabled and must
+open the ordinary build without a retry. To run locally with Selenium 4, Pillow
+and the appropriate driver, pass `firefox` or `safari` and the combined `wwwroot`
+to the script. This loopback check does not pair a device.
+
 To qualify the actual render worker, use the [two-runtime Release publish](development.md)
 and pair Chrome or Firefox at `/app/` to an isolated Debug desktop. The document
 should be isolated, load its versioned worker assets without navigation and
@@ -367,9 +376,9 @@ when a pressed look has to show: measure it with `--hold-ms 80`, where the first
 from the touch. The browser treats this time differently too. Chrome puts off whatever a page
 posts through its scheduler for 100 ms or until the finger lifts, so only a held finger shows all of it.
 
-`--renderer ordinary` (the default) is the single-threaded web app a desktop browser gets.
-`--renderer threaded` is the render worker that Android Chromium gets: **any** `workerframes`
-value, even 0, turns that off, so the default never measures it. It needs a two-runtime publish,
+`--renderer ordinary` (the benchmark default) selects the single-threaded renderer.
+`--renderer threaded` selects the render worker: **any** `workerframes` query value,
+even 0, turns that off, so the default never measures it. It needs a two-runtime publish,
 sends an Android user agent and Lumi's cross-origin isolation headers, and fails unless the page
 ran the threaded runtime on the worker's WebGL 2 canvas. Its app runs outside the browser's main
 thread, so read UI stalls, page long tasks and rendered frames separately. A long stall there can
@@ -918,7 +927,8 @@ Schedules run the default branch. An extended workflow result is not a
 release-package certification: this suite tests a headed Debug app, not the
 installer or a signed/trimmed artifact. Android currently has build, protocol,
 and client coverage; there is no claim of Android device/emulator UI coverage.
-PWA checks are publish/JavaScript checks, not a real-browser UI suite.
+PWA merge checks cover the publish and JavaScript contracts. The local browser
+checks do not replace paired phone, offline or resume checks.
 
 For changes to rich-reply parsing, open a synthetic chat in the **Release AOT** PWA in both
 the default Android renderer and `?renderer=copy-free`. Include an incomplete card that finishes

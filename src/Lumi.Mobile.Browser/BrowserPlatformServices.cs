@@ -639,6 +639,9 @@ internal static partial class BrowserInterop
     [JSImport("getOrigin", "./browserHost.js")]
     internal static partial string GetOrigin();
 
+    [JSImport("takeWebInvitation", "./browserHost.js")]
+    internal static partial string? TakeWebInvitation();
+
     [JSImport("getLanguage", "./browserHost.js")]
     internal static partial string GetLanguage();
 

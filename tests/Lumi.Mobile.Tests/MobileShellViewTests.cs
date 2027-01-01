@@ -981,7 +981,7 @@ public sealed class MobileShellViewTests
             view.DataContext = page;
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             page.Client.FrameReceived += _ => ready.TrySetResult();
-            page.Connect.SetWebInvitation(desktop.Invitation!);
+            page.Connect.TakeWebInvitation = () => desktop.Invitation;
             await page.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
             await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Layout(window, page, 390, 844);

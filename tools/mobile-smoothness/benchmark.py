@@ -488,11 +488,14 @@ def summarize(state, refresh_ms, render_stamps, changed, host=None):
 
 
 class WebRoot(ThreadingHTTPServer):
-    def __init__(self, root, isolated=False):
+    def __init__(self, root, isolated=False, *, standalone_worker=None):
         self.last_request = time.monotonic()
         server = self
 
         class Handler(SimpleHTTPRequestHandler):
+            extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm",
+                              ".js": "text/javascript", ".mjs": "text/javascript"}
+
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, directory=str(root), **kwargs)
 
@@ -500,20 +503,44 @@ class WebRoot(ThreadingHTTPServer):
                 server.last_request = time.monotonic()
                 self.send_header("Cross-Origin-Resource-Policy", "same-origin")
                 if isolated:
-                    # What Lumi sends an Android Chromium browser that can use the render worker.
+                    # Match the document headers on a worker-capable Lumi host.
                     self.send_header("Cross-Origin-Opener-Policy", "same-origin")
                     self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
                 super().end_headers()
 
             def translate_path(self, path):
-                if path.startswith("/app/"):
+                if standalone_worker and path.startswith(standalone_worker):
+                    path = "/" + path[len(standalone_worker):]
+                elif path.startswith("/app/"):
                     path = path[4:]
                 return super().translate_path(path)
+
+            def do_GET(self):
+                if isolated and self.path == "/lumi/hello":
+                    body = b'{"hostName":"Sample PC","capabilities":["scoped-events-v1"],"isPaired":false}'
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("X-Lumi-Response", "remote")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                super().do_GET()
 
             def log_message(self, *args):
                 pass
 
         super().__init__(("127.0.0.1", 0), Handler)
+
+    def __enter__(self):
+        self._thread = threading.Thread(target=self.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.shutdown()
+        self._thread.join()
+        super().__exit__(*args)
 
 
 async def read_trace(cdp):
@@ -562,10 +589,7 @@ async def browser_trial(args, root, output, trial, slowdown=False, scenarios=Non
     from playwright.async_api import async_playwright
 
     threaded = args.renderer == "threaded"
-    server = WebRoot(root, isolated=threaded)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with WebRoot(root, isolated=threaded) as server:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(
                 executable_path=str(args.browser_exe), headless=False,
@@ -702,10 +726,6 @@ async def browser_trial(args, root, output, trial, slowdown=False, scenarios=Non
                         except Exception as error:
                             messages.append(f"Failure screenshot unavailable: {error}")
                 await browser.close()
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 async def cpu_seconds(processes):

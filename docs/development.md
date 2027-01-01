@@ -1665,6 +1665,26 @@ $worker = (Resolve-Path .mcp-run\pwa-worker\wwwroot).Path
 dotnet publish $project -c Release --output .mcp-run\pwa-publish "-p:LumiPwaWorkerRoot=$worker"
 ```
 
+PRs and releases build both runtimes with full AOT. To try a smaller,
+profile-guided worker locally with the same full-AOT fallback, replace the first
+`dotnet publish` above with these commands (Python 3.12 and Microsoft Edge on Windows):
+
+```powershell
+python -m pip install -r tools\mobile-smoothness\requirements.txt
+python tools\mobile-smoothness\publish_worker.py --artifacts-path .mcp-run\pwa-worker-obj --output .mcp-run\pwa-worker
+```
+
+The trainer runs a disposable interpreter build with Mono's AOT profiler in a
+fresh headless Edge context on loopback. It uses the phone benchmark's real
+touches and completion checks on synthetic chats, menus, the model sheet and
+composer. `BrowserSmoothness.FinishAotProfile` triggers the profile write. The
+same interactions must then pass with the recorded methods compiled via
+`WasmAotProfilePath` and other methods interpreted. Only a third, clean worker
+publish using that profile goes into the bundle. `WasmDedup=false` avoids duplicate
+native Avalonia array wrappers in .NET 11 profile-only builds. Keep training
+outputs separate. Never reuse native intermediates across profiles or ship the
+fixture, profiler or `.aotprofile`.
+
 The single-threaded publish bundles the worker under a
 content-versioned path and emits a single asset inventory. The installed
 document stays at `/app/`. The desktop currently isolates that shell for Chromium
@@ -1687,8 +1707,9 @@ a 30-second progress timeout covers the pool and first frame; hidden tabs get
 time to resume. A short-lived local marker holds only the worker revision and time.
 If the browser kills the page before confirmation, that revision is skipped for
 up to ten minutes. A normal navigation or a confirmed frame clears the attempt.
-Only a fallback before `runMain` carries an unconsumed invitation, as a fragment.
-Neither the startup marker nor the cache stores the invitation.
+The page removes an invitation from history before loading the runtime. Only the
+pairing exchange after hello or a fallback to the ordinary renderer can take it
+(`takeWebInvitation`), never both. Neither the marker nor the cache stores it.
 The ordinary build uses Avalonia's default
 WebGL 2, WebGL 1 and software choices. The worker bridge reports canvas readiness and graphics
 failure so Lumi can fall back before startup, automatically recover from a
@@ -1714,6 +1735,9 @@ opening the chat (`MobileDrawerView.OpenMarkedChat`). The worker plays it while
 the UI thread builds the last chat picked before that commit. A full-screen
 list, a share destination or reduced motion still opens the chat immediately.
 
+Updates on desktop Chromium and Firefox cache both runtimes before activation,
+so even a fallback can start offline after the old cache is retired. On Android
+Chromium, updates still prioritize the worker and defer the unused fallback.
 Once the app starts, `prepareAppCache` asks the service worker to fill gaps in
 its entire versioned inventory. It repairs the active renderer and language
 first, then saves the other renderer and remaining fonts at low priority.
@@ -1722,9 +1746,7 @@ A late controller claim, reconnect or resume can finish an interrupted fill.
 then holds the app back only until a second after the launch: a slow link, or a
 PC that just fell asleep, must not keep chats that are on the phone waiting. An
 app that is already open is never navigated to sign in. It restores the tunnel on
-its first challenged read, or offers **Sign in again**. A desktop-site
-foldable can identify as Linux in both its user agent and client hints; the
-page supplies the missing coarse-pointer hint on return. Both renderers take the
+its first challenged read, or offers **Sign in again**. Both renderers take the
 splash down on `BrowserInterop.WaitForFirstFrame`, not on WebGL context creation.
 An open conversation gets up to a second to lay out behind it, whether it comes from
 the PC or from the phone's copy. A slow PC then gets the normal loading UI, and a

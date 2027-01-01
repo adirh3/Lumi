@@ -1,4 +1,5 @@
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.JavaScript;
 using Avalonia.Controls.ApplicationLifetimes;
 using Lumi.Mobile.Smoothness;
@@ -18,6 +19,10 @@ internal static partial class BrowserSmoothness
         else
             throw new InvalidOperationException("The mobile benchmark view did not initialize.");
     }
+
+    // Mono writes the training profile the first time it compiles this method.
+    [JSExport, MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task FinishAotProfile() => Task.CompletedTask;
 
     [JSExport]
     public static async Task<string> Command(string json) => await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
