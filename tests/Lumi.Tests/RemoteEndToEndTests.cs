@@ -2399,7 +2399,7 @@ public sealed class RemoteEndToEndTests
         Assert.True(hello!.IsPaired);
         Assert.Equal(RemoteNetwork.Tailscale, hello.DiscoveryNetwork);
         // Isolated profiles don't enumerate real peers without an explicit preview port list.
-        Assert.Empty(await HubDiscovery.FindAsync(rig.DataStore.Data.Settings, hello.InstanceId, default));
+        Assert.Empty(await rig.Server.Discovery.FindAsync(rig.DataStore.Data.Settings, hello.InstanceId, default));
         settings.SelectMobileDevTunnelCommand.Execute(null);
         Assert.Equal(RemoteNetwork.DevTunnel, settings.PendingDeviceNetwork);
         Assert.Equal(RemoteNetwork.Tailscale, rig.DataStore.Data.Settings.DeviceNetwork);

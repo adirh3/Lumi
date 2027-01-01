@@ -23,8 +23,8 @@ public sealed class RemoteDevTunnelCliTests
               {"tunnelId":"lumi-33333333333333333333333333333333.uks1","description":"Lumi private web app","hostConnections":0},
               {"tunnelId":"lumi-44444444444444444444444444444444.uks1","description":"Other project","hostConnections":1}
             ]}
-            """, local);
-        Assert.Equal(online, Assert.Single(tunnels));
+            """, local, []);
+        Assert.Equal(online, Assert.Single(tunnels).Id);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class RemoteDevTunnelCliTests
             """;
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var computers = await HubDevTunnel.ProbeAsync(listing, local, async (id, token) =>
+        var computers = await HubDevTunnel.ProbeAsync(listing, local, [], async (id, _, token) =>
         {
             switch (id)
             {
@@ -70,6 +70,95 @@ public sealed class RemoteDevTunnelCliTests
     }
 
     [Fact]
+    public async Task AllTunnelChecksFailingTemporarilyIsNotAnEmptyDiscovery()
+    {
+        const string listing = """
+            {"tunnels":[{"tunnelId":"lumi-11111111111111111111111111111111.uks1","description":"Lumi private web app","hostConnections":1}]}
+            """;
+        string[] saved = ["https://lumi-22222222222222222222222222222222-47653.uks1.devtunnels.ms"];
+        static Task<RemoteComputer?> Unavailable(string id, bool listed, CancellationToken token) =>
+            throw new RemoteDevTunnelCliException("HTTP 503 Service Unavailable");
+
+        await Assert.ThrowsAsync<RemoteDevTunnelCliException>(() =>
+            HubDevTunnel.ProbeAsync(listing, null, saved, Unavailable, default, default));
+
+        Assert.Empty(await HubDevTunnel.ProbeAsync("""{"tunnels":[]}""", null, [], Unavailable, default, default));
+        Assert.Empty(await HubDevTunnel.ProbeAsync(listing, null, saved,
+            (id, listed, token) => listed ? Unavailable(id, listed, token) : Task.FromResult<RemoteComputer?>(null),
+            default, default));
+    }
+
+    [Fact]
+    public async Task DesktopPairingsSupplyMissingTunnelCandidatesButOnlyLiveAnswersReachDevices()
+    {
+        const string local = "lumi-11111111111111111111111111111111";
+        const string listed = "lumi-22222222222222222222222222222222";
+        const string saved = "lumi-33333333333333333333333333333333";
+        const string offline = "lumi-44444444444444444444444444444444";
+        const string web = "https://buildpc-47653.uks1.devtunnels.ms";
+        static string Address(string id) => $"https://{id}-47653.uks1.devtunnels.ms";
+        var listing = $$"""
+            {"tunnels":[{"tunnelId":"{{listed}}.uks1","description":"Lumi private web app","hostConnections":1}]}
+            """;
+        var calls = new List<(string Id, bool Listed)>();
+        var found = await HubDevTunnel.ProbeAsync(listing, local,
+            [Address(local), Address(saved), Address(offline), Address(listed), web, "http://100.64.0.10:47653"],
+            (id, inList, _) =>
+            {
+                lock (calls) calls.Add((id, inList));
+                return Task.FromResult<RemoteComputer?>(id switch
+                {
+                    listed + ".uks1" => new("Laptop", Address(listed)),
+                    saved + ".uks1" => new("Build PC", Address(saved)) { WebAppOrigin = web },
+                    _ => null
+                });
+            }, default, default);
+        Assert.Equal([(listed + ".uks1", true), (saved + ".uks1", false), (offline + ".uks1", false)], calls.OrderBy(c => c.Id));
+        Assert.Equal(["Build PC", "Laptop"], found.Select(c => c.HostName));
+        Assert.Equal(web, found[0].WebAppOrigin);
+    }
+
+    [Fact]
+    public async Task BrowserAndDesktopSeeTheSameLateTunnelEvenWhenAnEarlierPickerLeaves()
+    {
+        var clock = new ManualTimeProvider();
+        var discovery = new HubDiscovery(clock);
+        var searches = 0;
+        async Task<List<RemoteComputer>> Search(string? id, List<RemoteComputer> answers, CancellationToken ct)
+        {
+            searches++;
+            answers.Add(new("Laptop", "https://laptop-47653.uks1.devtunnels.ms"));
+            await Task.Delay(TimeSpan.FromSeconds(22), clock, ct);
+            answers.Add(new("Studio", "https://studio-47653.uks1.devtunnels.ms"));
+            return answers;
+        }
+        Task<List<RemoteComputer>> Open(bool shortWait = false, CancellationToken ct = default) =>
+            discovery.FindTunnelsAsync("local", "instance", shortWait, Search, ct);
+
+        using var leaving = new CancellationTokenSource();
+        var desktop = Open();
+        var browser = Open();
+        var oldPhone = Open(shortWait: true);
+        var closed = Open(ct: leaving.Token);
+        leaving.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => closed);
+
+        clock.Advance(TimeSpan.FromSeconds(17));
+        var early = await oldPhone.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("Laptop", Assert.Single(early).HostName);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(["Laptop", "Studio"], (await browser).Select(c => c.HostName));
+        Assert.Equal(await desktop, await browser);
+        Assert.Single(early);
+        Assert.Equal(1, searches);
+
+        var refresh = Open();
+        clock.Advance(TimeSpan.FromSeconds(22));
+        await refresh;
+        Assert.Equal(2, searches);
+    }
+
+    [Fact]
     public async Task HubReturnsPromptAnswersAtItsDeadlineButNeverAfterTheCallerCancels()
     {
         const string listing = """
@@ -79,7 +168,7 @@ public sealed class RemoteDevTunnelCliTests
             ]}
             """;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        async Task<RemoteComputer?> Probe(string id, CancellationToken token)
+        async Task<RemoteComputer?> Probe(string id, bool listed, CancellationToken token)
         {
             if (id.StartsWith("lumi-1", StringComparison.Ordinal))
             {
@@ -90,10 +179,10 @@ public sealed class RemoteDevTunnelCliTests
             return null;
         }
 
-        var found = await HubDevTunnel.ProbeAsync(listing, null, Probe, deadline.Token, default);
+        var found = await HubDevTunnel.ProbeAsync(listing, null, [], Probe, deadline.Token, default);
         Assert.Equal("Studio", Assert.Single(found).HostName);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            HubDevTunnel.ProbeAsync(listing, null, Probe, deadline.Token, deadline.Token));
+            HubDevTunnel.ProbeAsync(listing, null, [], Probe, deadline.Token, deadline.Token));
     }
 
     [Fact]

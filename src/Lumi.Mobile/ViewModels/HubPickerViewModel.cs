@@ -61,6 +61,7 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
     protected abstract MobileShellViewModel? CurrentSession { get; }
     protected abstract RemoteNetwork CurrentNetwork { get; }
     protected abstract IEnumerable<RemoteComputer> SavedComputers { get; }
+    protected virtual bool KeepDiscoveryOnError => false;
     protected abstract string WrongNetworkMessage { get; }
     protected abstract Task<List<RemoteComputer>> FindComputersAsync(CancellationToken cancellationToken);
     protected abstract Task OpenComputerAsync(RemoteComputer computer, CancellationToken cancellationToken);
@@ -160,8 +161,11 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         {
             if (!request.IsCancellationRequested)
             {
-                _found = [];
-                ShowRows();
+                if (!KeepDiscoveryOnError)
+                {
+                    _found = [];
+                    ShowRows();
+                }
                 DiscoveryIssue = Describe(ex);
             }
         }

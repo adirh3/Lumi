@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Models;
@@ -11,11 +12,32 @@ using Lumi.Remote.Protocol;
 namespace Lumi.Services.Remote;
 
 /// <summary>Finds the user's other available computers on the network chosen for Devices.</summary>
-internal static class HubDiscovery
+internal sealed class HubDiscovery(TimeProvider? clock = null)
 {
+    internal delegate Task<List<RemoteComputer>> DiscoverTunnels(string? localId, List<RemoteComputer> answers, CancellationToken ct);
+
+    private readonly object _gate = new();
+    private TunnelSearch? _search;
+
+    private sealed class TunnelSearch
+    {
+        public readonly string? LocalId;
+        public readonly string? Instance;
+        public readonly CancellationTokenSource Lifetime = new();
+        public readonly List<RemoteComputer> Answers = [];
+        public readonly Task<List<RemoteComputer>> Completion;
+        public int Readers;
+
+        public TunnelSearch(string? localId, string? instance, DiscoverTunnels discover)
+        {
+            (LocalId, Instance) = (localId, instance);
+            Completion = discover(localId, Answers, Lifetime.Token);
+        }
+    }
+
     /// <param name="ownInstance">The server running here, which is never one of the others.</param>
-    public static async Task<List<RemoteComputer>> FindAsync(UserSettings settings, string? ownInstance, CancellationToken ct,
-        bool forPhone = false, HubDevTunnel.RecentGrants? recent = null)
+    public async Task<List<RemoteComputer>> FindAsync(UserSettings settings, string? ownInstance, CancellationToken ct,
+        bool shortWait = false, HubDevTunnel.RecentGrants? recent = null)
     {
         // An isolated profile (a test, a harness) stays off the user's network, unless it is a Devices preview
         // that was told where the other previews listen.
@@ -30,10 +52,64 @@ internal static class HubDiscovery
 
         return network switch
         {
-            RemoteNetwork.DevTunnel => await HubDevTunnel.DiscoverAsync(settings.RemoteDevTunnelId, forPhone, ct, recent).ConfigureAwait(false),
+            RemoteNetwork.DevTunnel => await FindTunnelsAsync(settings.RemoteDevTunnelId, ownInstance, shortWait, Search, ct)
+                .ConfigureAwait(false),
             RemoteNetwork.LocalNetwork => await LumiDiscoveryClient.FindComputersAsync(ownInstance, ct).ConfigureAwait(false),
             _ => await FindTailscaleComputersAsync(ownInstance, ct).ConfigureAwait(false)
         };
+
+        async Task<List<RemoteComputer>> Search(string? localId, List<RemoteComputer> answers, CancellationToken token)
+        {
+            // The window owns the mutable pairing list. Only its addresses are discovery candidates.
+            var saved = await Dispatcher.UIThread.InvokeAsync(() => settings.HubComputers.Select(pc => pc.BaseUrl).ToArray(),
+                DispatcherPriority.Normal, token);
+            return await HubDevTunnel.DiscoverAsync(localId, saved, answers, token, recent).ConfigureAwait(false);
+        }
+    }
+
+    // The desktop and its phones look at one scan. Closing a picker stops only its own wait;
+    // a refresh after the scan finishes always checks the account and its computers again.
+    internal async Task<List<RemoteComputer>> FindTunnelsAsync(string? localId, string? instance, bool shortWait,
+        DiscoverTunnels discover, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        TunnelSearch search;
+        lock (_gate)
+        {
+            if (_search is null || _search.Completion.IsCompleted || _search.LocalId != localId || _search.Instance != instance)
+                _search = new TunnelSearch(localId, instance, discover);
+            search = _search;
+            search.Readers++;
+        }
+        try
+        {
+            // Older phones have a 20-second HTTP deadline, including the relay.
+            return shortWait
+                ? await search.Completion.WaitAsync(TimeSpan.FromSeconds(16), clock ?? TimeProvider.System, ct).ConfigureAwait(false)
+                : await search.Completion.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (shortWait && !search.Completion.IsCompleted)
+        {
+            lock (search.Answers)
+                return search.Answers.Count > 0
+                    ? search.Answers.OrderBy(c => c.HostName, StringComparer.CurrentCultureIgnoreCase).ToList()
+                    : throw new TimeoutException(Loc.Get("Remote_DevTunnelTimeout"));
+        }
+        finally
+        {
+            bool last;
+            lock (_gate)
+            {
+                last = --search.Readers == 0;
+                if (last && ReferenceEquals(_search, search))
+                    _search = null;
+            }
+            if (last)
+            {
+                search.Lifetime.Cancel();
+                search.Lifetime.Dispose();
+            }
+        }
     }
 
     private static async Task<List<RemoteComputer>> FindTailscaleComputersAsync(string? ownInstance, CancellationToken ct)

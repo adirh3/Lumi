@@ -1873,9 +1873,19 @@ Microsoft sign-in and owner-only access checks are separate from the pairing tok
 the current list. A desktop window can reuse a recent connect grant from discovery or another visit to the
 exact same origin (`HubDevTunnel.RecentGrants`, up to eight for ten minutes, never in the last minute of
 validity). A new client checks the Microsoft owner again before using it, even for a page read. A gateway
-refusal drops the grant, not the Lumi pairing. A phone has its own shorter scan deadline so a slow desktop
-scan can't block it, and uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
-desktop needs no web assets for this; only phones do.
+refusal drops the grant, not the Lumi pairing.
+
+The server and its windows share `HubDiscovery`. Overlapping Dev Tunnel searches join one scan for that
+server instance and tunnel. Closing one picker doesn't cancel another's search. Android and the web app
+request `/lumi/computers?full=true` over Dev Tunnel and allow for the desktop's whole search plus relay time.
+Older phones have a 20-second request limit and get the answers so far after 16 seconds. The PC also
+checks its paired tunnel addresses. When the account list misses one, the CLI first confirms the
+profile by ID. It must pass the same owner, port and live discovery checks as a listed tunnel. Only
+live discovery results travel, never the desktop's pairings or grants. The web app and Android use
+the advertised `WebAppOrigin` rather than the desktop's management-ID alias. The desktop needs no web
+assets for this; only phones do. If every tunnel check fails with a temporary CLI error, the refresh
+fails rather than reporting no computers. The browser keeps its last list in that Dev Tunnel page
+through a failed refresh, not through an empty successful answer, a change of page or the end of the pairing.
 
 On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests
 for the exact HTTPS origin printed by the CLI (sometimes a short alias, not the

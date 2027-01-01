@@ -39,6 +39,9 @@ public static class RemoteProtocol
     /// <summary>Magic prefix prepended to the JSON beacon a desktop replies with.</summary>
     public const string DiscoveryBeacon = "LUMI-BEACON-V3 ";
 
+    /// <summary>One computer search, including all batches of private tunnels.</summary>
+    public static readonly TimeSpan TunnelDiscoveryDeadline = TimeSpan.FromSeconds(35);
+
     /// <summary>Header carrying the device token issued during pairing.</summary>
     public const string DeviceTokenHeader = "X-Lumi-Device-Token";
 

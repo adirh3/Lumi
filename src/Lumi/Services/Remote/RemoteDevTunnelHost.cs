@@ -379,6 +379,17 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         return tunnelId;
     }
 
+    internal static async Task CheckProfileAsync(string requested,
+        Func<string[], CancellationToken, Task<string>> runCli, CancellationToken ct)
+    {
+        using var result = JsonDocument.Parse(await runCli(["show", requested, "--json"], ct).ConfigureAwait(false));
+        if (result.RootElement.TryGetProperty("tunnel", out var tunnel)
+            && tunnel.TryGetProperty("tunnelId", out var id) && id.GetString() == requested
+            && tunnel.TryGetProperty("description", out var description) && description.GetString() == TunnelDescription)
+            return;
+        throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+    }
+
     private static async Task<string?> FindProfileAsync(string requested,
         Func<string[], CancellationToken, Task<string>> runCli, CancellationToken ct)
     {
@@ -389,12 +400,8 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         {
             try
             {
-                using var result = JsonDocument.Parse(await runCli(["show", requested, "--json"], ct).ConfigureAwait(false));
-                if (result.RootElement.TryGetProperty("tunnel", out var tunnel)
-                    && tunnel.TryGetProperty("tunnelId", out var id) && id.GetString() == requested
-                    && tunnel.TryGetProperty("description", out var description) && description.GetString() == TunnelDescription)
-                    return requested;
-                throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+                await CheckProfileAsync(requested, runCli, ct).ConfigureAwait(false);
+                return requested;
             }
             catch (RemoteDevTunnelCliException ex) when (!ex.CanRetry && !ex.RequiresSignIn && !ex.RequiresSignInReset)
             {

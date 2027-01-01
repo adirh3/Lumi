@@ -15,6 +15,7 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
     private readonly ISecureKeyStore _keys = DataStore.UsesIsolatedProfile && ReferenceEquals(keys, SecureKeyStoreFactory.Instance)
         ? new MemoryKeyStore() : keys;
     private readonly HubDevTunnel.RecentGrants _tunnels = new();
+    internal HubDiscovery Discovery { get; set; } = new();
 
     private List<HubComputer> Saved => store.Data.Settings.HubComputers;
     public override bool IsDesktop => true;
@@ -85,7 +86,7 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
     }
 
     public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
-        HubDiscovery.FindAsync(store.Data.Settings, ownInstance(), cancellationToken, recent: _tunnels);
+        Discovery.FindAsync(store.Data.Settings, ownInstance(), cancellationToken, recent: _tunnels);
 
     public override Task SignInAsync(CancellationToken cancellationToken) => HubDevTunnel.SignInAsync(cancellationToken);
 

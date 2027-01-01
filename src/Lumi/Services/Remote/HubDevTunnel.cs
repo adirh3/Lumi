@@ -88,20 +88,23 @@ internal sealed class HubDevTunnel : DelegatingHandler
             await RemoteDevTunnelHost.EnsureMicrosoftIdentityAsync(Run, () => { }, ct, signIn: true);
     }
 
-    internal static async Task<List<RemoteComputer>> DiscoverAsync(string? localId, bool forPhone, CancellationToken ct,
-        RecentGrants? recent)
+    internal static async Task<List<RemoteComputer>> DiscoverAsync(string? localId, string[] savedOrigins,
+        List<RemoteComputer> answers, CancellationToken ct, RecentGrants? recent)
     {
-        // A phone's /computers request has 20 seconds including the relay. Never queue it behind a desktop scan.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(forPhone ? 16 : 35));
+        deadline.CancelAfter(RemoteProtocol.TunnelDiscoveryDeadline);
         try
         {
             var (run, owner) = await OpenCliAsync(deadline.Token).ConfigureAwait(false);
             var json = await run(["list", "--json"], deadline.Token).ConfigureAwait(false);
-            return await ProbeAsync(json, localId, FindAsync, deadline.Token, ct).ConfigureAwait(false);
+            return await ProbeAsync(json, localId, savedOrigins, FindAsync, deadline.Token, ct, answers).ConfigureAwait(false);
 
-            async Task<RemoteComputer?> FindAsync(string id, CancellationToken token)
+            async Task<RemoteComputer?> FindAsync(string id, bool listed, CancellationToken token)
             {
+                // A saved computer can still answer at its own route when the global list lags.
+                // Confirm it's still a Lumi tunnel before the usual owner, access and live hello checks.
+                if (!listed)
+                    await RemoteDevTunnelHost.CheckProfileAsync(id, run, token).ConfigureAwait(false);
                 var (port, access) = await RemoteDevTunnelHost.GetConnectAccessAsync(id, null, owner, run, token)
                     .ConfigureAwait(false);
                 var parts = id.Split('.');
@@ -120,24 +123,31 @@ internal sealed class HubDevTunnel : DelegatingHandler
         }
     }
 
-    internal static async Task<List<RemoteComputer>> ProbeAsync(string json, string? localId,
-        Func<string, CancellationToken, Task<RemoteComputer?>> probe, CancellationToken deadline, CancellationToken ct)
+    internal static async Task<List<RemoteComputer>> ProbeAsync(string json, string? localId, string[] savedOrigins,
+        Func<string, bool, CancellationToken, Task<RemoteComputer?>> probe, CancellationToken deadline, CancellationToken ct,
+        List<RemoteComputer>? answers = null)
     {
-        var results = new List<RemoteComputer>();
+        var results = answers ?? [];
+        var candidates = CandidateTunnels(json, localId, savedOrigins).DistinctBy(candidate => candidate.Id);
         var options = new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = deadline };
+        var attempted = 0;
+        var transientFailures = 0;
         try
         {
-            await Parallel.ForEachAsync(CandidateTunnels(json, localId).Distinct(), options, async (id, token) =>
+            await Parallel.ForEachAsync(candidates, options, async (candidate, token) =>
             {
+                Interlocked.Increment(ref attempted);
                 try
                 {
-                    if (await probe(id, token).ConfigureAwait(false) is { } computer)
+                    if (await probe(candidate.Id, candidate.Listed, token).ConfigureAwait(false) is { } computer)
                         lock (results) results.Add(computer);
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException or JsonException
                     && ex is not RemoteDevTunnelCliException { RequiresSignIn: true }
                     && ex is not RemoteDevTunnelCliException { RequiresSignInReset: true })
                 {
+                    if (ex is RemoteDevTunnelCliException { CanRetry: true })
+                        Interlocked.Increment(ref transientFailures);
                     Trace.TraceWarning("[Devices] Could not check a Dev Tunnel: {0}", ex.Message);
                 }
             }).ConfigureAwait(false);
@@ -146,19 +156,22 @@ internal sealed class HubDevTunnel : DelegatingHandler
         {
             Trace.TraceInformation("[Devices] Returning the computers that answered before the discovery deadline.");
         }
+        if (attempted > 0 && transientFailures == attempted)
+            throw new RemoteDevTunnelCliException(Loc.Get("Discover_ServersError", Loc.Get("Remote_TransportDevTunnelTitle")));
         return results.OrderBy(c => c.HostName, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    internal static IEnumerable<string> CandidateTunnels(string json, string? localId)
+    internal static IEnumerable<(string Id, bool Listed)> CandidateTunnels(string json, string? localId, string[] savedOrigins)
     {
         using var document = JsonDocument.Parse(json);
-        if (!document.RootElement.TryGetProperty("tunnels", out var tunnels))
-            yield break;
-
-        // Microsoft can report zero connections for tens of seconds after a host is already answering.
-        // Check known-online hosts first. A single published port is a candidate, never proof of availability.
-        List<string> possible = [];
-        foreach (var tunnel in tunnels.EnumerateArray())
+        var saved = savedOrigins.Select(origin => ParseOrigin(origin)?.Id).OfType<string>()
+            .Where(id => IsPeer(id, localId)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> possible = [];
+        IEnumerable<JsonElement> entries = document.RootElement.TryGetProperty("tunnels", out var tunnels)
+            ? tunnels.EnumerateArray() : [];
+        // Check online hosts first, then saved routes, then other single-port tunnels.
+        // Microsoft's host count can lag behind a working relay.
+        foreach (var tunnel in entries)
         {
             if (tunnel.ValueKind != JsonValueKind.Object
                 || !tunnel.TryGetProperty("tunnelId", out var value) || value.ValueKind != JsonValueKind.String
@@ -168,28 +181,43 @@ internal sealed class HubDevTunnel : DelegatingHandler
                 || !tunnel.TryGetProperty("hostConnections", out var connections)
                 || connections.ValueKind != JsonValueKind.Number || !connections.TryGetInt32(out var count))
                 continue;
-            var baseId = id[..id.IndexOf('.')];
-            if (id == localId || baseId == localId
-                || Program.DevicePreviewTunnels.Length > 0 && !Program.DevicePreviewTunnels.Contains(baseId))
+            if (!IsPeer(id, localId))
                 continue;
 
             if (count > 0)
-                yield return id;
+            {
+                saved.Remove(id);
+                yield return (id, true);
+            }
             else if (count == 0 && tunnel.TryGetProperty("portCount", out var ports)
                 && ports.ValueKind == JsonValueKind.Number && ports.TryGetInt32(out var n) && n == 1)
                 possible.Add(id);
         }
+        foreach (var id in saved)
+            yield return (id, possible.Contains(id));
         foreach (var id in possible)
-            yield return id;
+            yield return (id, true);
     }
 
-    internal static HubDevTunnel Create(string origin, RecentGrants recent)
+    private static bool IsPeer(string id, string? localId)
+    {
+        var baseId = id[..id.IndexOf('.')];
+        return id != localId && baseId != localId
+            && (Program.DevicePreviewTunnels.Length == 0 || Program.DevicePreviewTunnels.Contains(baseId));
+    }
+
+    private static (string Id, int Port)? ParseOrigin(string origin)
     {
         var match = Regex.Match(origin, @"\Ahttps://(lumi-[0-9a-f]{32})-([0-9]{1,5})\.([a-z0-9]+)\.devtunnels\.ms\z");
         if (!match.Success || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
             || port is < 1 or > 65535)
-            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
-        var id = match.Groups[1].Value + "." + match.Groups[3].Value;
+            return null;
+        return (match.Groups[1].Value + "." + match.Groups[3].Value, port);
+    }
+
+    internal static HubDevTunnel Create(string origin, RecentGrants recent)
+    {
+        var (id, port) = ParseOrigin(origin) ?? throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
         return new HubDevTunnel(origin, async ct =>
         {
             var (run, owner) = await OpenCliAsync(ct).ConfigureAwait(false);

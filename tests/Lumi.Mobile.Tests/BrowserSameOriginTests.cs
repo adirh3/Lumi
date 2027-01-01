@@ -452,6 +452,84 @@ public sealed class BrowserSameOriginTests
         }
     }
 
+    [Fact]
+    public async Task WebDevicesWaitsForThePcAndReplacesItsListOnlyOnAConfirmedRefresh()
+    {
+        const string origin = "https://studio-47653.uks1.devtunnels.ms";
+        const string office = "https://office-47653.euw.devtunnels.ms";
+        const string laptop = "https://laptop-47653.euw.devtunnels.ms";
+        var previousHost = MobilePlatformServices.HostEnvironment;
+        var opened = new List<string>();
+        MobilePlatformServices.HostEnvironment = new RecoverableWebHost(origin)
+        {
+            OpenComputerWebApp = address => { opened.Add(address); return true; }
+        };
+        try
+        {
+            var pc = new WebComputersGateway(origin);
+            pc.Computers.AddRange([
+                new("Office", "https://lumi-11111111111111111111111111111111-47653.euw.devtunnels.ms") { WebAppOrigin = office },
+                new("Laptop", "https://lumi-22222222222222222222222222222222-47653.euw.devtunnels.ms") { WebAppOrigin = laptop },
+                new("Desktop only", "https://lumi-33333333333333333333333333333333-47653.euw.devtunnels.ms")
+            ]);
+            var client = new LumiRemoteClient("browser", "Edge", new BrowserSameOriginHandler(new Uri(origin), pc));
+            var store = new PairedStore(new() { BaseUrl = origin, HostName = "Studio", Token = "studio-pairing" });
+            await using var page = new MobileShellViewModel(client, store: store, post: action => action());
+            var picker = Assert.IsType<WebHubViewModel>(page.ComputerPicker);
+            picker.Open();
+            Assert.NotNull(await client.GetSnapshotAsync(default));
+            Assert.Equal(["Studio", "Office", "Laptop"], picker.Rows.Select(row => row.Name));
+            Assert.Null(picker.DiscoveryIssue);
+
+            pc.Unavailable = true;
+            await picker.RefreshCommand.ExecuteAsync(null);
+            Assert.NotNull(picker.DiscoveryIssue);
+            Assert.Equal(["Studio", "Office", "Laptop"], picker.Rows.Select(row => row.Name));
+
+            pc.Unavailable = false;
+            pc.Computers.RemoveAt(0);
+            await picker.RefreshCommand.ExecuteAsync(null);
+            Assert.Null(picker.DiscoveryIssue);
+            await picker.ChooseCommand.ExecuteAsync(Assert.Single(picker.Rows, row => !row.IsCurrent));
+            Assert.Equal([laptop], opened);
+            Assert.Equal(origin, client.BaseUrl);
+            await page.ForgetPcLocallyCommand.ExecuteAsync(null);
+            Assert.Empty(picker.Rows);
+        }
+        finally
+        {
+            MobilePlatformServices.HostEnvironment = previousHost;
+        }
+    }
+
+    private sealed class WebComputersGateway(string origin) : HttpMessageHandler
+    {
+        public List<RemoteComputer> Computers { get; } = [];
+        public bool Unavailable { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(origin, request.RequestUri!.GetLeftPart(UriPartial.Authority));
+            Assert.Equal("studio-pairing", Assert.Single(request.Headers.GetValues(RemoteProtocol.DeviceTokenHeader)));
+            var json = request.RequestUri.AbsolutePath switch
+            {
+                RemoteProtocol.Routes.Snapshot => JsonSerializer.Serialize(new RemoteSnapshot
+                {
+                    Capabilities = [RemoteProtocol.Capabilities.ScopedEventsV1, RemoteProtocol.Capabilities.DevicesV1]
+                }, RemoteJsonContext.Default.RemoteSnapshot),
+                RemoteProtocol.Routes.Computers => JsonSerializer.Serialize(
+                    request.RequestUri.Query == "?full=true" ? Computers : [Computers[0]], RemoteJsonContext.Default.ListRemoteComputer),
+                _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
+            };
+            var result = new HttpResponseMessage(Unavailable ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            {
+                Content = new StringContent(Unavailable ? "{}" : json, Encoding.UTF8, "application/json")
+            };
+            result.Headers.Add(RemoteProtocol.ServerResponseHeader, RemoteProtocol.ServerResponseValue);
+            return Task.FromResult(result);
+        }
+    }
+
     [Theory]
     [InlineData("https://studio.example.ts.net:8443", "100.75.0.1:54742", "http://100.75.0.1:54742")]
     [InlineData("http://192.168.0.1:47653", "http://192.168.0.2:47653/app/", "http://192.168.0.2:47653")]

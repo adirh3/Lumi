@@ -433,9 +433,14 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         if (!SupportsDevices || BaseUrl is not { Length: > 0 })
             return [];
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + RemoteProtocol.Routes.Computers);
+        // A tunnel search can outlast the ordinary request deadline. Tell the PC we can wait for
+        // the whole search; a PC from before this option still returns its usual list.
+        var tunnel = RemoteTunnelSignIn.IsOrigin(BaseUrl);
+        var route = RemoteProtocol.Routes.Computers + (tunnel ? "?full=true" : "");
+        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
         ApplyAuth(request);
-        return await SendJsonAsync(request, RemoteJsonContext.Default.ListRemoteComputer, cancellationToken, isSideRequest: true)
+        return await SendJsonAsync(request, RemoteJsonContext.Default.ListRemoteComputer, cancellationToken, isSideRequest: true,
+                timeout: tunnel ? RemoteProtocol.TunnelDiscoveryDeadline + TimeSpan.FromSeconds(5) : null)
             .ConfigureAwait(false) ?? throw new InvalidOperationException(StateMessage ?? Strings.Get("CantReachLumi"));
     }
 
@@ -2566,9 +2571,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         CancellationToken cancellationToken,
         bool firstAttempt = false,
         Action? notFound = null,
-        bool isSideRequest = false)
+        bool isSideRequest = false,
+        TimeSpan? timeout = null)
     {
-        using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
+        using var deadline = CreateDeadline(cancellationToken, timeout ?? _requestDeadline);
         try
         {
             using var response = await SendForHeadersAsync(request, deadline.Token, firstAttempt)

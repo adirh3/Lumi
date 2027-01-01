@@ -271,6 +271,7 @@ public partial class SettingsViewModel
         _remotePairingExpiryRegistration?.Dispose();
         _remotePairingExpiryRegistration = null;
         _remoteServer = server;
+        ComputerStore.Discovery = server.Discovery;
         server.StateChanged += OnRemoteServerStateChanged;
         RefreshRemoteState();
     }

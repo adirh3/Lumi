@@ -1683,6 +1683,10 @@ to and choose **Revoke** beside the device.
 
 In the **web app**, tap the computer name above the chats. The connected
 computer looks for other available Lumi web apps on its selected network.
+On Dev Tunnel it checks its saved connections too. A computer must answer
+and offer its own web app to appear. If a refresh fails, you can still use
+the last list this page received. After you switch, the new computer supplies
+the list.
 Tap **Refresh** to look again, or **Can’t find a computer?** to enter its
 Lumi web address. Choosing a computer opens its own web app. A Home Screen
 installation may open it in a browser tab. The new computer handles its own

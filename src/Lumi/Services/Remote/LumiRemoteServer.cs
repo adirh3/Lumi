@@ -152,6 +152,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     public int Port { get; private set; }
     internal RemoteEventHub? EventHub => _hub;
+    internal HubDiscovery Discovery { get; } = new();
     internal string InstanceId => _instanceId;
     internal PhoneNotificationCenter PhoneNotifications => _phoneNotifications;
 
@@ -942,7 +943,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.Computers:
                     // The phone's list of computers comes from the network its connected computer is on.
                     var computers = _dataStore.Data.Settings.IsDiscoverable
-                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken, forPhone: true).ConfigureAwait(false)
+                        ? await Discovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken,
+                            shortWait: context.Request.QueryValue("full") != "true").ConfigureAwait(false)
                         : [];
                     await context.WriteJsonAsync(
                         JsonSerializer.Serialize(computers, RemoteJsonContext.Default.ListRemoteComputer),

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
@@ -31,6 +32,21 @@ public sealed class WebHubViewModel : HubPickerViewModel
     protected override RemoteNetwork CurrentNetwork => NetworkOf(_origin)!.Value;
     protected override IEnumerable<RemoteComputer> SavedComputers => [];
 
+    // A browser has no saved list. A failed refresh isn't an empty answer from the PC.
+    protected override bool KeepDiscoveryOnError => IsDevTunnel && _page.IsPaired
+        && _page.Client.State is not (RemoteLinkState.Unauthorized or RemoteLinkState.GatewaySignInRequired);
+
+    protected override void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileShellViewModel.IsPaired) && !_page.IsPaired)
+        {
+            IsOpen = false;
+            ResetDiscovery();
+            ShowRows();
+        }
+        base.OnSessionPropertyChanged(sender, e);
+    }
+
     // Another computer's loopback address leads nowhere, unless this page came from one: previews on one machine.
     protected override bool IsOnNetwork(string address) =>
         base.IsOnNetwork(address) && (!new Uri(address).IsLoopback || new Uri(_origin).IsLoopback);
@@ -38,7 +54,7 @@ public sealed class WebHubViewModel : HubPickerViewModel
     protected override async Task<List<RemoteComputer>> FindComputersAsync(CancellationToken cancellationToken)
     {
         if (_page.Client.State != RemoteLinkState.Connected)
-            throw new InvalidOperationException(Strings.Get("CantReachLumi"));
+            throw new InvalidOperationException(_page.ConnectionBannerText);
         var computers = await _page.Client.GetComputersAsync(cancellationToken);
         return [.. computers.Where(computer => computer.WebAppOrigin is not null)
             .Select(computer => new RemoteComputer(computer.HostName, computer.WebAppOrigin!))];
