@@ -323,6 +323,7 @@
               <DataTemplate x:DataType="vm:FilePreviewSection">
                 <sc:StrataMarkdown Markdown="{Binding Text}"
                                    InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
+                                   InteractionPickerHost="{Binding $parent[views:MobileShellView].InteractivePickerHost}"
                                    IsInline="True">
                   <sc:StrataMarkdown.Margin>
                     <MultiBinding Converter="{x:Static views:FilePreviewView.SectionSpacing}">

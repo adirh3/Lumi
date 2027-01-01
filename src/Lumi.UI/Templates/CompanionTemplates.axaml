@@ -9,9 +9,9 @@
     <!-- ── A message ── -->
     <DataTemplate DataType="ui:ICompanionBubble">
       <StackPanel>
-        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Theme="{StaticResource CompanionTime}" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <sc:StrataChatBubble x:Name="CompanionBubble"
-                             Classes="companion"
+                             Classes="companion" Theme="{StaticResource CompanionBubble}"
                              IsOutgoing="{Binding IsOutgoing}"
                              IsContinuation="{Binding IsContinuation}"
                              IsMedia="{Binding IsMedia}"
@@ -33,10 +33,11 @@
           <StackPanel Spacing="6">
             <ItemsControl ItemsSource="{Binding DisplayAttachments}" IsVisible="{Binding HasAttachments}">
               <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+                <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
             </ItemsControl>
-            <lc:TranscriptTextContent Text="{Binding Text}" IsVisible="{Binding HasText}" />
+            <lc:TranscriptTextContent Text="{Binding Text}" PlainTextSize="{DynamicResource Font.SizeMessage}"
+                                      IsVisible="{Binding HasText}" />
           </StackPanel>
         </sc:StrataChatBubble>
       </StackPanel>
@@ -45,42 +46,49 @@
     <!-- ── A chat it started or handed work to, live: its title, how it stands, and a way in ── -->
     <DataTemplate DataType="ui:ICompanionChatCard">
       <StackPanel>
-        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Theme="{StaticResource CompanionTime}" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <sc:StrataChatBubble x:Name="CompanionChatCard"
-                             Classes="companion chat-card"
+                             Classes="companion chat-card" Theme="{StaticResource CompanionChatCard}"
                              IsContinuation="{Binding IsContinuation}"
                              ShowsActions="False"
                              BubbleMaxWidth="380">
           <Button x:Name="CompanionChatCardButton"
-                  Classes="companion-chat-card"
+                  Classes="companion-chat-card" Theme="{StaticResource CompanionChatButton}"
                   Command="{Binding OpenCommand}"
                   IsEnabled="{Binding CanOpen}"
                   AutomationProperties.Name="{Binding FallbackTitle}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
-              <Border Classes="companion-chat-card-icon">
-                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chat}" />
+              <Border Width="36" Height="36" CornerRadius="11" VerticalAlignment="Center"
+                      Background="{DynamicResource Brush.GlassAccentTint}">
+                <sc:StrataLineIcon Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.AccentDefault}"
+                                   Data="{x:Static sc:StrataIcons.Chat}" />
               </Border>
               <ContentControl Grid.Column="1" Content="{Binding LinkedChat}" VerticalAlignment="Center"
                               IsVisible="{Binding LinkedChat, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <ContentControl.ContentTemplate>
                   <DataTemplate DataType="ui:IChatState">
                     <StackPanel Spacing="2">
-                      <TextBlock Classes="companion-chat-card-title" Text="{Binding Title}" />
+                      <TextBlock Classes="companion-chat-card-title" Theme="{StaticResource CompanionChatTitle}"
+                                 Text="{Binding Title}" />
                       <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Border Classes="companion-chat-card-dot"
+                        <Border Theme="{StaticResource CompanionChatDot}"
                                 Classes.working="{Binding ListState, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:ChatListState.Working}}"
                                 Classes.needs-you="{Binding ListState, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:ChatListState.NeedsYouNow}}" />
-                        <TextBlock Classes="companion-chat-card-state"
+                        <TextBlock FontSize="{DynamicResource Font.SizeWorkSmall}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.TextTertiary}"
                                    Text="{Binding ListState, Converter={x:Static ui:ChatStates.Words}}" />
                       </StackPanel>
                     </StackPanel>
                   </DataTemplate>
                 </ContentControl.ContentTemplate>
               </ContentControl>
-              <TextBlock Grid.Column="1" Classes="companion-chat-card-title" VerticalAlignment="Center"
+              <TextBlock Grid.Column="1" Classes="companion-chat-card-title" Theme="{StaticResource CompanionChatTitle}"
+                         VerticalAlignment="Center"
                          Text="{Binding FallbackTitle}"
                          IsVisible="{Binding LinkedChat, Converter={x:Static ObjectConverters.IsNull}}" />
-              <sc:StrataLineIcon Grid.Column="2" Classes="companion-chat-card-chevron"
+              <sc:StrataLineIcon Grid.Column="2" Width="14" Height="14" Margin="0,0,4,0" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                  Data="{x:Static sc:StrataIcons.ChevronRight}" />
             </Grid>
           </Button>
@@ -91,9 +99,9 @@
     <!-- ── What woke it without the user typing: a reminder it set, a chat it started ── -->
     <DataTemplate DataType="ui:ICompanionEvent">
       <StackPanel>
-        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Theme="{StaticResource CompanionTime}" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <Button x:Name="CompanionEventPill"
-                Classes="companion-event"
+                Classes="companion-event" Theme="{StaticResource CompanionEvent}"
                 HorizontalAlignment="Center"
                 Command="{Binding OpenCommand}"
                 IsEnabled="{Binding CanOpen}"

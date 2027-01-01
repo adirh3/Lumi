@@ -1,0 +1,67 @@
+<!-- A row of the sidebar that opens something or narrows a list: Customize's sections, the Library's kinds, the states of jobs,
+     a plugin's parts. Each part of the sidebar that has such rows includes these. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Style Selector="Button.library-facet">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.library-facet:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="Button.library-facet:pointerover /template/ Border#PART_Aurora">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateX(0)" />
+  </Style>
+  <Style Selector="Button.library-facet.selected /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="Button.library-facet TextBlock.facet-label">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Button.library-facet.selected TextBlock.facet-label">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.library-facet TextBlock.facet-count">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.library-facet.selected TextBlock.facet-count">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <!-- Kind facets carry their collection hue; the rest fall back to a neutral glyph. -->
+  <Style Selector="Button.library-facet PathIcon.facet-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0.9" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.library-facet:pointerover PathIcon.facet-icon">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.library-facet.empty">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <!-- ── Read-only groups in the Skills, Lumis and MCP sidebars ── -->
+  <Style Selector="Button.library-facet.mg-side-row">
+    <Setter Property="Padding" Value="9,5" />
+  </Style>
+  <Style Selector="Button.library-facet.mg-side-row.muted">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+</Styles>

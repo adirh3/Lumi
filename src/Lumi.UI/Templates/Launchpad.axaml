@@ -16,7 +16,7 @@
   <ControlTheme x:Key="LaunchpadRowButton" TargetType="Button">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Button}" />
     <Setter Property="CornerRadius" Value="11" />
     <Setter Property="Padding" Value="10,8" />
     <Setter Property="Cursor" Value="Hand" />
@@ -237,15 +237,16 @@
   <!-- A place in the new starter's list: its badge, its name and when the user last worked there; a check marks where
        the starter starts. The list refilters as the user types, so a row carries no tooltip. -->
   <DataTemplate x:Key="LaunchpadPlaceRow" x:DataType="ui:ILaunchpadPlace">
-    <Button Classes="subtle header-card-row launchpad-place-row"
+    <Button Theme="{StaticResource CardRow}" Classes="launchpad-place-row"
+            HorizontalContentAlignment="Stretch"
             Classes.current="{Binding IsCurrent}"
             Command="{Binding SelectCommand}"
             AutomationProperties.Name="{Binding Title}">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,5">
         <ContentControl Width="26" Height="26" VerticalAlignment="Center"
                           Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
-        <TextBlock Grid.Column="1" Classes="header-card-row-title launchpad-place-title" Text="{Binding Title}" />
-        <TextBlock Grid.Column="2" Classes="header-card-shortcut" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
+        <TextBlock Grid.Column="1" Theme="{StaticResource CardRowTitle}" Classes="launchpad-place-title" Text="{Binding Title}" />
+        <TextBlock Grid.Column="2" Theme="{StaticResource CardShortcut}" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
         <sc:StrataLineIcon Grid.Column="3" Classes="launchpad-place-check" Data="{x:Static sc:StrataIcons.Check}"
                            IsVisible="{Binding IsCurrent}" />
       </Grid>

@@ -37,7 +37,7 @@
     <Style Selector="Ellipse.mg-status-dot.on">
       <Setter Property="Fill" Value="{DynamicResource Brush.SuccessDefault}" />
     </Style>
-    <Style Selector="Border.mg-tile.lg Ellipse.mg-status-dot">
+    <Style Selector="mgmt|Tile.lg Ellipse.mg-status-dot">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
     </Style>
@@ -48,14 +48,14 @@
     <!-- ══════════════════════════ OVERVIEW ══════════════════════════ -->
     <Panel x:Name="McpOverview" Classes="mg-surface" IsVisible="{Binding ShowOverview}"
            mgmt:ManagementMotion.Entrance="True">
-      <Border Classes="mg-wash" />
+      <Border Theme="{StaticResource Mg.Wash}" />
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="32,30,32,40" Spacing="24">
 
           <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-            <Border Grid.RowSpan="2" Classes="mg-tile" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
-              <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Plug}" Width="22" Height="22" />
-            </Border>
+            <mgmt:Tile Grid.RowSpan="2" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
+              <PathIcon Data="{StaticResource Icon.Plug}" Width="22" Height="22" />
+            </mgmt:Tile>
             <DockPanel Grid.Column="1" MinHeight="48">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
                 <Button Classes="mg-button" Command="{Binding ImportCommand}" ToolTip.Tip="{loc:Str Import_Tooltip}">
@@ -83,7 +83,7 @@
           </Grid>
 
           <DockPanel IsVisible="{Binding ShowStats}">
-            <Border DockPanel.Dock="Right" Classes="mg-segmented" VerticalAlignment="Bottom">
+            <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" VerticalAlignment="Bottom">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button Classes="mg-segment" Classes.selected="{Binding IsSortedByName}"
                         Command="{Binding SortByNameCommand}" Content="{loc:Str Mg_SortName}" />
@@ -92,19 +92,19 @@
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding TotalCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Mcp_StatTotal}" />
                 </StackPanel>
               </Border>
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding EnabledCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Mcp_StatEnabled}" />
                 </StackPanel>
               </Border>
-              <Border Classes="mg-stat" IsVisible="{Binding HasExternal}">
+              <Border Theme="{StaticResource Mg.Stat}" IsVisible="{Binding HasExternal}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding ExternalCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str External_SidebarHeading}" />
@@ -113,7 +113,7 @@
             </StackPanel>
           </DockPanel>
 
-          <Border Classes="mg-chip hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
+          <mgmt:Chip Classes="hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.Search}" />
               <TextBlock Text="{Binding SearchQuery}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
@@ -122,7 +122,7 @@
                 <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
               </Button>
             </StackPanel>
-          </Border>
+          </mgmt:Chip>
 
           <TextBlock Classes="mg-eyebrow" Text="{loc:Str External_SectionYours}" IsVisible="{Binding ShowYoursHeading}" Margin="0,0,0,-12" />
 
@@ -136,10 +136,10 @@
               <DataTemplate x:DataType="vm:McpServerCard">
                 <Button Classes="mg-card" Classes.muted="{Binding !IsEnabled}" Command="{Binding OpenCommand}"
                         ToolTip.Tip="{Binding Name}">
-                  <Border Classes="mg-card-frame">
+                  <Border Theme="{StaticResource Mg.CardFrame}">
                     <DockPanel>
                       <StackPanel DockPanel.Dock="Bottom">
-                        <Border Classes="mg-card-divider" />
+                        <Border Theme="{StaticResource Mg.CardDivider}" />
                         <DockPanel>
                           <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{Binding UsedByLabel}" Margin="10,0,0,0" />
                           <DockPanel>
@@ -155,12 +155,12 @@
                                       IsChecked="{Binding IsEnabled, Mode=OneWay}"
                                       Command="{Binding ToggleCommand}"
                                       ToolTip.Tip="{loc:Str Mcp_ToggleTooltip}" />
-                        <Border Classes="mg-tile">
+                        <mgmt:Tile>
                           <Panel>
-                            <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Plug}" />
+                            <PathIcon Data="{StaticResource Icon.Plug}" />
                             <Ellipse Classes="mg-status-dot" Classes.on="{Binding IsEnabled}" />
                           </Panel>
-                        </Border>
+                        </mgmt:Tile>
                       </DockPanel>
                       <StackPanel Spacing="5" Margin="0,12,0,0">
                         <TextBlock Classes="mg-card-title" Text="{Binding Name}" />
@@ -175,13 +175,13 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Button Classes="mg-card" Command="{Binding NewServerCommand}" IsVisible="{Binding ShowCompactEmpty}">
-            <Border Classes="mg-card-frame create" Padding="18,14">
+          <Button Classes="mg-card create" Command="{Binding NewServerCommand}" IsVisible="{Binding ShowCompactEmpty}">
+            <Border Theme="{StaticResource Mg.CardFrame}" Padding="18,14">
               <DockPanel>
                 <PathIcon DockPanel.Dock="Right" Classes="mg-card-arrow" Data="{StaticResource Icon.ChevronRight}" />
-                <Border DockPanel.Dock="Left" Classes="mg-create-plus" Margin="0,0,14,0">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="create" Margin="0,0,14,0">
                   <PathIcon Data="{StaticResource Icon.Plus}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="mg-card-title" Text="{loc:Str Mcp_New}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_Lede}" />
@@ -193,13 +193,13 @@
           <mgmt:ExternalCapabilitySections x:Name="McpExternalSections" DataContext="{Binding External}" />
 
           <!-- The way to more servers -->
-          <Button x:Name="McpDiscoverCard" AutomationProperties.Name="{loc:Str Customize_FindMoreTitle}" Classes="mg-card" Command="{Binding FindInDiscoverCommand}" IsVisible="{Binding !ShowEmptyState}">
-            <Border Classes="mg-card-frame create" Padding="18,14">
+          <Button x:Name="McpDiscoverCard" AutomationProperties.Name="{loc:Str Customize_FindMoreTitle}" Classes="mg-card create" Command="{Binding FindInDiscoverCommand}" IsVisible="{Binding !ShowEmptyState}">
+            <Border Theme="{StaticResource Mg.CardFrame}" Padding="18,14">
               <DockPanel>
                 <PathIcon DockPanel.Dock="Right" Classes="mg-card-arrow" Data="{StaticResource Icon.ChevronRight}" />
-                <Border DockPanel.Dock="Left" Classes="mg-create-plus" Margin="0,0,14,0">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="create" Margin="0,0,14,0">
                   <PathIcon Data="{StaticResource Icon.Compass}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="mg-card-title" Text="{loc:Str Customize_FindMoreTitle}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Customize_FindMoreServers}" />
@@ -216,9 +216,9 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding ShowEmptyState}" Spacing="12" Margin="0,48,0,0" HorizontalAlignment="Center">
-            <Border Classes="mg-empty-hero">
+            <mgmt:Tile Classes="hero">
               <PathIcon Data="{StaticResource Icon.Plug}" />
-            </Border>
+            </mgmt:Tile>
             <TextBlock Classes="mg-empty-title" Text="{loc:Str Mcp_EmptyTitle}" Margin="0,6,0,0" />
             <TextBlock Classes="mg-empty-text" Text="{loc:Str Mcp_EmptyText}" />
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
@@ -241,16 +241,17 @@
     </Panel>
 
     <!-- ══════════════════════ READ-ONLY (plugins, Copilot) ══════════════════════ -->
-    <Panel x:Name="McpExternalDetail" IsVisible="{Binding External.IsViewing}"
-           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding External.OpenItem}">
+    <controls:OptionalPart x:Name="McpExternalDetail" IsWanted="{Binding External.IsViewing}"
+                           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding External.OpenItem}">
       <mgmt:ExternalCapabilityDetail DataContext="{Binding External}" />
-    </Panel>
+    </controls:OptionalPart>
 
     <!-- ══════════════════════════ DETAIL ══════════════════════════ -->
-    <Panel x:Name="McpDetail" Classes="mg-surface" IsVisible="{Binding IsEditing}"
-           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedServer}">
+    <controls:OptionalPart x:Name="McpDetail" Classes="mg-surface" IsWanted="{Binding IsEditing}"
+                           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedServer}">
+    <Panel>
       <DockPanel>
-        <Border DockPanel.Dock="Top" Classes="mg-topbar">
+        <Border DockPanel.Dock="Top" Theme="{StaticResource Mg.Topbar}">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding !IsNewServer}">
               <Button x:Name="CopyServerForChatButton" Classes="mg-button"
@@ -294,58 +295,58 @@
 
             <!-- Hero -->
             <DockPanel>
-              <Border DockPanel.Dock="Left" Classes="mg-tile lg" Margin="0,0,22,0">
+              <mgmt:Tile DockPanel.Dock="Left" Classes="lg" Margin="0,0,22,0">
                 <Panel>
-                  <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Plug}" />
+                  <PathIcon Data="{StaticResource Icon.Plug}" />
                   <Ellipse Classes="mg-status-dot" Classes.on="{Binding EditIsEnabled}" Margin="0,0,-4,-4" />
                 </Panel>
-              </Border>
+              </mgmt:Tile>
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBox x:Name="McpNameInput" Classes="mg-title-input" Text="{Binding EditName}"
                          PlaceholderText="{loc:Str Mcp_NamePlaceholder}" />
                 <TextBox Classes="mg-lede-input" Text="{Binding EditDescription}"
                          PlaceholderText="{loc:Str Mcp_DescriptionPlaceholder}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0">
-                  <Border Classes="mg-chip success" IsVisible="{Binding EditIsEnabled}">
+                  <mgmt:Chip Classes="success" IsVisible="{Binding EditIsEnabled}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <Ellipse Classes="mg-dot" Width="6" Height="6" Fill="{DynamicResource Brush.SuccessDefault}" />
                       <TextBlock Text="{loc:Str Mcp_StatusOn}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !EditIsEnabled}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !EditIsEnabled}">
                     <TextBlock Text="{loc:Str Mcp_StatusOff}" />
-                  </Border>
-                  <Border Classes="mg-chip hue">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Terminal}" IsVisible="{Binding IsLocal}" />
                       <PathIcon Data="{StaticResource Icon.Globe}" IsVisible="{Binding IsRemote}" />
                       <TextBlock Text="{loc:Str Mcp_Local}" IsVisible="{Binding IsLocal}" />
                       <TextBlock Text="{loc:Str Mcp_Remote}" IsVisible="{Binding IsRemote}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !IsNewServer}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !IsNewServer}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Sparkle}" />
                       <TextBlock Text="{Binding UsedByLabel}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !IsNewServer}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !IsNewServer}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Clock}" />
                       <TextBlock Text="{Binding CreatedLabel}" />
                     </StackPanel>
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
               </StackPanel>
             </DockPanel>
 
             <!-- Added from Discover, values still missing -->
-            <Border x:Name="McpSetupBanner" Classes="mg-section" Padding="18,14" IsVisible="{Binding IsFinishingSetup}"
+            <Border x:Name="McpSetupBanner" Theme="{StaticResource Mg.Section}" Padding="18,14" IsVisible="{Binding IsFinishingSetup}"
                     BorderBrush="{DynamicResource Brush.AccentDefault}">
               <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="mg-section-icon" VerticalAlignment="Center">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="section" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource Icon.Key}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_FinishSetupTitle}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_FinishSetupText}" />
@@ -354,11 +355,11 @@
             </Border>
 
             <!-- Enabled -->
-            <Border Classes="mg-section" Padding="20,14">
+            <Border Theme="{StaticResource Mg.Section}" Padding="20,14">
               <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Classes="mg-section-icon" VerticalAlignment="Center">
+                <mgmt:Tile Classes="section" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource Icon.Plug}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                   <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_Enabled}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_EnabledCaption}" />
@@ -369,10 +370,10 @@
             </Border>
 
             <!-- Connection -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="16">
                 <DockPanel>
-                  <Border DockPanel.Dock="Right" Classes="mg-segmented" Margin="12,0,0,0">
+                  <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" Margin="12,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                       <Button x:Name="McpLocalSegment" Classes="mg-segment" Classes.selected="{Binding IsLocal}" Command="{Binding UseLocalCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -389,9 +390,9 @@
                     </StackPanel>
                   </Border>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Terminal}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_Connection}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_ConnectionLocal}" IsVisible="{Binding IsLocal}" />
@@ -447,7 +448,7 @@
                 </StackPanel>
 
                 <!-- What will actually run or be contacted -->
-                <Border Classes="mg-inset" IsVisible="{Binding HasCommandPreview}">
+                <Border Theme="{StaticResource Mg.Inset}" IsVisible="{Binding HasCommandPreview}">
                   <DockPanel>
                     <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Terminal}" Width="13" Height="13"
                               Foreground="{DynamicResource Brush.TextTertiary}" VerticalAlignment="Top" Margin="0,2,10,0"
@@ -468,12 +469,12 @@
             </Border>
 
             <!-- Environment (local) -->
-            <Border Classes="mg-section" IsVisible="{Binding IsLocal}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding IsLocal}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{StaticResource Icon.Key}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_Environment}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_EnvironmentCaption}" />
@@ -485,12 +486,12 @@
             </Border>
 
             <!-- Headers (remote) -->
-            <Border Classes="mg-section" IsVisible="{Binding IsRemote}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding IsRemote}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{StaticResource Icon.Key}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_Headers}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_HeadersCaption}" />
@@ -502,12 +503,12 @@
             </Border>
 
             <!-- Used by -->
-            <Border Classes="mg-section" IsVisible="{Binding !IsNewServer}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding !IsNewServer}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{StaticResource Icon.Sparkle}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Mcp_UsedBySection}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_UsedByCaption}" />
@@ -532,20 +533,19 @@
                               Command="{Binding $parent[UserControl].((vm:McpServersViewModel)DataContext).OpenAgentCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="{loc:Str Mg_OpenLumi}">
-                        <Border Classes="mg-chip" Padding="5,4,12,4">
+                        <mgmt:Chip Padding="5,4,12,4">
                           <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Border Classes="mg-tile sm" Width="24" Height="24" CornerRadius="12">
-                              <TextBlock Classes="mg-glyph" Text="{Binding Glyph}" FontSize="12" />
-                            </Border>
-                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium"
-                                       Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <mgmt:Tile Classes="sm" Width="24" Height="24" CornerRadius="12">
+                              <TextBlock Text="{Binding Glyph}" FontSize="12" />
+                            </mgmt:Tile>
+                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" />
                           </StackPanel>
-                        </Border>
+                        </mgmt:Chip>
                       </Button>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Border Classes="mg-empty-note" IsVisible="{Binding !HasUsedBy}">
+                <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasUsedBy}">
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Mcp_UsedByEmpty}" />
                 </Border>
               </StackPanel>
@@ -554,11 +554,11 @@
         </ScrollViewer>
       </DockPanel>
 
-      <Border x:Name="McpSaveBar" Classes="mg-floatbar" IsVisible="{Binding ShowSaveBar}">
+      <Border x:Name="McpSaveBar" Theme="{StaticResource Mg.Floatbar}" IsVisible="{Binding ShowSaveBar}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <Ellipse DockPanel.Dock="Left" Classes="mg-dot" Fill="{DynamicResource Brush.AccentDefault}" Margin="0,0,9,0" />
-            <TextBlock DockPanel.Dock="Right" x:Name="McpSaveHint" Classes="mg-floatbar-hint" Text="Ctrl+S" Margin="9,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Classes="mg-floatbar-hint" Text="{x:Static mgmt:ManagementPage.SaveHint}" Margin="9,0,0,0" />
             <TextBlock Classes="mg-floatbar-text" Text="{Binding SaveBarText}" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -569,7 +569,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-floatbar danger" IsVisible="{Binding IsConfirmingDelete}">
+      <Border Theme="{StaticResource Mg.Floatbar}" Classes="danger" IsVisible="{Binding IsConfirmingDelete}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Trash}" Width="13" Height="13"
@@ -584,7 +584,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-saved-toast" IsVisible="{Binding ShowSavedToast}">
+      <Border Theme="{StaticResource Mg.SavedToast}" IsVisible="{Binding ShowSavedToast}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <PathIcon Data="{StaticResource Icon.Check}" Width="12" Height="12"
                     Foreground="{DynamicResource Brush.SuccessDefault}" />
@@ -593,6 +593,7 @@
         </StackPanel>
       </Border>
     </Panel>
+    </controls:OptionalPart>
 
   </Panel>
 </UserControl>

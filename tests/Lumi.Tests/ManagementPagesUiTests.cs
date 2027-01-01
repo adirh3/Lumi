@@ -75,11 +75,11 @@ public sealed class ManagementPagesUiTests
                         vm.SelectedNavIndex = nav;
                         await Settle();
                         Assert.True(Named<Panel>(overview).IsVisible, $"{overview} should show first");
-                        Assert.False(Named<Panel>(detail).IsVisible);
+                        Assert.False(Named<Control>(detail).IsVisible);
 
                         open();
                         await Settle();
-                        Assert.True(Named<Panel>(detail).IsVisible, $"{detail} should open");
+                        Assert.True(Named<Control>(detail).IsVisible, $"{detail} should open");
                         Assert.Same(item, Named<ListBox>(list).SelectedItem);
 
                         close();
@@ -91,7 +91,7 @@ public sealed class ManagementPagesUiTests
                         Named<ListBox>(list).SelectedItem = item;
                         await Settle();
                         Assert.Same(item, selected());
-                        Assert.True(Named<Panel>(detail).IsVisible);
+                        Assert.True(Named<Control>(detail).IsVisible);
                     }
 
                     await CheckPage(2, "ProjectsOverview", "ProjectDetail", "ProjectsListBox", project,
@@ -117,7 +117,7 @@ public sealed class ManagementPagesUiTests
                     Assert.Contains("active", Named<Button>("NavSettings").Classes);
                     vm.MemoriesVM.SelectedMemory = memory;
                     await Settle();
-                    Assert.True(Named<Panel>("MemoryDetail").IsVisible);
+                    Assert.True(Named<Control>("MemoryDetail").IsVisible);
                     vm.MemoriesVM.CloseDetailCommand.Execute(null);
                     await Settle();
                     Assert.True(Named<Panel>("MemoriesOverview").IsVisible);
@@ -151,7 +151,7 @@ public sealed class ManagementPagesUiTests
                     vm.OpenCustomizeCommand.Execute(null);
                     await Settle();
                     Assert.Equal(6, vm.SelectedNavIndex);
-                    Assert.True(Named<Panel>("McpDetail").IsVisible);
+                    Assert.True(Named<Control>("McpDetail").IsVisible);
                     Assert.Same(server, Named<ListBox>("McpServersListBox").SelectedItem);
 
                     // Clicking the open section's row again goes back to that section's overview.
@@ -171,7 +171,7 @@ public sealed class ManagementPagesUiTests
                     vm.SkillsVM.SaveSkillCommand.Execute(null);
                     await Settle();
                     Assert.False(Named<Border>("SkillSaveBar").IsVisible);
-                    Assert.True(Named<Panel>("SkillDetail").IsVisible);
+                    Assert.True(Named<Control>("SkillDetail").IsVisible);
                     Assert.Equal("Warm and friendly", skill.Description);
                 }
                 finally
@@ -261,16 +261,16 @@ public sealed class ManagementPagesUiTests
                     vm.SkillsVM.External.Groups.SelectMany(static group => group.Items)
                         .Single(static item => item.Descriptor.Name == "azure:deploy").OpenCommand.Execute(null);
                     await Settle();
-                    Assert.True(Named<Panel>("SkillExternalDetail").IsVisible);
+                    Assert.True(Named<Control>("SkillExternalDetail").IsVisible);
                     Assert.False(Named<Panel>("SkillsOverview").IsVisible);
-                    Assert.False(Named<Panel>("SkillDetail").IsVisible);
+                    Assert.False(Named<Control>("SkillDetail").IsVisible);
 
                     // The user's own skill still opens in the editor, replacing the read-only view.
                     vm.SkillsVM.SelectedSkill = skill;
                     await Settle();
                     Assert.False(vm.SkillsVM.External.IsViewing);
-                    Assert.False(Named<Panel>("SkillExternalDetail").IsVisible);
-                    Assert.True(Named<Panel>("SkillDetail").IsVisible);
+                    Assert.False(Named<Control>("SkillExternalDetail").IsVisible);
+                    Assert.True(Named<Control>("SkillDetail").IsVisible);
                 }
                 finally
                 {
@@ -324,9 +324,10 @@ public sealed class ManagementPagesUiTests
 
                         // A hovered card moves up and casts a shadow past its own bounds. Everything between
                         // it and the page's scroll viewport must let that draw, or its top edge is cut off.
-                        var frame = window.GetVisualDescendants()
-                            .OfType<Border>()
-                            .First(border => border.Classes.Contains("mg-card-frame") && border.IsEffectivelyVisible);
+                        var frame = Assert.IsType<Border>(window.GetVisualDescendants()
+                            .OfType<Button>()
+                            .First(card => card.Classes.Contains("mg-card") && card.IsEffectivelyVisible)
+                            .Content);
                         var clipping = frame.GetVisualAncestors()
                             .TakeWhile(ancestor => ancestor is not Avalonia.Controls.Presenters.ScrollContentPresenter)
                             .OfType<Control>()
@@ -511,8 +512,8 @@ public sealed class ManagementPagesUiTests
                         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                         window.UpdateLayout();
 
-                        var detail = window.GetVisualDescendants().OfType<Panel>()
-                            .Single(panel => panel.Name == page.Detail);
+                        var detail = window.GetVisualDescendants().OfType<Control>()
+                            .Single(control => control.Name == page.Detail);
                         Assert.True(detail.Bounds.Width <= 520,
                             $"The narrow-window case was not reached: window {window.Bounds.Width}, page {detail.Bounds.Width}.");
                         var confirmation = detail.GetVisualDescendants().OfType<Border>()

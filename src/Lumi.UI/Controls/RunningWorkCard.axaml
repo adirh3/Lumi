@@ -105,15 +105,15 @@
 
   <StackPanel Classes="header-card-heading">
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="10,10,10,12">
-      <Border Classes="header-card-tile">
+      <Border Theme="{StaticResource CardTile}">
         <lc:LiveDot HorizontalAlignment="Center" />
       </Border>
       <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-        <TextBlock Classes="header-card-title" Text="{ui:Str Chat_AssistantReady}" />
-        <TextBlock Classes="header-card-row-detail" Text="{Binding BackgroundActivityText}" />
+        <TextBlock Theme="{StaticResource CardTitle}" Text="{ui:Str Chat_AssistantReady}" />
+        <TextBlock Theme="{StaticResource CardRowDetail}" Text="{Binding BackgroundActivityText}" />
       </StackPanel>
     </Grid>
-    <Border Classes="header-card-divider" Margin="0,0,0,4" />
+    <Border Theme="{StaticResource CardDivider}" Margin="0,0,0,4" />
   </StackPanel>
   <ScrollViewer MaxHeight="{DynamicResource Size.RunningListHeight}"
                 HorizontalScrollBarVisibility="Disabled"
@@ -185,13 +185,13 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
   </ScrollViewer>
-  <TextBlock Classes="header-card-row-detail"
+  <TextBlock Theme="{StaticResource CardRowDetail}"
              Margin="10,4,10,8"
              Text="{Binding BackgroundActivityNotice}"
              IsVisible="{Binding HasBackgroundActivityNotice}" />
-  <Border Classes="header-card-divider" />
+  <Border Theme="{StaticResource CardDivider}" />
   <Button Name="StopBackgroundSession"
-          Classes="header-card-row danger"
+          Theme="{StaticResource CardRow}" Classes="danger"
           Command="{Binding StopGenerationCommand}"
           AutomationProperties.Name="{ui:Str Chat_StopSession}">
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -199,7 +199,8 @@
                          VerticalAlignment="Center"
                          Data="{x:Static sc:StrataIcons.StopCircle}"
                          Foreground="{DynamicResource Brush.DangerDefault}" />
-      <TextBlock Grid.Column="1" Classes="header-card-row-title" VerticalAlignment="Center"
+      <TextBlock Grid.Column="1" Theme="{StaticResource CardRowTitle}" VerticalAlignment="Center"
+                 Foreground="{DynamicResource Brush.DangerDefault}"
                  Text="{ui:Str Chat_StopSession}" />
     </Grid>
   </Button>

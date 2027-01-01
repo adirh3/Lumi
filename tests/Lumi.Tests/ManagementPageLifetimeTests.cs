@@ -12,6 +12,7 @@ using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
 using Lumi.Views.Controls;
+using Lumi.Views.Management;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -261,6 +262,40 @@ public sealed class ManagementPageLifetimeTests
     }
 
     [Fact]
+    public async Task DiscardingALumisChangesKeepsThePlaceInItsTools()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var main = CreateMain();
+            var window = Show(main);
+            try
+            {
+                main.SelectedNavIndex = 4;
+                SelectDetail(main, 4);
+                Pump(window);
+                var page = Page(window, "PageAgentsHost");
+                await ManagementPage.Find<ProgressiveItemsControl>(page, "LumiToolGroups")!.ShowThroughAsync(main.AgentsVM.ToolGroups[^1]);
+                window.UpdateLayout();
+                var scroll = ManagementPage.Find<ScrollViewer>(page, "LumiDetailScroll")!;
+                scroll.Offset = new Vector(0, scroll.Extent.Height);
+                var place = scroll.Offset.Y;
+                Assert.True(place > scroll.Viewport.Height);
+
+                main.AgentsVM.AvailableTools[^1].IsSelected = false;
+                Assert.True(main.AgentsVM.HasUnsavedChanges);
+                main.AgentsVM.DiscardChangesCommand.Execute(null);
+                Pump(window);
+
+                Assert.False(main.AgentsVM.HasUnsavedChanges);
+                Assert.True(main.AgentsVM.AvailableTools[^1].IsSelected);
+                Assert.Equal(place, scroll.Offset.Y);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReleasingTheJobEditorDoesNotChangeNumericOrTextBuffers()
     {
         using var session = HeadlessTestSession.Start();
@@ -461,7 +496,7 @@ public sealed class ManagementPageLifetimeTests
                 main.SelectedNavIndex = 2;
                 SelectDetail(main, 2);
                 Pump(window);
-                var scroll = Page(window, "PageProjectsHost").FindControl<ScrollViewer>("ProjectDetailScroll")!;
+                var scroll = ProjectScroll(window);
                 scroll.Offset = new Vector(0, 250);
                 Pump(window);
                 var offset = scroll.Offset.Y;
@@ -470,14 +505,132 @@ public sealed class ManagementPageLifetimeTests
                 Pump(window);
                 main.SelectedNavIndex = 2;
                 Pump(window);
-                Assert.InRange(Page(window, "PageProjectsHost").FindControl<ScrollViewer>("ProjectDetailScroll")!.Offset.Y,
+                Assert.InRange(ProjectScroll(window).Offset.Y,
                     offset - 1, offset + 1);
                 main.SelectedNavIndex = 0;
                 Pump(window);
                 main.ProjectsVM.SelectedProject = main.ProjectsVM.Projects[1];
                 main.SelectedNavIndex = 2;
                 Pump(window);
-                Assert.Equal(0, Page(window, "PageProjectsHost").FindControl<ScrollViewer>("ProjectDetailScroll")!.Offset.Y);
+                Assert.Equal(0, ProjectScroll(window).Offset.Y);
+
+                ProjectScroll(window).Offset = new Vector(0, 250);
+                Pump(window);
+                Assert.True(ProjectScroll(window).Offset.Y > 100);
+                main.ProjectsVM.SelectedProject = main.ProjectsVM.Projects[0];
+                Pump(window);
+                Assert.Equal(0, ProjectScroll(window).Offset.Y);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>A page's editor is more than half of its elements. A visit that opens nothing doesn't pay for it.</summary>
+    [Theory]
+    [InlineData(2, "PageProjectsHost", "ProjectDetail", "ProjectNameInput")]
+    [InlineData(3, "PageSkillsHost", "SkillDetail", "SkillNameInput")]
+    [InlineData(4, "PageAgentsHost", "LumiDetail", "LumiNameInput")]
+    [InlineData(5, "PageMemoriesHost", "MemoryDetail", "MemoryKeyInput")]
+    [InlineData(6, "PageMcpServersHost", "McpDetail", "McpNameInput")]
+    public async Task AnEditorIsBuiltWhenItFirstOpensAndThenKept(int index, string hostName, string detailName, string fieldName)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var main = CreateMain();
+            var window = Show(main);
+            try
+            {
+                main.SelectedNavIndex = index;
+                Pump(window);
+                var page = Page(window, hostName);
+                // Everything a page keeps for later: the editor, a plugin's read-only page, the project briefs.
+                Assert.All(page.GetVisualDescendants().OfType<OptionalPart>(), part => Assert.Null(part.Child));
+                var detail = page.FindControl<OptionalPart>(detailName)!;
+                Assert.False(detail.IsVisible);
+                Assert.Null(ManagementPage.Find<TextBox>(page, fieldName));
+
+                SelectDetail(main, index);
+                Pump(window);
+                Assert.True(detail.IsVisible);
+                var editor = detail.Child;
+                Assert.True(ManagementPage.Find<TextBox>(page, fieldName)!.IsEffectivelyVisible);
+
+                switch (index)
+                {
+                    case 2: main.ProjectsVM.CloseDetailCommand.Execute(null); break;
+                    case 3: main.SkillsVM.CloseDetailCommand.Execute(null); break;
+                    case 4: main.AgentsVM.CloseDetailCommand.Execute(null); break;
+                    case 5: main.MemoriesVM.CloseDetailCommand.Execute(null); break;
+                    case 6: main.McpServersVM.CloseDetailCommand.Execute(null); break;
+                }
+                Pump(window);
+                Assert.False(detail.IsVisible);
+                SelectDetail(main, index);
+                Pump(window);
+                Assert.Same(editor, detail.Child);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(2, "PageProjectsHost", "ProjectNameInput")]
+    [InlineData(3, "PageSkillsHost", "SkillNameInput")]
+    [InlineData(4, "PageAgentsHost", "LumiNameInput")]
+    public async Task ANewItemTakesTheKeyboardForItsNameAlsoWhenItsEditorIsNew(int index, string hostName, string fieldName)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var main = CreateMain();
+            var window = Show(main);
+            try
+            {
+                main.SelectedNavIndex = index;
+                Pump(window);
+                switch (index)
+                {
+                    case 2: main.ProjectsVM.NewProjectCommand.Execute(null); break;
+                    case 3: main.SkillsVM.NewSkillCommand.Execute(null); break;
+                    case 4: main.AgentsVM.NewAgentCommand.Execute(null); break;
+                }
+                Pump(window);
+                var name = ManagementPage.Find<TextBox>(Page(window, hostName), fieldName)!;
+                Assert.True(name.IsFocused);
+
+                // Saving without a name points at the field instead of doing nothing.
+                window.FocusManager.Focus(null);
+                Assert.False(name.IsFocused);
+                PressSave(Page(window, hostName));
+                Assert.True(name.IsFocused);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskingForAProjectsSandboxScrollsItsNewEditorThere()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var main = CreateMain();
+            var window = Show(main);
+            // Short enough that the section starts below the fold.
+            window.Height = 480;
+            try
+            {
+                main.ProjectsVM.OpenSandbox(main.ProjectsVM.Projects[0].Id);
+                main.SelectedNavIndex = 2;
+                Pump(window);
+                Assert.False(main.ProjectsVM.IsRevealingSandbox);
+                Assert.True(ProjectScroll(window).Offset.Y > 100);
+
+                main.ProjectsVM.CloseDetailCommand.Execute(null);
+                main.ProjectsVM.OpenSandbox(main.ProjectsVM.Projects[1].Id);
+                Pump(window);
+                Assert.True(ProjectScroll(window).Offset.Y > 100);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -537,6 +690,8 @@ public sealed class ManagementPageLifetimeTests
 
     private static ContentControl Host(MainWindow window, string name) => window.FindControl<ContentControl>(name)!;
     private static Control Page(MainWindow window, string hostName) => (Control)Host(window, hostName).Content!;
+    private static ScrollViewer ProjectScroll(MainWindow window)
+        => ManagementPage.Find<ScrollViewer>(Page(window, "PageProjectsHost"), "ProjectDetailScroll")!;
 
     private static void AddLibraryArtifacts(MainViewModel main)
     {

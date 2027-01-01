@@ -451,7 +451,6 @@ public sealed class MobileSpatialDisciplineTests
                     window.GetVisualDescendants()
                         .OfType<Button>(),
                     button =>
-                            button.Classes.Contains("chip-remove") &&
                             button.DataContext is PendingAttachment &&
                             button.IsVisible &&
                             button.IsEffectivelyVisible);

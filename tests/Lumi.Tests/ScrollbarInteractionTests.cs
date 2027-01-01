@@ -15,6 +15,26 @@ namespace Lumi.Tests;
 public sealed class ScrollbarInteractionTests
 {
     [Theory]
+    [InlineData(Orientation.Vertical, "SimpleVerticalScrollBarContextFlyout")]
+    [InlineData(Orientation.Horizontal, "SimpleHorizontalScrollBarContextFlyout")]
+    public async Task Bar_KeepsTheBaseThemesRightClickMenu(Orientation orientation, string menu)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var bar = new ScrollBar { Orientation = orientation, Maximum = 100, ViewportSize = 20 };
+            var window = new Window { Width = 200, Height = 200, Content = bar };
+            window.Show();
+            try
+            {
+                Assert.NotNull(bar.ContextFlyout);
+                Assert.Same(window.FindResource(menu), bar.ContextFlyout);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData(Orientation.Vertical, 20)]
     [InlineData(Orientation.Horizontal, 20)]
     [InlineData(Orientation.Vertical, 1)]

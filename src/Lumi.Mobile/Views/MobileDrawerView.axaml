@@ -285,7 +285,7 @@
               </MultiBinding>
             </Panel.IsVisible>
             <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #DrawerConnectionBanner.CornerRadius}" />
-            <Border x:Name="DrawerConnectionBanner" Classes="floating-banner" Padding="14,10">
+            <Border x:Name="DrawerConnectionBanner" Theme="{StaticResource FloatingBanner}" Padding="14,10">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <sc:StrataPulse IsVisible="{Binding !IsGatewaySignInRequired}"
                                 IsLive="False" Width="10" Height="10"
@@ -307,7 +307,7 @@
             </Border>
           </Panel>
           <Border x:Name="IncomingShareBanner" Grid.Row="4" Margin="0,8,0,0"
-                  Classes="floating-banner" Padding="14,10" IsVisible="{Binding HasPendingShare}">
+                  Theme="{StaticResource FloatingBanner}" Padding="14,10" IsVisible="{Binding HasPendingShare}">
             <StackPanel Spacing="6">
               <TextBlock Text="{loc:Str ChooseShareConversation}" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding PendingShareDescription}" Classes="supporting" TextWrapping="Wrap" />
@@ -322,14 +322,14 @@
 
     <!-- ═══ The conversations, as ONE surface under the floating header and footer ═══ -->
     <Border x:Name="DrawerContentSideInset" Padding="{Binding SafeAreaSides}">
-      <ScrollViewer x:Name="DrawerScroll" Classes="mobile-scroll hover-scroll" Padding="0,0,0,8"
+      <ScrollViewer x:Name="DrawerScroll" Classes="mobile-scroll scroll-fade" Padding="0,0,0,8"
                     HorizontalScrollBarVisibility="Disabled"
                     behaviors:ScrollEdgeChrome.Header="{Binding #DrawerHeaderChrome}"
                     behaviors:ScrollEdgeChrome.Footer="{Binding #DrawerFooterChrome}">
         <StackPanel x:Name="DrawerHistory">
         <ProgressBar IsIndeterminate="True" Height="2" Margin="14,4"
                      IsVisible="{Binding ChatList.ShowRefreshingBar}" />
-        <Border Classes="mobile-card" Margin="12,8"
+        <Border Background="Transparent" Margin="12,8"
                 IsVisible="{Binding ChatList.LoadErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
           <StackPanel Spacing="8">
             <TextBlock Text="{Binding ChatList.LoadErrorText}" Classes="supporting" />

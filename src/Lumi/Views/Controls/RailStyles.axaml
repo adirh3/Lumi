@@ -1,0 +1,113 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sa="using:StrataTheme.Animation">
+  <!-- What stands beside a hidden sidebar: the button that brings it back, and the places as a rail. The
+       window's own column (MainWindow) and the one of another computer's chats (RemoteChatHost) include it. -->
+
+  <!-- ── Sidebar collapse / expand toggle ── -->
+  <Style Selector="Button.sidebar-toggle">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.sidebar-toggle Panel#SidebarToggleGlyph">
+    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.sidebar-toggle:pointerover Panel#SidebarToggleGlyph">
+    <Setter Property="RenderTransform" Value="scale(1.08)" />
+  </Style>
+  <Style Selector="Button.sidebar-toggle:pressed Panel#SidebarToggleGlyph">
+    <Setter Property="RenderTransform" Value="scale(0.94)" />
+  </Style>
+  <Style Selector="Button.sidebar-toggle Border#SidebarToggleFrame">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.sidebar-toggle Border#SidebarTogglePanel">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Width" Duration="0:0:0.24" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <!-- Collapsed: the column inside the glyph narrows, as the sidebar does to its rail. -->
+  <Style Selector="Button.sidebar-toggle.collapsed Border#SidebarTogglePanel">
+    <Setter Property="Width" Value="4.4" />
+  </Style>
+  <Style Selector="Button.sidebar-toggle:pointerover Border#SidebarToggleFrame">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.sidebar-toggle:pointerover Border#SidebarTogglePanel">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- ── Collapsed icon rail: compact nav shortcuts shown when the sidebar is collapsed ── -->
+  <Style Selector="Button.rail-nav-icon">
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <!-- Names to the right of the rail, level with their place (the default offset drops a tip
+         20px, beside the next place down). -->
+    <Setter Property="ToolTip.Placement" Value="Right" />
+    <Setter Property="ToolTip.HorizontalOffset" Value="8" />
+    <Setter Property="ToolTip.VerticalOffset" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.rail-nav-icon /template/ Border#PART_Surface">
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
+        <sa:PremultipliedBrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.rail-nav-icon PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.rail-nav-icon:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
+  </Style>
+  <Style Selector="Button.rail-nav-icon:pointerover PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <!-- Same selection as the pill. Set on the surface so a hover can't wash it out. -->
+  <Style Selector="Button.rail-nav-icon.active /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGlowStrong}" />
+  </Style>
+  <Style Selector="Button.rail-nav-icon.active PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <StyleInclude Source="avares://Lumi/Views/Controls/PlaceIconStyles.axaml" />
+</Styles>

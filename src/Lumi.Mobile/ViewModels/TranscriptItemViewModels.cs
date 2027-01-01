@@ -1271,6 +1271,12 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     /// <summary>Makes a list the desired one, moving what it has rather than building it again.</summary>
     internal static void Synchronize<T>(ObservableCollection<T> target, IReadOnlyList<T> desired) where T : class
     {
+        // What left goes first. Otherwise everything below it moves up one by one, and a view builds what moves again:
+        // the whole answer, each time a step before it folds away.
+        for (var index = target.Count - 1; index >= 0; index--)
+            if (!desired.Contains(target[index]))
+                target.RemoveAt(index);
+
         for (var index = 0; index < desired.Count; index++)
         {
             if (index == target.Count)

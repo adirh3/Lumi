@@ -262,8 +262,8 @@
     <!-- ── Buttons in the palette ──
          The shared Strata button chrome (accent "aurora" line, drop shadow) makes palette rows and chips
          read as heavy buttons and overrides their hover brushes, so they opt out at the template level. -->
-    <Style Selector="Button.icon-button /template/ Border#PART_Aurora, Button.section-more /template/ Border#PART_Aurora, Button.search-chip /template/ Border#PART_Aurora, Button.search-result-item /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
+    <Style Selector="Button.icon-button, Button.section-more, Button.search-chip, Button.search-result-item">
+      <Setter Property="Template" Value="{StaticResource StrataFlatButton}" />
     </Style>
     <Style Selector="Button.icon-button /template/ Border#PART_Surface, Button.section-more /template/ Border#PART_Surface, Button.search-result-item /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="none" />

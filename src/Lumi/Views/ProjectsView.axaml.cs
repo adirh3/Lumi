@@ -19,8 +19,6 @@ public partial class ProjectsView : UserControl
     public ProjectsView()
     {
         InitializeComponent();
-        if (this.FindControl<TextBlock>("ProjectSaveHint") is { } hint)
-            hint.Text = ManagementPage.SaveHint;
         ManagementPage.ResetScrollOn(this, "ProjectDetailScroll", nameof(ProjectsViewModel.SelectedProject));
         ManagementPage.FocusNameWhenNew(this, "ProjectNameInput", nameof(ProjectsViewModel.IsNewProject),
             static dc => dc is ProjectsViewModel { IsNewProject: true });
@@ -59,7 +57,7 @@ public partial class ProjectsView : UserControl
             if (!viewModel.IsRevealingSandbox)
                 return;
             viewModel.IsRevealingSandbox = false;
-            this.FindControl<Control>("ProjectSandboxPanel")?.BringIntoView();
+            ManagementPage.Find<Control>(this, "ProjectSandboxPanel")?.BringIntoView();
         }, DispatcherPriority.Background);
     }
 

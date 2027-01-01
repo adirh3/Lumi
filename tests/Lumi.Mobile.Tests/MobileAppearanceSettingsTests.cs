@@ -1,9 +1,11 @@
 using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -384,6 +386,83 @@ public sealed class MobileAppearanceSettingsTests
         Assert.True(Required<Grid>(settings, "SettingsListPane").IsEffectivelyVisible);
         Assert.True(Required<Grid>(settings, "SettingsDetailPane").IsEffectivelyVisible);
         Assert.Equal(8, Assert.IsType<UniformGrid>(Required<ItemsControl>(settings, "AccentSwatches").ItemsPanelRoot).Columns);
+    });
+
+    /// <summary>
+    /// Opening Settings used to build all five pages behind its list, which the web app waited more than half a second for.
+    /// </summary>
+    [Fact]
+    public Task SettingsBuildsAPageOnlyOnceItIsOpened() => RunUiAsync(412, 850, async (shell, view, window) =>
+    {
+        shell.ShowPageCommand.Execute("Settings");
+        await SettleAsync(window);
+        var content = Required<MobileSettingsView>(view, "SettingsPage").FindControl<StackPanel>("SettingsDetailContent")!;
+        string[] Built() => [.. content.GetLogicalDescendants().OfType<StackPanel>().Select(page => page.Name).OfType<string>()
+            .Where(name => name is "AppearanceSettings" or "ConnectionSettings" or "NotificationSettings"
+                or "ChatDefaultsSettings" or "AboutSettings")];
+        Assert.Empty(Built());
+
+        Tap(window, Required<Button>(view, "SettingsAppearanceRow"));
+        await SettleAsync(window);
+        Assert.Equal(["AppearanceSettings"], Built());
+        // The look a page needs comes with it, and stays off a control elsewhere in Settings that shares a name with it.
+        Assert.Equal(96, Required<Button>(view, "ThemeDarkButton").GetVisualDescendants().OfType<Border>()
+            .Single(border => border.Classes.Contains("theme-frame")).Height);
+        var stranger = new Border { Classes = { "theme-frame" } };
+        content.Children.Add(stranger);
+        Pump(window);
+        Assert.True(double.IsNaN(stranger.Height));
+        content.Children.Remove(stranger);
+        var theme = Required<Button>(view, "ThemeDarkButton");
+
+        Tap(window, Required<Button>(view, "SettingsBackButton"));
+        await SettleAsync(window);
+        Assert.False(theme.IsEffectivelyVisible);
+        Tap(window, Required<Button>(view, "SettingsConnectionRow"));
+        await SettleAsync(window);
+        Assert.Equal(["AppearanceSettings", "ConnectionSettings"], Built());
+        Assert.True(Required<StackPanel>(view, "ConnectionSettings").IsEffectivelyVisible);
+        Assert.False(theme.IsEffectivelyVisible);
+
+        // A page seen before comes back as it was left.
+        shell.OpenSettingsSectionCommand.Execute("Appearance");
+        await SettleAsync(window);
+        Assert.Same(theme, Required<Button>(view, "ThemeDarkButton"));
+        Assert.True(theme.IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public Task SettingsPagesKeepTheirOwnColors() => RunUiAsync(412, 850, async (shell, view, window) =>
+    {
+        shell.ShowPageCommand.Execute("Settings");
+        shell.OpenSettingsSectionCommand.Execute("Connection");
+        await SettleAsync(window);
+        AssertColor("Brush.Hue.Connector", HeroIcon("ConnectionHero"));
+        AssertColor("Brush.TextPrimary", Required<TextBlock>(view, "StoredChatsSummary"));
+        AssertColor("Brush.DangerDefault", Required<Button>(view, "ForgetButton"));
+
+        shell.OpenSettingsSectionCommand.Execute("Notifications");
+        await SettleAsync(window);
+        AssertColor("Brush.Hue.Notification", HeroIcon("NotificationsHero"));
+
+        PathIcon HeroIcon(string card) => Required<Border>(view, card).GetVisualDescendants().OfType<Border>()
+            .Single(tile => tile.Classes.Contains("hero-tile")).GetVisualDescendants().OfType<PathIcon>().Single();
+        void AssertColor(string key, Control control)
+        {
+            Assert.True(view.TryFindResource(key, view.ActualThemeVariant, out var color));
+            Assert.Same(color, control.GetValue(TextElement.ForegroundProperty));
+        }
+    });
+
+    [Fact]
+    public Task WideSettingsBuildsOnlyThePageBesideItsList() => RunUiAsync(984, 1092, async (shell, view, window) =>
+    {
+        shell.ShowPageCommand.Execute("Settings");
+        await SettleAsync(window);
+        var content = Required<StackPanel>(view, "SettingsDetailContent");
+        Assert.True(Required<StackPanel>(content, "AppearanceSettings").IsEffectivelyVisible);
+        Assert.DoesNotContain(content.GetLogicalDescendants().OfType<Control>(), control =>
+            control.Name is "ConnectionSettings" or "NotificationSettings" or "ChatDefaultsSettings" or "AboutSettings");
     });
 
     private static List<Button> Buttons(ItemsControl items) =>

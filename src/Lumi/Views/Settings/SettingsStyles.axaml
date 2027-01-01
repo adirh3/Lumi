@@ -2,19 +2,22 @@
   Settings' design language: the management pages' (ManagementStyles.axaml) sections, insets and
   setting rows, applied to Strata's StrataSettingGroup and StrataSetting so search, the "modified"
   revert and highlight behaviour keep working. Scoped to the Settings page; Strata's own look stays
-  untouched elsewhere (Jobs, the phone app).
+  untouched elsewhere (Jobs, the phone app). Its surfaces are themes in SettingsThemes.axaml, as the
+  management pages' are; ManagementStyles.axaml says what belongs where.
 -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sa="using:StrataTheme.Animation"
         xmlns:sc="using:StrataTheme.Controls"
         xmlns:st="using:Lumi.Views.Settings"
-        xmlns:loc="using:Lumi.Localization">
+        xmlns:loc="using:Lumi.Localization"
+        xmlns:mgmt="using:Lumi.Views.Management">
 
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://Lumi/Views/Settings/SettingsResources.axaml" />
+        <ResourceInclude Source="avares://Lumi/Views/Settings/SettingsThemes.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Styles.Resources>
@@ -30,92 +33,60 @@
   <Style Selector="Grid.st-header">
     <Setter Property="Margin" Value="0,0,0,4" />
   </Style>
-  <Style Selector="Border.st-header-tile">
+  <Style Selector="mgmt|Tile.st-header-tile">
     <Setter Property="Width" Value="48" />
     <Setter Property="Height" Value="48" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="Margin" Value="0,0,16,0" />
-    <Setter Property="VerticalAlignment" Value="Top" />
   </Style>
-  <Style Selector="Border.st-header-tile PathIcon">
+  <Style Selector="mgmt|Tile.st-header-tile PathIcon">
     <Setter Property="Width" Value="21" />
     <Setter Property="Height" Value="21" />
-    <Setter Property="HorizontalAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <!-- Search shows every page at once; its headers then read as dividers between results. -->
-  <Style Selector="StackPanel.st-page.searching Border.st-header-tile">
+  <Style Selector="StackPanel.st-page.searching > Grid > mgmt|Tile">
     <Setter Property="Width" Value="32" />
     <Setter Property="Height" Value="32" />
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Margin" Value="0,0,12,0" />
   </Style>
-  <Style Selector="StackPanel.st-page.searching Border.st-header-tile PathIcon">
+  <Style Selector="StackPanel.st-page.searching > Grid > mgmt|Tile PathIcon">
     <Setter Property="Width" Value="15" />
     <Setter Property="Height" Value="15" />
   </Style>
-  <Style Selector="StackPanel.st-page.searching TextBlock.mg-page-title">
+  <Style Selector="StackPanel.st-page.searching > Grid > StackPanel > TextBlock.mg-page-title">
     <Setter Property="FontSize" Value="17" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="StackPanel.st-page.searching Grid.st-header">
+  <Style Selector="StackPanel.st-page.searching > Grid.st-header">
     <Setter Property="Margin" Value="0,10,0,0" />
-  </Style>
-
-  <!-- The accent washes the top of every page, so a new accent shows at once. -->
-  <Style Selector="Border.st-wash">
-    <Setter Property="Height" Value="240" />
-    <Setter Property="VerticalAlignment" Value="Top" />
-    <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-    <Setter Property="Opacity" Value="0.07" />
-    <Setter Property="OpacityMask">
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Offset="0" Color="#FF000000" />
-        <GradientStop Offset="1" Color="#00000000" />
-      </LinearGradientBrush>
-    </Setter>
   </Style>
 
   <!-- ══════════════════════════ Cards (StrataSettingGroup) ══════════════════════════ -->
   <Style Selector="sc|StrataSettingGroup">
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Name="PART_GroupCard" Classes="st-card">
+        <Border Name="PART_GroupCard" Theme="{StaticResource St.Card}">
           <StackPanel Spacing="14">
             <DockPanel Name="PART_HeaderSection"
                        IsVisible="{TemplateBinding Header, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-              <Border DockPanel.Dock="Left" Classes="mg-section-icon"
-                      IsVisible="{TemplateBinding (st:SettingsChrome.Icon), Converter={x:Static ObjectConverters.IsNotNull}}">
+              <mgmt:Tile DockPanel.Dock="Left" Classes="section"
+                         IsVisible="{TemplateBinding (st:SettingsChrome.Icon), Converter={x:Static ObjectConverters.IsNotNull}}">
                 <PathIcon Data="{TemplateBinding (st:SettingsChrome.Icon)}" />
-              </Border>
+              </mgmt:Tile>
               <StackPanel Spacing="1" VerticalAlignment="Center">
                 <TextBlock Classes="mg-section-title" Text="{TemplateBinding Header}" />
                 <TextBlock Classes="mg-section-caption" Text="{TemplateBinding Description}"
                            IsVisible="{TemplateBinding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </DockPanel>
-            <Border Name="PART_Rows" Classes="st-rows">
+            <Border Name="PART_Rows" Theme="{StaticResource St.Rows}">
               <ItemsPresenter />
             </Border>
           </StackPanel>
         </Border>
       </ControlTemplate>
     </Setter>
-  </Style>
-  <Style Selector="Border.st-card">
-    <Setter Property="Background" Value="{DynamicResource Mg.SectionBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="14" />
-    <Setter Property="Padding" Value="18,16,18,18" />
-  </Style>
-  <Style Selector="Border.st-rows">
-    <Setter Property="Background" Value="{DynamicResource Mg.CodeBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="ClipToBounds" Value="True" />
   </Style>
   <!-- Cards whose content brings its own surfaces (AI accounts, BYOK) skip the inset. -->
   <Style Selector="sc|StrataSettingGroup.plain /template/ Border#PART_Rows">
@@ -126,10 +97,10 @@
   <Style Selector="sc|StrataSettingGroup.danger /template/ Border#PART_GroupCard">
     <Setter Property="BorderBrush" Value="{DynamicResource St.DangerBorder}" />
   </Style>
-  <Style Selector="sc|StrataSettingGroup.danger /template/ Border.mg-section-icon">
+  <Style Selector="sc|StrataSettingGroup.danger /template/ mgmt|Tile">
     <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
   </Style>
-  <Style Selector="sc|StrataSettingGroup.danger /template/ Border.mg-section-icon PathIcon">
+  <Style Selector="sc|StrataSettingGroup.danger /template/ mgmt|Tile PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
   </Style>
   <!-- Free text inside a card (notes under rows). -->
@@ -147,10 +118,10 @@
     <Setter Property="Template">
       <ControlTemplate>
         <StackPanel>
-          <Border Name="PART_Separator" Classes="st-row-divider" IsVisible="{TemplateBinding ShowSeparator}" />
-          <Border Name="PART_RowBorder" Classes="st-row">
+          <Border Name="PART_Separator" Theme="{StaticResource St.RowDivider}" IsVisible="{TemplateBinding ShowSeparator}" />
+          <Border Name="PART_RowBorder" Theme="{StaticResource St.Row}">
             <Grid Name="PART_Row" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" MinHeight="34">
-              <Border Name="PART_HighlightBar" Classes="st-row-highlight" Grid.Column="0">
+              <Border Name="PART_HighlightBar" Theme="{StaticResource St.RowHighlight}" Grid.Column="0">
                 <Border.Transitions>
                   <Transitions>
                     <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut" />
@@ -192,28 +163,6 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Border.st-row">
-    <Setter Property="Padding" Value="16,12" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Border.st-row-divider">
-    <Setter Property="Height" Value="1" />
-    <Setter Property="Margin" Value="16,0" />
-    <Setter Property="Background" Value="{DynamicResource Mg.Divider}" />
-  </Style>
-  <!-- The search mark sits in the row's padding, so labels never move. -->
-  <Style Selector="Border.st-row-highlight">
-    <Setter Property="Width" Value="3" />
-    <Setter Property="CornerRadius" Value="2" />
-    <Setter Property="Margin" Value="-10,2,7,2" />
-    <Setter Property="Opacity" Value="0" />
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
   <Style Selector="StackPanel.st-row-labels">
     <Setter Property="Spacing" Value="2" />
     <Setter Property="Margin" Value="0,0,16,0" />
@@ -242,7 +191,7 @@
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Button.st-revert PathIcon">
+  <Style Selector="Button.st-revert > PathIcon">
     <Setter Property="Width" Value="10" />
     <Setter Property="Height" Value="10" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
@@ -279,19 +228,19 @@
     <Setter Property="Template">
       <ControlTemplate>
         <StackPanel>
-          <Border Name="PART_Separator" Classes="st-row-divider" IsVisible="{TemplateBinding ShowSeparator}" />
-          <Border Name="PART_RowBorder" Classes="st-row">
+          <Border Name="PART_Separator" Theme="{StaticResource St.RowDivider}" IsVisible="{TemplateBinding ShowSeparator}" />
+          <Border Name="PART_RowBorder" Theme="{StaticResource St.Row}">
             <Grid Name="PART_Row" ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto">
-              <Border Name="PART_HighlightBar" Classes="st-row-highlight" Grid.RowSpan="2">
+              <Border Name="PART_HighlightBar" Theme="{StaticResource St.RowHighlight}" Grid.RowSpan="2">
                 <Border.Transitions>
                   <Transitions>
                     <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut" />
                   </Transitions>
                 </Border.Transitions>
               </Border>
-              <Border Name="PART_FeatureTile" Grid.Column="1" Grid.RowSpan="2" Classes="st-feature-tile">
+              <mgmt:Tile Name="PART_FeatureTile" Grid.Column="1" Grid.RowSpan="2" Classes="st-feature-tile">
                 <sc:StrataLineIcon Data="{TemplateBinding (st:SettingsChrome.Icon)}" />
-              </Border>
+              </mgmt:Tile>
               <StackPanel Name="PART_Labels" Grid.Column="2" Classes="st-row-labels">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <TextBlock Name="PART_HeaderText" Classes="st-row-title" Text="{TemplateBinding Header}">
@@ -335,22 +284,17 @@
   <Style Selector="sc|StrataSetting.ai-feature:pointerover /template/ Border#PART_RowBorder">
     <Setter Property="Background" Value="Transparent" />
   </Style>
-  <Style Selector="Border.st-feature-tile">
+  <Style Selector="mgmt|Tile.st-feature-tile">
     <Setter Property="Width" Value="36" />
     <Setter Property="Height" Value="36" />
-    <Setter Property="CornerRadius" Value="11" />
     <Setter Property="Margin" Value="0,0,14,0" />
-    <Setter Property="VerticalAlignment" Value="Top" />
-    <Setter Property="Background" Value="{DynamicResource Mg.TileBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.TileBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Transitions">
       <Transitions>
         <DoubleTransition Property="Opacity" Duration="0:0:0.2" />
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Border.st-feature-tile sc|StrataLineIcon">
+  <Style Selector="mgmt|Tile.st-feature-tile sc|StrataLineIcon">
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
     <Setter Property="StrokeThickness" Value="1.8" />
@@ -359,7 +303,7 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <!-- A feature that's off quiets its glyph and its facts; its switch says why. -->
-  <Style Selector="sc|StrataSetting.ai-feature.off /template/ Border#PART_FeatureTile">
+  <Style Selector="sc|StrataSetting.ai-feature.off /template/ mgmt|Tile#PART_FeatureTile">
     <Setter Property="Opacity" Value="0.45" />
   </Style>
   <Style Selector="sc|StrataSetting.ai-feature /template/ ContentPresenter#PART_Details">
@@ -374,16 +318,16 @@
   </Style>
   <!-- A fact about a feature: when it runs, what it reads, where it runs. Its words wrap inside the chip
        when the row is narrow, so the radius suits one line or two. -->
-  <Style Selector="Border.st-fact">
+  <Style Selector="mgmt|Chip.st-fact">
     <Setter Property="Padding" Value="8,3,10,4" />
     <Setter Property="CornerRadius" Value="10" />
   </Style>
-  <Style Selector="Border.st-fact TextBlock">
+  <Style Selector="mgmt|Chip.st-fact TextBlock">
     <Setter Property="MaxWidth" Value="360" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="TextTrimming" Value="None" />
   </Style>
-  <Style Selector="Border.st-fact sc|StrataLineIcon">
+  <Style Selector="mgmt|Chip.st-fact sc|StrataLineIcon">
     <Setter Property="Width" Value="12" />
     <Setter Property="Height" Value="12" />
     <Setter Property="StrokeThickness" Value="2" />
@@ -391,24 +335,24 @@
     <Setter Property="VerticalAlignment" Value="Top" />
     <Setter Property="Margin" Value="0,2,5,0" />
   </Style>
-  <Style Selector="Border.st-fact.warning sc|StrataLineIcon">
+  <Style Selector="mgmt|Chip.st-fact.warning sc|StrataLineIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
   </Style>
-  <Style Selector="Border.st-fact.success sc|StrataLineIcon">
+  <Style Selector="mgmt|Chip.st-fact.success sc|StrataLineIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
   </Style>
-  <Style Selector="Border.st-fact.accent sc|StrataLineIcon">
+  <Style Selector="mgmt|Chip.st-fact.accent sc|StrataLineIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
   <!-- AI Features' summary: Lumi's sparkles, which go quiet when nothing runs on its own. -->
-  <Style Selector="Border.st-ai-orb">
+  <Style Selector="mgmt|Tile.st-ai-orb">
     <Setter Property="Transitions">
       <Transitions>
         <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Border.st-ai-orb.off">
+  <Style Selector="mgmt|Tile.st-ai-orb.off">
     <Setter Property="Opacity" Value="0.35" />
   </Style>
 
@@ -466,61 +410,37 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <!-- The frame clips the picture to its rounded corners; the outline is drawn over the picture, so
-       the picture's square corners never paint over it. -->
-  <Style Selector="Button.st-theme Border.st-theme-frame">
-    <Setter Property="Height" Value="84" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="2" />
-    <Setter Property="ClipToBounds" Value="True" />
-    <Setter Property="RenderTransform" Value="translateY(0)" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.st-theme:pointerover Border.st-theme-frame">
+  <!-- Around the picture its frame (St.ThemeFrame), over it the outline (St.ThemeOutline). -->
+  <Style Selector="Button.st-theme:pointerover > StackPanel > Border">
     <Setter Property="RenderTransform" Value="translateY(-2px)" />
   </Style>
-  <Style Selector="Button.st-theme Border.st-theme-outline">
-    <Setter Property="Margin" Value="-2" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.st-theme:pointerover Border.st-theme-outline">
+  <Style Selector="Button.st-theme:pointerover > StackPanel > Border > Panel > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorderHover}" />
   </Style>
-  <Style Selector="Button.st-theme.selected Border.st-theme-outline, Button.st-theme.selected:pointerover Border.st-theme-outline">
+  <Style Selector="Button.st-theme.selected > StackPanel > Border > Panel > Border,
+                   Button.st-theme.selected:pointerover > StackPanel > Border > Panel > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
-  <Style Selector="Button.st-theme:focus-visible Border.st-theme-outline">
+  <Style Selector="Button.st-theme:focus-visible > StackPanel > Border > Panel > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
   </Style>
-  <Style Selector="Button.st-theme TextBlock.st-choice-label">
+  <Style Selector="TextBlock.st-choice-label">
     <Setter Property="FontSize" Value="12.5" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Button.st-theme.selected TextBlock.st-choice-label">
+  <Style Selector="Button.st-theme.selected > StackPanel > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="Border.st-check-badge">
+  <Style Selector="mgmt|Tile.st-check-badge">
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
     <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="HorizontalAlignment" Value="Right" />
-    <Setter Property="VerticalAlignment" Value="Top" />
     <Setter Property="Margin" Value="0,6,6,0" />
     <Setter Property="Opacity" Value="0" />
     <Setter Property="RenderTransform" Value="scale(0.4)" />
@@ -531,12 +451,12 @@
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Border.st-check-badge PathIcon">
+  <Style Selector="mgmt|Tile.st-check-badge PathIcon">
     <Setter Property="Width" Value="10" />
     <Setter Property="Height" Value="10" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
   </Style>
-  <Style Selector="Button.selected Border.st-check-badge">
+  <Style Selector="Button.selected mgmt|Tile.st-check-badge">
     <Setter Property="Opacity" Value="1" />
     <Setter Property="RenderTransform" Value="scale(1)" />
   </Style>
@@ -555,36 +475,22 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.st-swatch Border.st-swatch-ring">
-    <Setter Property="Width" Value="38" />
-    <Setter Property="Height" Value="38" />
-    <Setter Property="CornerRadius" Value="19" />
-    <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="RenderTransform" Value="scale(1)" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="BackEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.st-swatch:pointerover Border.st-swatch-ring">
+  <Style Selector="Button.st-swatch:pointerover > StackPanel > Border">
     <Setter Property="RenderTransform" Value="scale(1.08)" />
   </Style>
-  <Style Selector="Button.st-swatch.selected Border.st-swatch-ring">
+  <Style Selector="Button.st-swatch.selected > StackPanel > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
-  <Style Selector="Button.st-swatch:focus-visible Border.st-swatch-ring">
+  <Style Selector="Button.st-swatch:focus-visible > StackPanel > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
   </Style>
-  <Style Selector="Button.st-swatch Ellipse.st-swatch-dot">
+  <Style Selector="Ellipse.st-swatch-dot">
     <Setter Property="Width" Value="28" />
     <Setter Property="Height" Value="28" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Button.st-swatch PathIcon.st-swatch-check">
+  <Style Selector="Button.st-swatch > StackPanel > Border > Panel > PathIcon">
     <Setter Property="Width" Value="12" />
     <Setter Property="Height" Value="12" />
     <Setter Property="Foreground" Value="White" />
@@ -597,7 +503,7 @@
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Button.st-swatch.selected PathIcon.st-swatch-check">
+  <Style Selector="Button.st-swatch.selected > StackPanel > Border > Panel > PathIcon">
     <Setter Property="Opacity" Value="1" />
     <Setter Property="RenderTransform" Value="scale(1)" />
   </Style>
@@ -606,7 +512,7 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Button.st-swatch.selected TextBlock.st-swatch-name">
+  <Style Selector="Button.st-swatch.selected > StackPanel > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     <Setter Property="FontWeight" Value="Medium" />
   </Style>
@@ -631,122 +537,72 @@
       </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.st-option Border.st-option-frame">
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="BorderThickness" Value="1.5" />
-    <Setter Property="Padding" Value="13,11" />
-    <Setter Property="Background" Value="{DynamicResource Mg.CardBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.st-option:pointerover Border.st-option-frame">
+  <Style Selector="Button.st-option:pointerover > Border">
     <Setter Property="Background" Value="{DynamicResource Mg.CardBackgroundHover}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorderHover}" />
   </Style>
-  <Style Selector="Button.st-option.selected Border.st-option-frame, Button.st-option.selected:pointerover Border.st-option-frame">
+  <Style Selector="Button.st-option.selected > Border, Button.st-option.selected:pointerover > Border">
     <Setter Property="Background" Value="{DynamicResource Mg.SelectedBackground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
-  <Style Selector="Button.st-option:focus-visible Border.st-option-frame">
+  <Style Selector="Button.st-option:focus-visible > Border">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
   </Style>
-  <Style Selector="Button.st-option TextBlock.st-option-title">
+  <Style Selector="TextBlock.st-option-title">
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
-  <Style Selector="Button.st-option TextBlock.st-option-text">
+  <Style Selector="TextBlock.st-option-text">
     <Setter Property="FontSize" Value="11.5" />
     <Setter Property="LineHeight" Value="16" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
-  <Style Selector="Button.st-option Border.st-check-badge">
+  <Style Selector="Button.st-option mgmt|Tile.st-check-badge">
     <Setter Property="Width" Value="16" />
     <Setter Property="Height" Value="16" />
     <Setter Property="CornerRadius" Value="8" />
   </Style>
 
   <!-- ══════════════════════════ Live preview ══════════════════════════ -->
-  <Style Selector="Border.st-preview">
-    <Setter Property="Height" Value="196" />
-    <Setter Property="CornerRadius" Value="16" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="Background" Value="{DynamicResource Brush.Background}" />
-    <Setter Property="ClipToBounds" Value="True" />
-    <Setter Property="BoxShadow" Value="0 10 30 -18 #66000000" />
-  </Style>
-  <Style Selector="Border.st-preview-line">
-    <Setter Property="Height" Value="7" />
-    <Setter Property="CornerRadius" Value="4" />
-    <Setter Property="Background" Value="{DynamicResource Brush.TextPrimary}" />
-    <Setter Property="Opacity" Value="0.1" />
-    <Setter Property="HorizontalAlignment" Value="Left" />
-  </Style>
   <Style Selector="TextBlock.st-preview-text">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="LineHeight" Value="17" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
-  <Style Selector="Border.st-preview-label">
-    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+  <Style Selector="mgmt|Chip.st-preview-label">
     <Setter Property="Padding" Value="8,2,9,3" />
     <Setter Property="Background" Value="{DynamicResource Mg.FloatBackground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="HorizontalAlignment" Value="Left" />
     <Setter Property="VerticalAlignment" Value="Bottom" />
     <Setter Property="Margin" Value="14,0,0,14" />
   </Style>
-  <Style Selector="Border.st-preview-label TextBlock">
+  <Style Selector="mgmt|Chip.st-preview-label TextBlock">
     <Setter Property="FontSize" Value="10.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="LetterSpacing" Value="0.4" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
 
-  <!-- ══════════════════════════ Heroes (Profile, About) ══════════════════════════ -->
-  <Style Selector="Border.st-hero">
-    <Setter Property="CornerRadius" Value="16" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
-    <Setter Property="Background" Value="{DynamicResource Mg.SectionBackground}" />
-    <Setter Property="ClipToBounds" Value="True" />
-  </Style>
-  <Style Selector="Border.st-hero-glow">
-    <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-    <Setter Property="Opacity" Value="0.12" />
-    <Setter Property="OpacityMask">
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-        <GradientStop Offset="0" Color="#FF000000" />
-        <GradientStop Offset="0.7" Color="#00000000" />
-      </LinearGradientBrush>
-    </Setter>
-  </Style>
-  <Style Selector="Border.st-avatar">
+  <!-- ══════════════════════════ Heroes (Profile, AI Features, About) ══════════════════════════ -->
+  <Style Selector="mgmt|Tile.st-avatar">
     <Setter Property="Width" Value="64" />
     <Setter Property="Height" Value="64" />
     <Setter Property="CornerRadius" Value="32" />
     <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BoxShadow" Value="0 8 22 -10 #80000000" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Border.st-avatar TextBlock">
+  <Style Selector="mgmt|Tile.st-avatar TextBlock">
     <Setter Property="FontSize" Value="26" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-    <Setter Property="HorizontalAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Border.st-avatar PathIcon">
+  <Style Selector="mgmt|Tile.st-avatar PathIcon">
     <Setter Property="Width" Value="26" />
     <Setter Property="Height" Value="26" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
@@ -765,15 +621,15 @@
   </Style>
 
   <!-- ══════════════════════════ Keyboard shortcuts ══════════════════════════ -->
-  <Style Selector="Border.st-keycap">
+  <Style Selector="mgmt|Chip.st-keycap">
     <Setter Property="MinWidth" Value="24" />
     <Setter Property="Padding" Value="7,2,7,3" />
     <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Background" Value="{DynamicResource Mg.TileBackground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Mg.TileBorder}" />
     <Setter Property="BorderThickness" Value="1,1,1,2" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
   </Style>
-  <Style Selector="Border.st-keycap TextBlock">
+  <Style Selector="mgmt|Chip.st-keycap TextBlock">
     <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
     <Setter Property="FontSize" Value="11.5" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -781,10 +637,11 @@
   </Style>
 
   <!-- ══════════════════════════ Buttons ══════════════════════════ -->
-  <Style Selector="Button.st-danger-button TextBlock">
+  <Style Selector="Button.st-danger-button > TextBlock,
+                   Button.st-danger-button > :is(Panel) > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
   </Style>
-  <Style Selector="Button.st-danger-button PathIcon">
+  <Style Selector="Button.st-danger-button > :is(Panel) > PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
   </Style>
 </Styles>

@@ -9,6 +9,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:sc="using:StrataTheme.Controls"
+             xmlns:layout="using:Lumi.Mobile.Layout"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:remote="using:Lumi.Remote.Protocol"
@@ -347,9 +348,9 @@
               </MultiBinding>
             </Button.IsVisible>
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-              <Border Classes="row-tile">
+              <layout:RowTile>
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Stop}" Foreground="{DynamicResource Brush.DangerDefault}" />
-              </Border>
+              </layout:RowTile>
               <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardStop}" VerticalAlignment="Center" />
             </Grid>
           </Button>

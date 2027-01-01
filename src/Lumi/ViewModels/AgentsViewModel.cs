@@ -463,22 +463,33 @@ public partial class AgentsViewModel : ObservableObject
 
     private void RefreshAvailableTools(LumiAgent? agent)
     {
-        AvailableTools.Clear();
         var toolNames = agent?.ToolNames ?? [];
         var runtimeToolNames = ToolDisplayHelper.ToRuntimeToolNames(toolNames);
         var hasRestrictions = agent?.HasToolRestrictions == true;
+        bool IsAssigned(string name) => !hasRestrictions || runtimeToolNames.Contains(name);
+
+        // Every Lumi chooses from the same tools, so their list stays. Filled again, it would be short until its groups
+        // are built again, and the page would lose its place.
+        if (AvailableTools.Count > 0)
+        {
+            var wasSyncing = _syncingEditor;
+            _syncingEditor = true;
+            foreach (var tool in AvailableTools)
+                tool.IsSelected = IsAssigned(tool.ToolName);
+            _syncingEditor = wasSyncing;
+            return;
+        }
+
         foreach (var (name, displayNameKey, group, descriptionKey) in KnownTools)
         {
             // Use the same browser availability policy as session registration and Settings.
             if (!IsToolGroupAvailable(group))
                 continue;
-            var isAssigned = !hasRestrictions || runtimeToolNames.Contains(name);
-            var toggle = new ToolToggle(name, Loc.Get(displayNameKey), group, Loc.Get(descriptionKey), isAssigned);
+            var toggle = new ToolToggle(name, Loc.Get(displayNameKey), group, Loc.Get(descriptionKey), IsAssigned(name));
             toggle.PropertyChanged += OnToggleChanged;
             AvailableTools.Add(toggle);
         }
 
-        ToolGroups.Clear();
         foreach (var group in AvailableTools.GroupBy(static tool => tool.Group))
             ToolGroups.Add(new ToolGroup(group.Key, DescribeToolGroup(group.Key), group.ToList()));
     }

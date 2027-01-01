@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -1162,12 +1163,14 @@ public sealed class NavigationBarTests
                     Button Place(string name) => window.FindControl<Button>(name)!;
                     static void Hover(Button place, bool on) => ((IPseudoClasses)place.Classes).Set(":pointerover", on);
 
-                    // The pose a motion ends in (the style's value), not the transition's current frame.
+                    // The pose a motion ends in (the style's value, not the transition's current frame), and that the icon
+                    // travels there: rules that color the icons must not replace the transition that moves them.
                     static void AssertPose(Button place, string iconClass, string pose)
                     {
                         var icon = place.GetLogicalDescendants().OfType<PathIcon>().Single(i => i.Classes.Contains(iconClass));
                         var transform = Assert.IsType<TransformOperations>(icon.GetBaseValue(Visual.RenderTransformProperty).GetValueOrDefault());
                         Assert.Equal(TransformOperations.Parse(pose).Operations, transform.Operations);
+                        Assert.Contains(icon.Transitions!, transition => transition is TransformOperationsTransition);
                     }
 
                     foreach (var (bar, rail, icon, rest, hovered) in motions)
@@ -1195,6 +1198,8 @@ public sealed class NavigationBarTests
                         var layers = Place(name).GetLogicalDescendants().OfType<PathIcon>().ToArray();
                         Assert.Equal(3, layers.Length);
                         Assert.All(layers, layer => Assert.Equal(new Rect(3, 4, 18, 16), layer.Data!.Bounds));
+                        // The bar dims the glyph as a whole: dimmed layers would show darker where a knob overlaps its track.
+                        Assert.All(layers, layer => Assert.Equal(1, layer.Opacity));
                     }
 
                     // Hover must animate the shared glass, not leave the frost behind the scaled pill.
@@ -1350,7 +1355,7 @@ public sealed class NavigationBarTests
                     await Settle();
                     Assert.Equal(2, vm.SelectedNavIndex);
                     Assert.Same(project, vm.ProjectsVM.SelectedProject);
-                    Assert.True(Named<Panel>("ProjectDetail").IsVisible);
+                    Assert.True(Named<Control>("ProjectDetail").IsVisible);
                     Assert.DoesNotContain("open", switcher.Classes);
                     AssertLit("NavCustomize");
 

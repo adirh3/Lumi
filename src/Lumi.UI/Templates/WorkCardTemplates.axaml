@@ -7,7 +7,8 @@
                x:Class="Lumi.UI.WorkCardTemplates">
     <!-- ── Reasoning block ──────────────────────────── -->
     <DataTemplate DataType="ui:IReasoning">
-      <sc:StrataThink Label="{ui:Str Tool_ReasoningLabel}"
+      <sc:StrataThink Theme="{StaticResource WorkCard}"
+                      Label="{ui:Str Tool_ReasoningLabel}"
                       Icon="{x:Static sc:StrataIcons.Lightbulb}"
                       Meta="{Binding Summary}"
                       MaxContentHeight="{DynamicResource Size.WorkThoughtHeight}"
@@ -27,12 +28,15 @@
     <DataTemplate DataType="ui:IToolGroup">
       <Panel>
         <!-- A lone step stands on its own as a chip, with the Strata line under it while it works. -->
-        <Panel Name="SingleStep" Classes="single-step" IsVisible="{Binding IsSingleTool}">
+        <Panel Name="SingleStep" HorizontalAlignment="Left" IsVisible="{Binding IsSingleTool}">
+          <Panel.Resources>
+            <StaticResource x:Key="{x:Type sc:StrataAiToolCall}" ResourceKey="WorkStepChip" />
+            <StaticResource x:Key="{x:Type sc:StrataTerminalPreview}" ResourceKey="WorkCommandChip" />
+          </Panel.Resources>
           <ContentControl Content="{Binding SingleTool}" />
-          <Border x:Name="SingleStepLine" Classes="single-step-line" IsVisible="{Binding IsActive}" />
+          <Border x:Name="SingleStepLine" Theme="{StaticResource WorkStepLine}" IsVisible="{Binding IsActive}" />
         </Panel>
-        <sc:StrataThink x:Name="ToolGroupCard"
-                        Classes="activity-group"
+        <sc:StrataThink x:Name="ToolGroupCard" Theme="{StaticResource WorkCard}" MaxWidth="560"
                         Label="{Binding Label}"
                         Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
                         HasError="{Binding HasFailures}"
@@ -49,26 +53,43 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="ui:IActivityPreview">
                     <Panel>
-                      <DockPanel Classes="activity-preview-row" IsVisible="{Binding !HasSteps}">
+                      <!-- A step at work: its icon, what it is doing and on what, and for how long, right-aligned like
+                           a row's time. -->
+                      <DockPanel Classes="activity-preview-row" Margin="7,0"
+                                 MinHeight="{DynamicResource Size.WorkPreviewRow}" IsVisible="{Binding !HasSteps}">
                         <sc:StrataLineIcon DockPanel.Dock="Left"
+                                           Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
+                                           Margin="0,0,8,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.AccentDefault}"
                                            Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
                         <sc:StrataElapsedText DockPanel.Dock="Right"
-                                              Classes="activity-preview-elapsed"
+                                              FontSize="{DynamicResource Font.SizeWorkSmall}"
+                                              Margin="12,0,2,0" VerticalAlignment="Center"
+                                              Foreground="{DynamicResource Brush.AccentDefault}"
                                               Since="{Binding RunningSince}" />
                         <StackPanel VerticalAlignment="Center" Margin="0,5">
-                          <TextBlock Classes="activity-preview-label"
+                          <TextBlock FontSize="{DynamicResource Font.SizeWorkLabel}"
+                                     TextTrimming="CharacterEllipsis" MaxLines="1"
                                      Text="{Binding Label}"
                                      ToolTip.Tip="{Binding Label}" />
-                          <TextBlock Classes="activity-preview-detail"
+                          <TextBlock Theme="{StaticResource WorkStepDetail}"
                                      Classes.command="{Binding IsCommand}"
                                      Text="{Binding Detail}"
                                      ToolTip.Tip="{Binding Detail}"
                                      IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
                       </DockPanel>
-                      <ItemsControl x:Name="PlanGlance" Classes="plan-glance"
-                                    ItemsSource="{Binding Steps}"
-                                    IsVisible="{Binding HasSteps}" />
+                      <!-- A plan at work lists its steps in the card, on the rows' icon column. -->
+                      <ItemsControl x:Name="PlanGlance"
+                                    ItemsSource="{Binding Steps}" Margin="0,2,0,3"
+                                    IsVisible="{Binding HasSteps}">
+                        <ItemsControl.Styles>
+                          <StyleInclude Source="avares://Lumi.UI/Styles/PlanSteps.axaml" />
+                          <Style Selector="DockPanel.plan-step">
+                            <Setter Property="Margin" Value="7,0" />
+                          </Style>
+                        </ItemsControl.Styles>
+                      </ItemsControl>
                     </Panel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -104,7 +125,8 @@
 
     <!-- ── Single tool (flattened — a chip of its own) ── -->
     <DataTemplate DataType="ui:ISingleTool">
-      <sc:StrataThink Label="{Binding Label}"
+      <sc:StrataThink Theme="{StaticResource WorkCard}"
+                      Label="{Binding Label}"
                       HeaderCommand="{Binding HeaderCommand}"
                       Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
                       HasError="{Binding HasError}"
@@ -112,41 +134,45 @@
                       IsExpanded="{Binding IsExpanded}"
                       IsActive="{Binding IsActive}">
         <sc:StrataThink.HeaderExtra>
-          <Button x:Name="TranscriptAction" Classes="transcript-diff" Command="{Binding ShowDiffCommand}"
+          <Button x:Name="TranscriptAction" Theme="{StaticResource WorkAction}" Command="{Binding ShowDiffCommand}"
                   IsVisible="{Binding HasDiff}" Margin="4,-3,0,-3">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
                                  Data="{x:Static sc:StrataIcons.Diff}" />
-              <TextBlock Text="{ui:Str ShowDiff}" VerticalAlignment="Center" />
+              <TextBlock Theme="{StaticResource StrataPlainText}" Text="{ui:Str ShowDiff}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
         </sc:StrataThink.HeaderExtra>
         <sc:StrataThink.Content>
           <StackPanel Spacing="8" MaxWidth="760" Margin="7,0,7,4">
             <!-- What the step was given, as fields, and what it reported -->
-            <Border x:Name="SingleToolDetails" Classes="transcript-well" IsVisible="{Binding HasDetails}">
+            <Border x:Name="SingleToolDetails" Theme="{StaticResource WorkWell}" IsVisible="{Binding HasDetails}">
               <sc:StrataToolDetails Parameters="{Binding InputParameters}"
                                     Result="{Binding ResultText}"
                                     IsFailed="{Binding HasError}" />
             </Border>
             <!-- A lone image step shows the images it created -->
-            <ItemsControl x:Name="GeneratedImages" Classes="generated-images" ItemsSource="{Binding ImageStep?.Images}"
-                          IsVisible="{Binding ImageStep?.HasImages, TargetNullValue=False}" />
+            <ItemsControl x:Name="GeneratedImages" ItemsSource="{Binding ImageStep?.Images}"
+                          IsVisible="{Binding ImageStep?.HasImages, TargetNullValue=False}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
             <!-- A lone plan lists its steps -->
             <ContentControl Content="{Binding Plan}" IsVisible="{Binding IsPlan}" />
             <!-- Terminal: the command, then its output -->
-            <Border x:Name="SingleToolConsole" Classes="transcript-well" IsVisible="{Binding IsTerminal}">
+            <Border x:Name="SingleToolConsole" Theme="{StaticResource WorkWell}" IsVisible="{Binding IsTerminal}">
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="Auto,6,*">
-                  <TextBlock Classes="console-text" Text="$" FontSize="{DynamicResource Font.SizeWorkMeta}"
+                  <TextBlock Theme="{StaticResource WorkConsole}" Text="$" FontSize="{DynamicResource Font.SizeWorkMeta}"
                              Foreground="{DynamicResource Brush.TerminalPreviewPrompt}" />
-                  <TextBlock Grid.Column="2" Classes="console-text" FontSize="{DynamicResource Font.SizeWorkMeta}"
+                  <TextBlock Grid.Column="2" Theme="{StaticResource WorkConsole}" FontSize="{DynamicResource Font.SizeWorkMeta}"
                              Text="{Binding TerminalCommand}"
                              Foreground="{DynamicResource Brush.TerminalPreviewCommand}" />
                 </Grid>
                 <lc:WorkScroller MaxHeight="{DynamicResource Size.WorkConsoleHeight}"
                                  IsVisible="{Binding TerminalOutput, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                  <TextBlock Classes="console-text" Text="{Binding TerminalOutput}"
+                  <TextBlock Theme="{StaticResource WorkConsole}" Text="{Binding TerminalOutput}"
                              Foreground="{DynamicResource Brush.TerminalPreviewOutput}" />
                 </lc:WorkScroller>
               </StackPanel>
@@ -178,11 +204,11 @@
 
     <!-- ── File changes summary (separate item at end of turn) ── -->
     <DataTemplate DataType="ui:IFileChanges">
-      <sc:StrataThink Label="{Binding Label}" Icon="{x:Static sc:StrataIcons.Diff}">
+      <sc:StrataThink Theme="{StaticResource WorkCard}" Label="{Binding Label}" Icon="{x:Static sc:StrataIcons.Diff}">
         <sc:StrataThink.HeaderExtra>
           <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock Classes="diff-added" Text="{Binding TotalStatsAdded}" />
-            <TextBlock Classes="diff-removed" Text="{Binding TotalStatsRemoved}"
+            <TextBlock Theme="{StaticResource LinesAdded}" Text="{Binding TotalStatsAdded}" />
+            <TextBlock Theme="{StaticResource LinesRemoved}" Text="{Binding TotalStatsRemoved}"
                        IsVisible="{Binding HasTotalRemovals}" />
           </StackPanel>
         </sc:StrataThink.HeaderExtra>
@@ -190,21 +216,25 @@
           <ItemsControl ItemsSource="{Binding FileChanges}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="ui:IFileChange">
-                <Button Name="TranscriptRow" Classes="transcript-row"
+                <Button Name="TranscriptRow" Theme="{StaticResource WorkRow}"
                         Command="{Binding ShowDiffCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
                         IsHitTestVisible="{Binding ShowDiffCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
                         ToolTip.Tip="{Binding FilePath}">
                   <DockPanel>
-                    <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"
+                    <sc:StrataLineIcon DockPanel.Dock="Left"
+                                       Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
+                                       Margin="0,0,9,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextTertiary}"
                                        Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0">
-                      <TextBlock Classes="diff-added" Text="{Binding StatsAdded}" />
-                      <TextBlock Classes="diff-removed" Text="{Binding StatsRemoved}"
+                      <TextBlock Theme="{StaticResource LinesAdded}" Text="{Binding StatsAdded}" />
+                      <TextBlock Theme="{StaticResource LinesRemoved}" Text="{Binding StatsRemoved}"
                                  IsVisible="{Binding HasRemovals}" />
                     </StackPanel>
-                    <TextBlock DockPanel.Dock="Left" Classes="row-title" Margin="0,0,8,0"
+                    <TextBlock DockPanel.Dock="Left" Theme="{StaticResource StrataPlainText}" Margin="0,0,8,0"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"
                                Text="{Binding FileName}" />
-                    <TextBlock Classes="row-detail" Text="{Binding DirectoryHint}" />
+                    <TextBlock Theme="{StaticResource WorkRowDetail}" Text="{Binding DirectoryHint}" />
                   </DockPanel>
                 </Button>
               </DataTemplate>

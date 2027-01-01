@@ -64,16 +64,17 @@ internal sealed class UiResponsivenessProbe : IDisposable
         get { lock (_gate) return _samples.Count; }
     }
 
-    public Task SampleAsync()
+    /// <summary>Takes one sample and returns how long it waited.</summary>
+    public Task<double> SampleAsync()
     {
         var postedAt = NowMs;
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dispatcher.UIThread.Post(() =>
         {
             var ranAt = NowMs;
             lock (_gate)
                 _samples.Add(new LatencySample(ranAt, ranAt - postedAt));
-            completion.TrySetResult();
+            completion.TrySetResult(ranAt - postedAt);
         }, _priority);
         return completion.Task;
     }

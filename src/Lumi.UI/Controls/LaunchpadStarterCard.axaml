@@ -72,7 +72,8 @@
         <TextBlock Classes="launchpad-card-value" Text="{Binding NamePlaceholder}" />
       </StackPanel>
     </Grid>
-    <Button x:Name="LaunchpadStarterPlaceButton" Classes="subtle header-card-row launchpad-card-place"
+    <Button x:Name="LaunchpadStarterPlaceButton" Theme="{StaticResource CardRow}" Classes="launchpad-card-place"
+            HorizontalContentAlignment="Stretch"
             IsVisible="{Binding IsNew}"
             Command="{Binding ChoosePlaceCommand}"
             AutomationProperties.Name="{Binding PlaceAccessibleName}">
@@ -103,15 +104,16 @@
           <ItemsControl x:Name="LaunchpadStarterModels" ItemsSource="{Binding Models}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="ui:ILaunchpadChoice">
-                <Button Classes="subtle header-card-row launchpad-card-model" Classes.current="{Binding IsCurrent}"
+                <Button Theme="{StaticResource CardRow}" Classes="launchpad-card-model" Classes.current="{Binding IsCurrent}"
+                        HorizontalContentAlignment="Stretch"
                         Command="{Binding SelectCommand}" AutomationProperties.Name="{Binding Title}">
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
                     <Border Classes="launchpad-card-radio">
                       <Border Classes="launchpad-card-radio-dot" />
                     </Border>
-                    <TextBlock Grid.Column="1" Classes="header-card-row-title" Text="{Binding Title}"
+                    <TextBlock Grid.Column="1" Theme="{StaticResource CardRowTitle}" Text="{Binding Title}"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Classes="header-card-shortcut" Text="{Binding Hint}"
+                    <TextBlock Grid.Column="2" Theme="{StaticResource CardShortcut}" Text="{Binding Hint}"
                                IsVisible="{Binding HasHint}" />
                   </Grid>
                 </Button>
@@ -142,8 +144,9 @@
       </Border>
     </StackPanel>
     <StackPanel IsVisible="{Binding IsKept}" Spacing="10">
-      <Border Classes="header-card-divider" Margin="0" />
-      <Button x:Name="LaunchpadStarterRemoveButton" Classes="subtle header-card-row danger launchpad-card-remove"
+      <Border Theme="{StaticResource CardDivider}" Margin="0" />
+      <Button x:Name="LaunchpadStarterRemoveButton" Theme="{StaticResource CardRow}" Classes="danger launchpad-card-remove"
+              HorizontalContentAlignment="Stretch"
               Command="{Binding RemoveCommand}" Margin="0,0,0,4">
         <TextBlock Text="{ui:Str Launchpad_StarterRemove}" />
       </Button>

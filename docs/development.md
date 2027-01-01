@@ -1250,14 +1250,22 @@ redistributing Strata. Adding that notice upstream is a maintainer follow-up.
 
 ## Mobile development
 
-Keep styles on the narrowest owner that contains all of their targets. For
-example, the model picker styles live on `ModelSheet`, and the drawer and search
-views alone include `ConversationListStyles.axaml`. `MobileStyles.axaml` is for
-rules genuinely shared across surfaces. Avalonia scans inherited style
-collections as new controls attach; a selector that names an ancestor still
-costs a check on unrelated transcript controls when declared globally. Keep
-overlapping rule order and theme resources intact, and check detached popups at
-their own root before moving their styles.
+Avalonia tries every rule of the app, of the page and of each element above a
+control on every control it creates, and a phone or a browser feels it. So a rule
+belongs with what it styles. "Where a style goes" in `Strata/AGENTS.md` has the
+places, which rule wins over which, and the traps. On the phone:
+
+- A card's or button's look is a `ControlTheme` with a key, shared with the desktop
+  in `src/Lumi.UI/Styles` or in the page's own resources.
+- The chat page has no rules for the whole page. Each group is on its part: the
+  header, the composer, the sheets, the transcript (`Chat.TranscriptStyles`).
+- The model picker's rules live on `ModelSheet`, the drawer and search views alone
+  include `ConversationListStyles.axaml`, and each page includes `SheetStyles.axaml`
+  around its sheets, where Strata's forms open theirs too (`InteractivePickerHost`).
+- `MobileStyles.axaml` and `Touch.axaml` are tried on every control of the app. They
+  hold only what every surface shares, and `AppWideStyleTests` counts them.
+
+Check detached popups at their own root before moving their styles.
 
 For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
 template only when they first open. That is nearly half of the work at start, and about a
@@ -1283,7 +1291,9 @@ acknowledgement stops before that reply, even if a queued follow-up has already 
 ### UI pieces shared with the desktop
 
 Each app keeps its own view models, scrolling, composer behavior and navigation. What a shared piece
-looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata.
+looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata. The looks are
+`ControlTheme`s with a key in `Styles` (`WorkCards`, `WorkRows`, `MessageParts`, `HeaderCards`, `Companion`), which both
+`App.axaml` files merge. A piece goes through its own theme's rules only, however many of them a conversation builds.
 
 ```mermaid
 flowchart LR
@@ -1303,7 +1313,21 @@ template leaves it out.
 
 A conversation builds many rows, on a phone too. A part few of them have, such as a message's files or an
 error's retry, goes in an `OptionalPart`, which builds it once a row has it. Hidden with `IsVisible`, it
-would be styled and bound in every row.
+would be styled and bound in every row. The phone's Settings builds each of its pages this way too.
+A right-click menu isn't part of a row either: the list makes one when it's asked for
+(`MainWindow.OnSidebarRowMenuRequested`). In the desktop's chat rows it took ten times as long to build as the row.
+
+In an `OptionalPart`, as in any template, a rule for a class outranks a `{DynamicResource}` set on the control
+itself: `Foreground="{DynamicResource Brush.TextSecondary}"` on a text loses to its class's `TextBlock.row-meta`.
+Give such a color with a rule of its own.
+
+When you bring a shown collection up to date in place, remove what left before you move or insert anything. A list
+builds a moved row again, so one removal that shifts the rest up one by one rebuilds every row below it. At the end of
+an agent's turn that was the whole answer.
+
+A wait before something says that it is loading starts once the empty view has been drawn, not at the tap
+(`ChatDetailView.ShowOutlineOfSlowChat`). The first drawing of a page can take longer than such a wait, and the loading
+state then flashes right before content that has already come in.
 
 | Piece | Contract | Drawn by |
 |---|---|---|
@@ -1690,6 +1714,11 @@ The browser head uses the matching SkiaSharp managed and native WebAssembly pack
 from Avalonia's .NET 11 browser target. The linked .NET 11 module uses WebAssembly
 exception references (`exnref`), unlike the previous .NET 10 build. See the
 [mobile browser requirements](user-guide.md#mobile-conversations) before changing this deployment baseline.
+
+Don't write an iterator that yields at the top of a loop when the method also has a `foreach` or `try`. The
+browser's ahead-of-time compiler then forgets to remove the method's frame, and the next garbage collection inside
+it never ends: the page hangs, in a published build only. `WebAssemblyReturnTests` looks for the shape in everything
+the web app ships.
 
 Add `-p:LumiPreview=true` to build **Lumi Preview** (`com.lumi.mobile.preview`):
 the same app under its own package, label, data and pairing, so a build under

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Net;
 using System.Net.Http;
@@ -401,6 +402,7 @@ public sealed class EasyConnectViewTests
                 var advanced = view.FindSettingsControl<Expander>("AdvancedByokSettings")!;
                 Assert.False(advanced.IsExpanded);
                 vm.SearchQuery = "OpenRouter";
+                Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 Assert.True(view.FindSettingsControl<StrataSettingGroup>("AiAccountsGroup")!.IsVisible);
                 Assert.True(view.FindSettingsControl<StackPanel>("PageAI")!.IsVisible);

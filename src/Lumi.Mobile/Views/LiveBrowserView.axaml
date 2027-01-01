@@ -275,6 +275,10 @@
       </StackPanel>
     </Grid>
 
+    <Panel>
+      <Panel.Styles>
+        <StyleInclude Source="avares://Lumi.Mobile/Styles/SheetStyles.axaml" />
+      </Panel.Styles>
     <sc:StrataBottomSheet x:Name="BrowserTabsSheet" Title="{loc:Str LiveBrowserTabs}" IsOpen="{Binding TabsOpen, Mode=TwoWay}">
       <StackPanel Spacing="4" Margin="12,0,12,12">
         <Button x:Name="BrowserNewTab" Classes="sheet-item" Command="{Binding NewTabCommand}">
@@ -339,5 +343,6 @@
                 Content="{loc:Str Done}" Click="DateChosen" />
       </StackPanel>
     </sc:StrataBottomSheet>
+    </Panel>
   </Panel>
 </UserControl>

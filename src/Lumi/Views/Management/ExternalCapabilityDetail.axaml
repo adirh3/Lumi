@@ -3,6 +3,7 @@
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:loc="using:Lumi.Localization"
+             xmlns:mgmt="using:Lumi.Views.Management"
              x:Class="Lumi.Views.Management.ExternalCapabilityDetail"
              x:DataType="vm:ExternalCapabilitiesViewModel"
              x:CompileBindings="True">
@@ -39,7 +40,7 @@
 
   <Panel Classes="mg-surface">
     <DockPanel>
-      <Border DockPanel.Dock="Top" Classes="mg-topbar">
+      <Border DockPanel.Dock="Top" Theme="{StaticResource Mg.Topbar}">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
             <Button x:Name="ExternalOpenFolderButton" Classes="mg-button" Command="{Binding OpenFolderCommand}"
@@ -69,40 +70,40 @@
 
           <!-- Hero -->
           <DockPanel>
-            <Border DockPanel.Dock="Left" Classes="mg-tile lg" Margin="0,0,22,0">
-              <TextBlock Classes="mg-glyph" Text="{Binding DetailGlyph}" />
-            </Border>
+            <mgmt:Tile DockPanel.Dock="Left" Classes="lg" Margin="0,0,22,0">
+              <TextBlock Text="{Binding DetailGlyph}" />
+            </mgmt:Tile>
             <StackPanel Spacing="4" VerticalAlignment="Center">
               <TextBlock Classes="ext-title" Text="{Binding DetailTitle}" />
               <TextBlock Classes="mg-page-lede" Text="{Binding DetailDescription}" IsVisible="{Binding HasDetailDescription}" />
               <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0">
-                <Border Classes="mg-chip hue">
+                <mgmt:Chip Classes="hue">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Data="{StaticResource Icon.Layers}" />
                     <TextBlock Text="{Binding DetailSourceTitle}" />
                     <TextBlock Text="·" Opacity="0.6" />
                     <TextBlock Text="{Binding DetailSourceCaption}" />
                   </StackPanel>
-                </Border>
-                <Border Classes="mg-chip">
+                </mgmt:Chip>
+                <mgmt:Chip>
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Data="{StaticResource Icon.Lock}" />
                     <TextBlock Text="{loc:Str External_ReadOnly}" />
                   </StackPanel>
-                </Border>
-                <Border Classes="mg-chip warning" IsVisible="{Binding DetailIsDisabled}">
+                </mgmt:Chip>
+                <mgmt:Chip Classes="warning" IsVisible="{Binding DetailIsDisabled}">
                   <TextBlock Text="{loc:Str External_Off}" />
-                </Border>
+                </mgmt:Chip>
               </WrapPanel>
             </StackPanel>
           </DockPanel>
 
           <!-- Why it is read-only, and the way to change it -->
-          <Border x:Name="ExternalNotice" Classes="mg-section" Padding="18,16">
+          <Border x:Name="ExternalNotice" Theme="{StaticResource Mg.Section}" Padding="18,16">
             <DockPanel>
-              <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+              <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                 <PathIcon Data="{StaticResource Icon.Lock}" />
-              </Border>
+              </mgmt:Tile>
               <StackPanel Spacing="12">
                 <TextBlock Classes="ext-notice" Text="{Binding DetailNotice}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
@@ -127,20 +128,20 @@
           </Border>
 
           <!-- Instructions or persona -->
-          <Border Classes="mg-section" IsVisible="{Binding ShowsBody}">
+          <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding ShowsBody}">
             <StackPanel Spacing="14">
               <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                   <PathIcon Data="{StaticResource Icon.Document}" />
-                </Border>
+                </mgmt:Tile>
                 <TextBlock Classes="mg-section-title" Text="{Binding BodyTitle}" VerticalAlignment="Center" />
               </DockPanel>
               <StackPanel Spacing="10" IsVisible="{Binding HasDetailBody}">
                 <Panel>
-                  <Border Classes="mg-inset" Padding="20,16" Classes.mg-clipped="{Binding IsBodyClipped}">
+                  <Border Theme="{StaticResource Mg.Inset}" Padding="20,16" Classes.clipped="{Binding IsBodyClipped}">
                     <sc:StrataMarkdown Markdown="{Binding DetailBody}" IsInline="True" />
                   </Border>
-                  <Border Classes="mg-fade" IsVisible="{Binding IsBodyClipped}" />
+                  <Border Theme="{StaticResource Mg.Fade}" IsVisible="{Binding IsBodyClipped}" />
                 </Panel>
                 <Button Classes="subtle mg-text-button" HorizontalAlignment="Center" IsVisible="{Binding IsBodyLong}"
                         Command="{Binding ToggleBodyExpandedCommand}">
@@ -150,19 +151,19 @@
                   </StackPanel>
                 </Button>
               </StackPanel>
-              <Border Classes="mg-empty-note" IsVisible="{Binding !HasDetailBody}">
+              <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasDetailBody}">
                 <TextBlock Classes="mg-section-caption" Text="{loc:Str Mg_NoDescription}" />
               </Border>
             </StackPanel>
           </Border>
 
           <!-- Details -->
-          <Border Classes="mg-section" IsVisible="{Binding HasDetailFacts}">
+          <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding HasDetailFacts}">
             <StackPanel Spacing="14">
               <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                   <PathIcon Data="{StaticResource Icon.Wrench}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-section-title" Text="{loc:Str External_DetailsTitle}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str External_DetailsCaption}" />

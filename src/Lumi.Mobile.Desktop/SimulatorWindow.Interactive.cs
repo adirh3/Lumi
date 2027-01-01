@@ -7,6 +7,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
+using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using StrataTheme.Controls;
@@ -93,15 +94,17 @@ public partial class SimulatorWindow
         shell.OpenChatActionsCommand.Execute(actionChat);
         shell.IsChatActionsOpen = false;
 
-        var root = _shell.FindControl<Panel>("Root")!;
+        var sheets = _shell.GetLogicalDescendants().OfType<ChatDetailView>().Single().InteractivePickerHost!;
         var form = new StrataInteractiveBlock
         {
-            Name = "PopupPreviewForm", TouchMode = true, PickerHost = root, IsVisible = false,
+            Name = "PopupPreviewForm", TouchMode = true, PickerHost = sheets, IsVisible = false,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20),
             Definition = InteractiveDefinition.Parse("form",
                 """{"id":"preview","title":"Local picker preview","fields":[{"id":"pace","label":"Response style","type":"select","value":"Balanced","help":"Choose the style that works best for you.","options":["Concise","Balanced","Detailed","Step-by-step","Technical","Conversational"]},{"id":"date","label":"Start date","type":"date","value":"2026-10-13","help":"Choose a day to begin."}]}""")
         };
-        root.Children.Add(form);
+        // In the chat, under the sheets it opens.
+        var chat = (Panel)sheets.Parent!;
+        chat.Children.Insert(chat.Children.IndexOf(sheets), form);
         (string Label, string Name, MobilePage Page)[] previews =
         [
             (Strings.Get("Projects"), "ProjectPickerSheet", MobilePage.Chat),

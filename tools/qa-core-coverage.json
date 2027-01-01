@@ -71,6 +71,7 @@
     "Lumi.Tests.BackgroundJobsViewModelTests.DeletingTheOpenJob_AsksFirst_ThenReturnsToTheOverview",
     "Lumi.Tests.BackgroundJobsViewModelTests.Edits_ShowTheSaveBar_AndDiscardRestoresTheStoredJob",
     "Lumi.Tests.BackgroundJobsViewModelTests.Facets_CountTheJobsTheSearchLeaves",
+    "Lumi.Tests.BackgroundJobsViewModelTests.Facets_HideAJobWithoutMovingTheOthers",
     "Lumi.Tests.BackgroundJobsViewModelTests.Facets_NarrowTheListToOneState_AndAllJobsClearsThem",
     "Lumi.Tests.BackgroundJobsViewModelTests.FiltersThatHideSelection_KeepTheEditorBuffer",
     "Lumi.Tests.BackgroundJobsViewModelTests.FinishedLifecycleFilter_IncludesCompletedAndSkipped",

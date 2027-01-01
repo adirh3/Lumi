@@ -280,7 +280,7 @@
     </Style>
   </UserControl.Styles>
 
-  <ScrollViewer Classes="hover-scroll mobile-scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer Classes="scroll-fade mobile-scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <Grid x:Name="FactoryPage" Classes.paused="{Binding IsPaused}"
           MaxWidth="1080" Margin="20,18,20,28"
           ColumnDefinitions="3*,56,2*" RowDefinitions="Auto,Auto,Auto,*">

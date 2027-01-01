@@ -21,7 +21,6 @@
   </UserControl.Resources>
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
-    <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
   </UserControl.Styles>
 
   <Panel x:Name="ChatHeaderLayer" Classes.busy="{Binding Chat.IsWorking}" TextOptions.TextRenderingMode="Antialias">

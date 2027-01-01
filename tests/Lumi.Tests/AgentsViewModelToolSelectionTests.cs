@@ -144,6 +144,28 @@ public sealed class AgentsViewModelToolSelectionTests
             agent.ToolNames.OrderBy(static name => name));
     }
 
+    [Fact]
+    public void OpeningAnotherLumi_ShowsItsOwnToolsWithNothingToSave()
+    {
+        var reader = new LumiAgent { Name = "Reader", ToolNames = ["read_chat"], HasExplicitToolSelection = true };
+        var helper = new LumiAgent { Name = "Helper" };
+        var viewModel = new AgentsViewModel(new DataStore(new AppData { Agents = [reader, helper] }));
+
+        foreach (var agent in new[] { reader, helper, reader })
+        {
+            viewModel.EditAgentCommand.Execute(agent);
+            Assert.All(viewModel.AvailableTools, tool => Assert.Equal(agent == helper || tool.ToolName == "read_chat", tool.IsSelected));
+            Assert.False(viewModel.HasUnsavedChanges);
+        }
+
+        // A choice that isn't saved yet survives a refresh, and the page doesn't stop offering to save it meanwhile.
+        viewModel.AvailableTools[0].IsSelected = true;
+        viewModel.PropertyChanged += (_, e) => Assert.NotEqual(nameof(viewModel.HasUnsavedChanges), e.PropertyName);
+        viewModel.RefreshFromStore();
+        Assert.True(viewModel.AvailableTools[0].IsSelected);
+        Assert.True(viewModel.HasUnsavedChanges);
+    }
+
     private static AgentsViewModel CreateEditor(LumiAgent agent)
     {
         var data = new AppData { Agents = [agent] };

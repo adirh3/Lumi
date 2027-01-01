@@ -1,0 +1,18 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls">
+
+    <!-- What the chat shows on the user's own message. Each app draws that message in a theme of its own, so these two
+         are rules, which both include in their transcript. -->
+
+    <!-- Steered into a running turn, it stays tentative until the agent applies it. The template fades it in. -->
+    <Style Selector="sc|StrataChatMessage.steer-pending">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <!-- While the composer holds it to edit it, it stays visibly connected to it. -->
+    <Style Selector="sc|StrataChatMessage.editing-source /template/ Border#PART_Bubble">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="0 0 0 2 #20818CF8" />
+    </Style>
+</Styles>

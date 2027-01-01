@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml;
+using StrataTheme.Controls;
 
 namespace Lumi.Views.Controls;
 
@@ -8,7 +9,7 @@ namespace Lumi.Views.Controls;
 /// Where a new chat will work, as a split chip beside its project: its checkout, then what changed there. Once the chat
 /// starts, its header has it instead.
 /// </summary>
-public partial class CheckoutChip : Border
+public partial class CheckoutChip : ComposerChip
 {
     private readonly Button _checkout;
 
@@ -18,7 +19,7 @@ public partial class CheckoutChip : Border
         _checkout = this.FindControl<Button>("ComposerGitButton")!;
     }
 
-    protected override Type StyleKeyOverride => typeof(Border);
+    protected override Type StyleKeyOverride => typeof(ComposerChip);
 
     /// <summary>The choices its first half opens, which each app has its own of.</summary>
     public FlyoutBase? Menu

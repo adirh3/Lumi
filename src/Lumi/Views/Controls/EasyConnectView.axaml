@@ -6,6 +6,7 @@
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:ctrl="using:Lumi.Views.Controls"
              xmlns:loc="using:Lumi.Localization"
+             xmlns:mgmt="using:Lumi.Views.Management"
              x:Class="Lumi.Views.Controls.EasyConnectView"
              x:DataType="vm:EasyConnectViewModel"
              x:CompileBindings="True">
@@ -18,7 +19,8 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <StyleInclude Source="avares://Lumi/Views/Management/ManagementStyles.axaml" />
+    <!-- The management styles are the page's (Settings, onboarding). Bringing them again here would try every rule
+         twice on each of these controls. -->
     <StyleInclude Source="avares://Lumi/Views/Controls/ChatGptStyles.axaml" />
     <Style Selector="TextBlock.acct-title">
       <Setter Property="FontSize" Value="14" />
@@ -38,10 +40,10 @@
       <Setter Property="Margin" Value="10,2" />
       <Setter Property="Background" Value="{DynamicResource Brush.BorderSubtle}" />
     </Style>
-    <Style Selector="Border.acct-chip">
+    <Style Selector="mgmt|Chip.acct-chip">
       <Setter Property="Padding" Value="7,1,8,2" />
     </Style>
-    <Style Selector="Border.acct-chip TextBlock">
+    <Style Selector="mgmt|Chip.acct-chip TextBlock">
       <Setter Property="FontSize" Value="10.5" />
     </Style>
     <Style Selector="Panel.acct-add-tile">
@@ -119,12 +121,12 @@
         <StackPanel Grid.Column="1" Margin="12,0,10,0" Spacing="2" VerticalAlignment="Center">
           <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
             <TextBlock Classes="acct-title" Text="{loc:Str EasyConnect_GitHubName}" />
-            <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsGitHubDefault}">
+            <mgmt:Chip Classes="accent acct-chip" IsVisible="{Binding IsGitHubDefault}">
               <TextBlock Text="{loc:Str EasyConnect_Default}" />
-            </Border>
-            <Border Classes="mg-chip acct-chip" IsVisible="{Binding ShowGitHubRecommended}">
+            </mgmt:Chip>
+            <mgmt:Chip Classes="acct-chip" IsVisible="{Binding ShowGitHubRecommended}">
               <TextBlock Text="{loc:Str EasyConnect_Recommended}" />
-            </Border>
+            </mgmt:Chip>
           </WrapPanel>
           <TextBlock x:Name="GitHubAccountStatus" Classes="acct-caption" Text="{Binding GitHubDescription}" />
         </StackPanel>
@@ -226,9 +228,9 @@
               <StackPanel Grid.Column="1" Margin="12,0,10,0" Spacing="2" VerticalAlignment="Center">
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
                   <TextBlock Classes="acct-title" Text="{Binding Name}" />
-                  <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsDefault}">
+                  <mgmt:Chip Classes="accent acct-chip" IsVisible="{Binding IsDefault}">
                     <TextBlock Text="{loc:Str EasyConnect_Default}" />
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
                 <TextBlock Classes="acct-caption" Text="{Binding Description}" />
               </StackPanel>
@@ -303,15 +305,15 @@
             <Border Classes="acct-divider" />
             <Grid ColumnDefinitions="*,Auto">
               <Button x:Name="AgentRow" Classes="mg-row" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
-                <Border Classes="mg-row-frame" Padding="10,10">
+                <Border Theme="{StaticResource Mg.RowFrame}" Padding="10,10">
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <ctrl:ProviderTile DataContext="{Binding Badge}" />
                     <StackPanel Grid.Column="1" Margin="12,0,10,0" Spacing="2" VerticalAlignment="Center">
                       <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
                         <TextBlock Classes="acct-title" Text="{Binding Name}" />
-                        <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsDefault}">
+                        <mgmt:Chip Classes="accent acct-chip" IsVisible="{Binding IsDefault}">
                           <TextBlock Text="{loc:Str EasyConnect_Default}" />
-                        </Border>
+                        </mgmt:Chip>
                       </WrapPanel>
                       <TextBlock Classes="acct-caption" Text="{Binding Caption}" MaxLines="2" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -322,12 +324,12 @@
               <!-- Beside the row, so that it says what the row does. -->
               <Button x:Name="ConnectAgentRow" Grid.Column="1" Classes="mg-button" Margin="4,0,10,0" VerticalAlignment="Center" Command="{Binding OpenCommand}"
                       IsVisible="{Binding !IsConnected}" Content="{loc:Str AgentConnect_Connect}" AutomationProperties.Name="{Binding ConnectLabel}" />
-              <Border Grid.Column="1" Classes="mg-chip success acct-chip" Margin="4,0,14,0" VerticalAlignment="Center" IsVisible="{Binding IsConnected}">
+              <mgmt:Chip Grid.Column="1" Classes="success acct-chip" Margin="4,0,14,0" VerticalAlignment="Center" IsVisible="{Binding IsConnected}">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <PathIcon Data="{StaticResource Ec.Check}" Width="9" Height="9" />
                   <TextBlock Text="{loc:Str EasyConnect_Connected}" />
                 </StackPanel>
-              </Border>
+              </mgmt:Chip>
             </Grid>
           </StackPanel>
         </DataTemplate>
@@ -344,18 +346,18 @@
               <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsConfirmingDisconnect}">
                 <Button x:Name="ConnectedAccountRow" Classes="mg-row" Command="{Binding ManageCommand}"
                         AutomationProperties.Name="{Binding Name}">
-                  <Border Classes="mg-row-frame" Padding="10,10">
+                  <Border Theme="{StaticResource Mg.RowFrame}" Padding="10,10">
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <ctrl:ProviderTile DataContext="{Binding Badge}" />
                       <StackPanel Grid.Column="1" Margin="12,0,8,0" Spacing="2" VerticalAlignment="Center">
                         <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
                           <TextBlock Classes="acct-title" Text="{Binding Name}" />
-                          <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsDefault}">
+                          <mgmt:Chip Classes="accent acct-chip" IsVisible="{Binding IsDefault}">
                             <TextBlock Text="{loc:Str EasyConnect_Default}" />
-                          </Border>
-                          <Border Classes="mg-chip warning acct-chip" IsVisible="{Binding IsExpired}">
+                          </mgmt:Chip>
+                          <mgmt:Chip Classes="warning acct-chip" IsVisible="{Binding IsExpired}">
                             <TextBlock Text="{loc:Str EasyConnect_ExpiredChip}" />
-                          </Border>
+                          </mgmt:Chip>
                         </WrapPanel>
                         <TextBlock Classes="acct-caption" Text="{Binding Detail}" MaxLines="2" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
@@ -399,7 +401,7 @@
     <Border Classes="acct-divider" />
     <Button x:Name="AddAiAccountButton" Classes="mg-row" Command="{Binding OpenGalleryCommand}"
             AutomationProperties.Name="{loc:Str EasyConnect_AddAccount}">
-      <Border Classes="mg-row-frame" Padding="10,10">
+      <Border Theme="{StaticResource Mg.RowFrame}" Padding="10,10">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <Panel Classes="acct-add-tile">
             <Rectangle />

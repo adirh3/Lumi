@@ -446,7 +446,7 @@ public sealed class SubChatTests
                 ListBox Family(Chat parent) => sidebar.GetVisualDescendants().OfType<ListBox>()
                     .Single(box => box.ItemCount > 0 && box.Items[0] is Chat child && child.ParentChatId == parent.Id);
                 double BarOpacity(Chat parent) => Family(parent).GetVisualDescendants().OfType<ScrollBar>()
-                    .Single(bar => bar.Name == "PART_VerticalScrollBar" && bar.IsVisible).GetBaseValue(Visual.OpacityProperty).Value;
+                    .Single(bar => bar.Name == "PART_VerticalScrollBar" && bar.IsVisible).GetBaseValue(Visual.OpacityProperty).GetValueOrDefault(1);
                 ListBoxItem Row(Chat chat) => sidebar.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == chat);
                 void Hover(Control target) => window.MouseMove(target.TranslatePoint(new Point(40, 12), window)!.Value);
                 void CheckBars(double firstOpacity, double secondOpacity)

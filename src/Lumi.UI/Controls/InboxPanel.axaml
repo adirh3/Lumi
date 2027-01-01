@@ -37,7 +37,7 @@
   <TextBlock x:Name="NotificationEmpty" Grid.Row="1" Text="{ui:Str NeedsYou_Empty}" IsVisible="{Binding IsNotificationInboxEmpty}"
              Margin="8,16,8,20" TextAlignment="Center" TextWrapping="Wrap"
              FontSize="{DynamicResource Font.SizeCardRow}" Foreground="{DynamicResource Brush.TextSecondary}" />
-  <ScrollViewer x:Name="NotificationScroller" Grid.Row="1" Classes="hover-scroll mobile-scroll" MaxHeight="{DynamicResource Size.InboxListHeight}"
+  <ScrollViewer x:Name="NotificationScroller" Grid.Row="1" Classes="scroll-fade mobile-scroll" MaxHeight="{DynamicResource Size.InboxListHeight}"
                 IsVisible="{Binding HasNotifications}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <ItemsControl x:Name="NotificationList" ItemsSource="{Binding NotificationChats}">
       <ItemsControl.ItemTemplate>

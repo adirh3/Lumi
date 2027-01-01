@@ -3,6 +3,7 @@
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:controls="using:Lumi.Views.Controls"
              xmlns:loc="using:Lumi.Localization"
+             xmlns:mgmt="using:Lumi.Views.Management"
              x:Class="Lumi.Views.Management.ExternalCapabilitySections"
              x:DataType="vm:ExternalCapabilitiesViewModel"
              x:CompileBindings="True">
@@ -30,9 +31,9 @@
                   <PathIcon Data="{StaticResource Icon.ChevronRight}" Width="9" Height="9" />
                 </StackPanel>
               </Button>
-              <Border DockPanel.Dock="Left" Classes="mg-tile sm" Margin="0,0,12,0" VerticalAlignment="Center">
-                <TextBlock Classes="mg-glyph" Text="{Binding Glyph}" />
-              </Border>
+              <mgmt:Tile DockPanel.Dock="Left" Classes="sm" Margin="0,0,12,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Glyph}" />
+              </mgmt:Tile>
               <StackPanel Spacing="1" VerticalAlignment="Center">
                 <TextBlock Classes="mg-section-title" Text="{Binding Title}" />
                 <TextBlock Classes="mg-section-caption" Text="{Binding Caption}" />
@@ -49,10 +50,10 @@
                 <DataTemplate x:DataType="vm:ExternalCapabilityItem">
                   <Button Classes="mg-card" Classes.muted="{Binding !IsEnabled}"
                           Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
-                    <Border Classes="mg-card-frame">
+                    <Border Theme="{StaticResource Mg.CardFrame}">
                       <DockPanel>
                         <StackPanel DockPanel.Dock="Bottom">
-                          <Border Classes="mg-card-divider" />
+                          <Border Theme="{StaticResource Mg.CardDivider}" />
                           <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{loc:Str External_Off}"
                                        IsVisible="{Binding !IsEnabled}" Margin="10,0,0,0" />
@@ -64,9 +65,9 @@
                         </StackPanel>
                         <DockPanel DockPanel.Dock="Top">
                           <PathIcon DockPanel.Dock="Right" Classes="mg-card-arrow" Data="{StaticResource Icon.ChevronRight}" VerticalAlignment="Top" Margin="0,4,0,0" />
-                          <Border Classes="mg-tile">
-                            <TextBlock Classes="mg-glyph" Text="{Binding Glyph}" />
-                          </Border>
+                          <mgmt:Tile>
+                            <TextBlock Text="{Binding Glyph}" />
+                          </mgmt:Tile>
                         </DockPanel>
                         <StackPanel Spacing="5" Margin="0,12,0,0">
                           <TextBlock Classes="mg-card-title" Text="{Binding Name}" />

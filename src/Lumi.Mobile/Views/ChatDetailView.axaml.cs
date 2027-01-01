@@ -18,6 +18,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Lumi.Mobile.Services;
@@ -37,7 +38,7 @@ public partial class ChatDetailView : UserControl
 {
     /// <summary>Latest copy confirmation per button, so an earlier tap's timer cannot cut a newer one short.</summary>
 
-    public Panel? InteractivePickerHost => this.FindControl<Panel>("ChatRoot");
+    public Panel? InteractivePickerHost => this.FindControl<Panel>("ChatSheets");
     private MobilePresenceController? _presence;
     private MobileShellViewModel? _shell;
     private StrataChatComposer? _composer;
@@ -68,7 +69,7 @@ public partial class ChatDetailView : UserControl
     private bool _followQueued;
     private bool _transcriptContentChanged;
     private readonly Button _backToMessage;
-    private readonly ItemsControl _transcript;
+    private readonly TranscriptList _transcript;
     private readonly SideChatHost _sideChat;
     private long _positionedGeneration = -1;
     private int? _transcriptGesture;
@@ -109,7 +110,7 @@ public partial class ChatDetailView : UserControl
         DataTemplates.AddRange(new MessageTemplates());
         DataTemplates.AddRange(new CompanionTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
-        _transcript = this.FindControl<ItemsControl>("Transcript")!;
+        _transcript = this.FindControl<TranscriptList>("Transcript")!;
         _sideChat = this.GetControl<SideChatHost>("SideChatHost");
         _composerLayer = this.GetControl<Panel>("ComposerLayer");
         _composerLayer.PropertyChanged += (_, args) =>
@@ -1783,7 +1784,7 @@ public partial class ChatDetailView : UserControl
         // Turns not built yet only have estimated heights, so the place is a message more than a distance from the top.
         // It is the first that shows more than its margin or a rounded pixel, because only one in view can be the anchor.
         var top = shell.VerticalOffset - TopInTranscript(panel);
-        if (panel.Children.FirstOrDefault(turn => turn is ContentPresenter { Child: { } content }
+        if (panel.Children.Skip(_transcript.LeavingRows).FirstOrDefault(turn => turn is ContentPresenter { Child: { } content }
                 && turn.Bounds.Top + content.Bounds.Bottom > top + 1) is { } reading)
             _shell?.RememberTranscriptPosition(shell.VerticalOffset, FirstMessageOf(reading), top - reading.Bounds.Top, shell.IsPinnedToBottom);
     }
@@ -1861,7 +1862,7 @@ public partial class ChatDetailView : UserControl
             || shell.GetUnobscuredTranscriptBounds(panel, panel) is not { Height: > 0 } area)
             return null;
 
-        for (var i = panel.Children.Count - 1; i >= 0; i--)
+        for (var i = panel.Children.Count - 1; i >= _transcript.LeavingRows; i--)
         {
             var host = panel.Children[i];
             if (host.Bounds.Top > area.Center.Y || host.DataContext is not TranscriptTurnViewModel turn
@@ -1916,13 +1917,25 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<Border>("ChatLoadingOverlay") is { } loading)
         {
             loading.IsVisible = false;
-            _loadingDelay = DispatcherTimer.RunOnce(() =>
-            {
-                if (version == _chatEntranceVersion && _shell?.Chat.IsInitialLoading == true)
-                    loading.IsVisible = true;
-            }, TimeSpan.FromMilliseconds(100));
+            ShowOutlineOfSlowChat(loading, version);
         }
         QueueChatEntrance();
+    }
+
+    // The wait starts once the empty page is on screen. Drawing it for the first time can take longer than the wait,
+    // and a chat that is here by then just shows, without a flash of its outline.
+    private async void ShowOutlineOfSlowChat(Border outline, int version)
+    {
+        if (ElementComposition.GetElementVisual(this)?.Compositor is { } compositor)
+            await compositor.RequestCompositionBatchCommitAsync().Rendered;
+        // Showing the chat ends the wait, also while it hasn't begun.
+        if (version != _chatEntranceVersion || !_awaitingChatEntrance)
+            return;
+        _loadingDelay = DispatcherTimer.RunOnce(() =>
+        {
+            if (version == _chatEntranceVersion && _shell?.Chat.IsInitialLoading == true)
+                outline.IsVisible = true;
+        }, TimeSpan.FromMilliseconds(100));
     }
 
     private void SetAwaitingChatEntrance(bool value)
@@ -1997,6 +2010,7 @@ public partial class ChatDetailView : UserControl
             }
             else
                 _transcriptEntrance?.Reveal();
+            _transcript.ReleaseAfterEntrance();
             // As on the desktop, a chat opens ready to be typed in, unless it opens where it was being read.
             if (IsInDesktopWindow && Shell?.IsFollowingTail == true && !_sideChat.IsKeyboardFocusWithin)
                 _composer?.FocusInput();
@@ -2016,7 +2030,8 @@ public partial class ChatDetailView : UserControl
 
         var offset = position.Offset;
         if (position.MessageId is { } messageId
-            && _transcript.ItemsPanelRoot?.Children.FirstOrDefault(turn => FirstMessageOf(turn) == messageId)
+            && _transcript.ItemsPanelRoot?.Children.Skip(_transcript.LeavingRows)
+                .FirstOrDefault(turn => FirstMessageOf(turn) == messageId)
                 is ContentPresenter { Child: TranscriptTurnView reading } turn)
         {
             // Built first, it is as tall as the place inside it needs. As the only anchor, it stays put while the turns
@@ -2052,7 +2067,7 @@ public partial class ChatDetailView : UserControl
 
     private void ScheduleReadingPause()
     {
-        if (_transcript.ItemCount == 0 || _awaitingChatEntrance)
+        if (_transcript.ItemCount == _transcript.LeavingRows || _awaitingChatEntrance)
             return;
         if (_readingPause is null)
         {
@@ -2188,7 +2203,7 @@ public partial class ChatDetailView : UserControl
     {
         // Stop at the lightweight host; walking an already built markdown tree can
         // visit hundreds of descendants just to find the next turn.
-        for (var i = 0; i < _transcript.ItemCount; i++)
+        for (var i = _transcript.LeavingRows; i < _transcript.ItemCount; i++)
             if (_transcript.ContainerFromIndex(i) is ContentPresenter { Child: TranscriptTurnView host })
                 yield return host;
     }

@@ -35,14 +35,15 @@ public sealed class AnimationLifecycleRegressionTests
         new("Views/OnboardingView.axaml", "Border.ob-scan-dot[IsVisible=True]", 0.4, 1, 0.8, "Alternate"),
         new("Views/Controls/EasyConnectView.axaml", "Border.acct-pulse", 0.3, 1, 1.1, "Alternate", "SineEaseInOut"),
         new("Views/Controls/EasyConnectDialogView.axaml", "Border.ec-pulse", 0.3, 1, 0.9, "Alternate", "SineEaseInOut"),
-        new("../Lumi.UI/Styles/MessageParts.axaml", "Border#SteerBadge.steer-pill.steering Ellipse.steer-dot", 1, 0.25, 1.1, Easing: "SineEaseInOut"),
+        new("../Lumi.UI/Styles/MessageParts.axaml", "SteerDot ^.steering", 1, 0.25, 1.1, Easing: "SineEaseInOut"),
+        new("../Lumi.UI/Styles/Companion.axaml", "CompanionChatDot ^.working", 1, 0.3, 1.1, "Alternate"),
         new("../Lumi.UI/Styles/Composer.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-a", 0.3, 0.6, 0.95, PeakAt: 0.38),
         new("../Lumi.UI/Styles/Composer.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-b", 0.3, 0.6, 0.95, HoldUntil: 0.18, PeakAt: 0.56),
         new("../Lumi.UI/Styles/Composer.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-c", 0.3, 0.6, 0.95, HoldUntil: 0.36, PeakAt: 0.74),
-        new("../Lumi.UI/Styles/HeaderCards.axaml", "#HeaderGitPill Button.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
-        new("../Lumi.UI/Styles/HeaderCards.axaml", "#ComposerGitChip Button.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
-        new("../Lumi.UI/Styles/WorkCards.axaml", "#Transcript Border#SingleStepLine.single-step-line", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
-        new("Views/MainWindow.axaml", "Border#PillBusyDot", 1, 0.3, 1.2, "Alternate"),
+        new("Views/ChatThemes.axaml", "ActivitySummary ^.reading /template/ TextBlock#PART_Label", 1, 0.45, 1.2, "Alternate"),
+        new("../Lumi.UI/Styles/ChatHeader.axaml", "Button#HeaderGitButton.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
+        new("../Lumi.UI/Styles/Composer.axaml", "Button#ComposerGitButton.refreshing sc|StrataLineIcon.chip-icon", 1, 0.25, 0.9, "Alternate"),
+        new("../Lumi.UI/Styles/WorkCards.axaml", "WorkStepLine", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
         new("../Lumi.UI/Styles/ChatRows.axaml", "lc|ChatRowContent Border.subchat-pill-dot.pulse", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#ChatHoverCard Border.chat-state-dot.live", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#ProjectBusyIndicator", 1, 0.3, 1.2, "Alternate"),
@@ -84,11 +85,11 @@ public sealed class AnimationLifecycleRegressionTests
         {
             var styles = XDocument
                 .Load(Path.Combine(lumiSourceRoot, expected.RelativePath.Replace('/', Path.DirectorySeparatorChar)))
-                .Descendants(avalonia + "Style")
+                .Descendants()
                 .Where(element =>
+                    (element.Name == avalonia + "Style" || element.Name == avalonia + "ControlTheme") &&
                     FindSetter(element, avalonia, "LifecycleOpacityPulse.IsActive") is not null &&
-                    ((string?)element.Attribute("Selector"))?.Split(',', StringSplitOptions.TrimEntries)
-                        .Contains(expected.Selector, StringComparer.Ordinal) == true)
+                    SelectorsOf(element).Contains(expected.Selector, StringComparer.Ordinal))
                 .ToArray();
             Assert.True(styles.Length == 1,
                 $"{expected.RelativePath}: expected one pulse style for '{expected.Selector}', found {styles.Length}.");
@@ -1158,6 +1159,18 @@ public sealed class AnimationLifecycleRegressionTests
     private static string RequiredSetterValue(XElement style, XNamespace avalonia, string propertyName) =>
         FindSetter(style, avalonia, propertyName)?.Attribute("Value")?.Value
         ?? throw new InvalidDataException($"Missing setter '{propertyName}'.");
+
+    /// <summary>A page's rule goes by its selector; a theme's by the theme's key, then the nested rule's selector.</summary>
+    private static IEnumerable<string> SelectorsOf(XElement element)
+    {
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var theme = element.AncestorsAndSelf().FirstOrDefault(e => e.Name.LocalName == "ControlTheme");
+        var key = (string?)theme?.Attribute(xaml + "Key");
+        if (element == theme)
+            return key is null ? [] : [key];
+        var selectors = ((string?)element.Attribute("Selector"))?.Split(',', StringSplitOptions.TrimEntries) ?? [];
+        return key is null ? selectors : selectors.Select(selector => $"{key} {selector}");
+    }
 
     private static XElement? FindSetter(XElement style, XNamespace avalonia, string propertyName) =>
         style

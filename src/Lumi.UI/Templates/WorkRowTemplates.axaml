@@ -19,21 +19,23 @@
 
     <!-- A plan lists its steps: done, being worked on, failed, blocked, or still to come. -->
     <DataTemplate DataType="ui:IPlan">
-      <ItemsControl ItemsSource="{Binding Steps}" Margin="0,0,0,2" />
+      <ItemsControl ItemsSource="{Binding Steps}" Margin="0,0,0,2">
+        <ItemsControl.Styles>
+          <StyleInclude Source="avares://Lumi.UI/Styles/PlanSteps.axaml" />
+        </ItemsControl.Styles>
+      </ItemsControl>
     </DataTemplate>
 
-    <!-- One step of a plan, in its card and in the live card at a glance. -->
+    <!-- One step of a plan, in its card and in the live card at a glance. PlanSteps.axaml says how each state looks. -->
     <DataTemplate DataType="ui:IPlanStep">
-      <DockPanel x:Name="PlanStep" Classes="plan-step"
+      <DockPanel Classes="plan-step"
                  Classes.done="{Binding IsDone}"
                  Classes.current="{Binding IsCurrent}"
                  Classes.failed="{Binding IsFailed}"
                  Classes.blocked="{Binding IsBlocked}">
         <Panel DockPanel.Dock="Left" Classes="plan-mark" Margin="0,0,8,0" VerticalAlignment="Center">
           <Border Classes="plan-ring" />
-          <sc:StrataLineIcon Classes="plan-done" Data="{x:Static sc:StrataIcons.Check}" />
-          <sc:StrataLineIcon Classes="plan-failed" Data="{x:Static sc:StrataIcons.Cross}" />
-          <sc:StrataLineIcon Classes="plan-blocked" Data="{x:Static sc:StrataIcons.Clock}" />
+          <sc:StrataLineIcon Classes="plan-icon" />
         </Panel>
         <TextBlock Classes="plan-title" Text="{Binding Title}" />
       </DockPanel>
@@ -54,12 +56,12 @@
                            DurationMs="{Binding DurationMs}"
                            RunningSince="{Binding RunningSince}">
         <sc:StrataAiToolCall.HeaderAction>
-          <Button x:Name="TranscriptAction" Classes="transcript-diff" Command="{Binding ShowDiffCommand}"
+          <Button x:Name="TranscriptAction" Theme="{StaticResource WorkAction}" Command="{Binding ShowDiffCommand}"
                   IsVisible="{Binding HasDiff}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
                                  Data="{x:Static sc:StrataIcons.Diff}" />
-              <TextBlock Text="{ui:Str ShowDiff}" VerticalAlignment="Center" />
+              <TextBlock Theme="{StaticResource StrataPlainText}" Text="{ui:Str ShowDiff}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
         </sc:StrataAiToolCall.HeaderAction>

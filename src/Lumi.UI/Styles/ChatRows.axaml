@@ -6,81 +6,8 @@
         xmlns:sa="using:StrataTheme.Animation">
   <Styles.Resources>
     <SolidColorBrush x:Key="ChatRow.DetailText" Color="{DynamicResource Color.TextSecondary}" Opacity="0.78" />
-
-    <!-- ── My Lumi, above the list ── -->
-    <ControlTheme x:Key="{x:Type lc:CompanionRow}" TargetType="lc:CompanionRow">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="10" />
-      <Setter Property="MinHeight" Value="{DynamicResource Size.CompanionRow}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.CompanionRow}" />
-      <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Border Background="{DynamicResource Brush.GlassRowHover}" CornerRadius="{TemplateBinding CornerRadius}">
-            <Border CornerRadius="{TemplateBinding CornerRadius}">
-              <Border.Background>
-                <RadialGradientBrush Center="12%,50%" GradientOrigin="12%,50%" RadiusX="52%" RadiusY="130%" Opacity="0.2">
-                  <GradientStop Color="{DynamicResource Color.AccentDefault}" Offset="0" />
-                  <GradientStop Color="Transparent" Offset="1" />
-                </RadialGradientBrush>
-              </Border.Background>
-              <Panel>
-                <Border Name="PART_RowSurface"
-                        Background="{TemplateBinding Background}"
-                        CornerRadius="{TemplateBinding CornerRadius}">
-                  <Border.Transitions>
-                    <Transitions>
-                      <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-                    </Transitions>
-                  </Border.Transitions>
-                </Border>
-                <Border Name="PART_RowPipe"
-                        Width="3" Height="18"
-                        CornerRadius="1.5"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        Background="{DynamicResource Brush.AccentDefault}"
-                        IsVisible="{TemplateBinding IsActive}" />
-                <ContentPresenter Name="PART_ContentPresenter"
-                                  Content="{TemplateBinding Content}"
-                                  Padding="{TemplateBinding Padding}"
-                                  HorizontalContentAlignment="Stretch"
-                                  VerticalContentAlignment="Center" />
-              </Panel>
-            </Border>
-          </Border>
-        </ControlTemplate>
-      </Setter>
-      <Style Selector="^:pointerover">
-        <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      </Style>
-      <Style Selector="^:pressed, ^:active">
-        <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
-      </Style>
-    </ControlTheme>
   </Styles.Resources>
 
-  <Style Selector="lc|CompanionRowContent TextBlock#MyLumiRowPreview">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="FontWeight" Value="Normal" />
-  </Style>
-  <Style Selector="lc|CompanionRow:unread TextBlock#MyLumiRowPreview">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
-  <Style Selector="lc|CompanionRow[(ui|UIMotion.IsOff)=False] ContentPresenter#MyLumiRowFace">
-    <Setter Property="RenderTransform" Value="scale(1)" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="lc|CompanionRow[(ui|UIMotion.IsOff)=False]:pointerover ContentPresenter#MyLumiRowFace">
-    <Setter Property="RenderTransform" Value="scale(1.045)" />
-  </Style>
 
   <!-- ── A list of chats, under a pointer ──
        Two lines carry the list: words and glyphs start and end on them, and only surfaces (a row's wash, a button's
@@ -304,20 +231,6 @@
   </Style>
   <Style Selector="lc|ChatRowContent Button.row-pin.pinned:pointerover PathIcon">
     <Setter Property="Data" Value="{StaticResource Icon.PinOff}" />
-  </Style>
-
-  <!-- ── What waits, over the list ── -->
-  <Style Selector="lc|InboxSummary TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-  </Style>
-  <Style Selector="Button:pointerover lc|InboxSummary TextBlock, Button.open lc|InboxSummary TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="lc|InboxSummary Border.inbox-dot">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
-  <Style Selector="lc|InboxSummary Border.inbox-dot.pending">
-    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
   </Style>
 
   <!-- ── Where it belongs ── -->

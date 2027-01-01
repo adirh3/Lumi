@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using Xunit;
@@ -74,6 +75,35 @@ public sealed class ChatListStableOrderTests
         page.RemovedChatIds = [a.Id];
         list.ApplyLive(page);
         Assert.Equal(["B", "D", "E"], Rows(list).Select(row => row.Title));
+    }
+
+    /// <summary>The list builds a row again when it moves, so a row that leaves may not move the ones below it.</summary>
+    [Fact]
+    public void ARowOrAHeadingThatLeavesMovesNothingElse()
+    {
+        var (a, b, c, d, e) = (Row("A", -1), Row("B", -2), Row("C", -3), Row("D", -1440), Row("E", -1441));
+        var list = new ChatListViewModel(new PageSink());
+        list.Apply(Page(Group("Today", a, b, c), Group("Yesterday", d, e)));
+        var changes = new List<NotifyCollectionChangedAction>();
+        list.Groups.CollectionChanged += (_, change) => changes.Add(change.Action);
+        foreach (var group in list.Groups)
+            group.Chats.CollectionChanged += (_, change) => changes.Add(change.Action);
+
+        Remove(a.Id);
+        Assert.Equal(["B", "C", "D", "E"], Rows(list).Select(row => row.Title));
+        Assert.Equal([NotifyCollectionChangedAction.Remove], changes);
+
+        changes.Clear();
+        Remove(b.Id, c.Id);
+        Assert.Equal(["Yesterday"], list.Groups.Select(group => group.Label));
+        Assert.Equal([NotifyCollectionChangedAction.Remove], changes);
+
+        void Remove(params Guid[] ids)
+        {
+            var page = Patch();
+            page.RemovedChatIds = [.. ids];
+            list.ApplyLive(page);
+        }
     }
 
     [Fact]

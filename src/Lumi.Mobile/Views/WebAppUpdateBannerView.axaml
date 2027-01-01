@@ -9,7 +9,7 @@
   <!-- It shows in a page's floating header, so it is glass. -->
   <Panel Margin="0,8,0,6">
     <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #WebAppUpdateBanner.CornerRadius}" />
-    <Border x:Name="WebAppUpdateBanner" Classes="floating-banner" Padding="16,14">
+    <Border x:Name="WebAppUpdateBanner" Theme="{StaticResource FloatingBanner}" Padding="16,14">
       <StackPanel Spacing="6">
         <TextBlock Text="{Binding WebAppUpdateTitle}" FontWeight="SemiBold" />
         <TextBlock Text="{Binding WebAppUpdateMessage}" TextWrapping="Wrap"

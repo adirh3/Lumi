@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Lumi.Localization;
 using Lumi.Services;
+using StrataTheme.Controls;
 
 namespace Lumi.Views;
 
@@ -25,6 +26,7 @@ internal sealed partial class BrowserCommentEditor : Window
     public BrowserCommentEditor()
     {
         AvaloniaXamlLoader.Load(this);
+        Styles.Add(new CommentEditorStyles());
         _box = this.FindControl<TextBox>("BrowserCommentBox")!;
         _box.MaxLength = MessageCommentFormatter.MaxCommentLength;
         FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;

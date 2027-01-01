@@ -61,7 +61,7 @@
           </StackPanel>
         </Button>
         <Button x:Name="SkipResumingConnectors"
-                Classes="subtle"
+                Theme="{StaticResource StatusAction}"
                 Content="{ui:Str Chat_SkipRemainingConnectors}"
                 Command="{Binding SkipConnectorStartupCommand}"
                 IsVisible="{Binding SkipConnectorStartupCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />

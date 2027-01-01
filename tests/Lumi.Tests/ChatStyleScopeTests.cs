@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -69,10 +70,12 @@ public sealed class ChatStyleScopeTests
         var panel = chat.FindControl<TranscriptViewport>("Transcript")!;
         await RenderUntilAsync(window, () => !chat.IsChatSurfaceLoading && !panel.HasPendingWork);
         var sender = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MessageSender");
-        var wash = sender.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Wash");
+        // What the pointer tints: the button's own content area, which fades to the button's background.
+        var wash = sender.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.TemplatedParent == sender);
         window.MouseMove(wash.TranslatePoint(new Point(2, wash.Bounds.Height / 2), window)!.Value);
         Pump(window);
         Assert.True(sender.IsPointerOver);
+        AssertBrush(sender, "Brush.GlassRowHover", sender.Background);
         Assert.True(wash.CornerRadius.TopLeft > 0);
         foreach (var parent in wash.GetVisualAncestors().TakeWhile(v => v is not StrataChatMessage))
         {
@@ -128,15 +131,9 @@ public sealed class ChatStyleScopeTests
     });
 
     [Fact]
-    public Task TranscriptDetailsStayWithTheirPartsAndKeepTheirPresentation() => WithWindow((window, chat) =>
+    public Task TranscriptDetailsKeepTheirPresentation() => WithWindow((window, chat) =>
     {
-        var foreignText = new TextBlock { Text = "Unrelated output", Classes = { "console-text" } };
-        var foreign = new Border
-        {
-            Classes = { "transcript-well", "transcript-error", "source-initial", "single-step-line", "agent-cluster-avatar" },
-            Child = foreignText,
-        };
-        var scope = new StackPanel { Name = "Transcript", Children = { foreign } };
+        var scope = new StackPanel { Name = "Transcript" };
         var terminal = new SingleToolItem(new TerminalPreviewItem("Command", "echo fixture", StrataAiToolCallStatus.Completed)
         {
             Output = "Fixture output"
@@ -156,9 +153,6 @@ public sealed class ChatStyleScopeTests
         panel.Children.Add(scope);
         Pump(window);
 
-        Assert.Null(foreign.Background);
-        Assert.Null(foreign.BorderBrush);
-        Assert.Equal(default, foreign.Padding);
         var wells = scope.GetVisualDescendants().OfType<Border>()
             .Where(control => control.Name is "SingleToolConsole" or "SingleToolDetails").ToArray();
         Assert.Equal(4, wells.Length);
@@ -170,7 +164,7 @@ public sealed class ChatStyleScopeTests
         var console = wells.Single(control => control.Name == "SingleToolConsole" && control.IsVisible);
         var output = console.GetVisualDescendants().OfType<TextBlock>().Last();
         Assert.Equal(TextWrapping.Wrap, output.TextWrapping);
-        Assert.NotEqual(output.FontFamily, foreignText.FontFamily);
+        Assert.Same(chat.FindResource("Font.FamilyMono"), output.FontFamily);
         var error = scope.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "TranscriptError");
         AssertBrush(error, "Brush.GlassFill", error.Background);
     });
@@ -185,7 +179,7 @@ public sealed class ChatStyleScopeTests
             StartedAt = DateTimeOffset.Now.AddMinutes(-2),
         };
         var view = new SubagentRunView { DataContext = model };
-        var foreign = new Border { Classes = { "run-well", "run-task", "run-error" } };
+        var foreign = new Border { Classes = { "run-task", "run-error" } };
         ((Panel)view.Content!).Children.Add(foreign);
         var window = new Window { Width = 700, Height = 600, Content = view };
         window.Show();
@@ -249,7 +243,7 @@ public sealed class ChatStyleScopeTests
             Assert.Equal(16, gauge.Width);
             Assert.Equal(16, gauge.Height);
             var title = content.GetVisualDescendants().OfType<TextBlock>()
-                .Single(control => control.Classes.Contains("header-card-title"));
+                .Single(control => control.Text == Loc.Chat_ContextWindow_Title);
             Assert.Equal(14.5, title.FontSize);
             AssertBrush(title, "Brush.TextPrimary", title.Foreground);
         }
@@ -303,11 +297,11 @@ public sealed class ChatStyleScopeTests
         var transcript = chat.FindControl<TranscriptViewport>("Transcript")!;
         Assert.IsType<ChatViewModel>(chat.DataContext).TranscriptTurns.Add(turn);
         Pump(window);
-        var card = transcript.GetVisualDescendants().OfType<Border>()
-            .Single(control => control.Classes.Contains("job-wake"));
-        Assert.NotNull(card.Background);
-        Assert.NotNull(card.BorderBrush);
+        var card = transcript.GetVisualDescendants().OfType<JobWakeCard>().Single();
+        AssertBrush(card, "Brush.GlassFill", card.Background);
+        AssertBrush(card, "Brush.GlassRim", card.BorderBrush);
         Assert.Equal(new CornerRadius(16), card.CornerRadius);
+        Assert.False(card.ClipToBounds);
     });
 
     [Fact]
@@ -752,9 +746,9 @@ public sealed class ChatStyleScopeTests
         void AssertStats(Control root, bool expectVisible = false)
         {
             var added = root.GetVisualDescendants().OfType<TextBlock>()
-                .Single(control => control.Classes.Contains("diff-added"));
+                .Single(control => control.Theme == chat.FindResource("LinesAdded"));
             var removed = root.GetVisualDescendants().OfType<TextBlock>()
-                .Single(control => control.Classes.Contains("diff-removed"));
+                .Single(control => control.Theme == chat.FindResource("LinesRemoved"));
             if (expectVisible)
             {
                 Assert.True(added.IsEffectivelyVisible);

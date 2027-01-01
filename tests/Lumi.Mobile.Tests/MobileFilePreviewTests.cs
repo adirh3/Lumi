@@ -5,7 +5,9 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -1996,6 +1998,60 @@ public sealed class MobileFilePreviewTests
             Assert.Equal(571, host.Bounds.Width, 1);
             Assert.True(Find<Button>(view, "PreviewCloseButton").IsVisible);
             Assert.True(File.Exists(preview.LocalPath));
+            AssertNoBindingErrors(logs);
+        });
+
+    /// <summary>A form's dates and longer choices open the app's own sheet from here too, over the whole app.</summary>
+    [Theory]
+    [InlineData("file", 412, 892)]
+    [InlineData("file", 984, 1092)]
+    [InlineData("plan", 412, 892)]
+    public Task AFormInAFileOrAPlanOpensTheAppsPickers(string place, double width, double height) =>
+        RunShellAsync(width, height, async (shell, view, window, logs) =>
+        {
+            const string form = """
+                ```form
+                {"id":"trip","title":"Trip","fields":[
+                  {"id":"date","label":"Start date","type":"date","value":"2026-10-13"},
+                  {"id":"pace","label":"Pace","type":"select","value":"Balanced","options":["Slow","Calm","Balanced","Busy","Fast","Any"]}]}
+                ```
+                """;
+            using var files = new TempFiles();
+            if (place == "file")
+            {
+                var preview = Show(shell, files, "trip.md", Encoding.UTF8.GetBytes(form));
+                await preview.LoadAsync();
+                await SettleAsync(window, () => !shell.IsFilePreviewMoving && !shell.IsDrawerMoving && preview.ShowMarkdown);
+            }
+            else
+            {
+                shell.Chat.PlanContent = form;
+                shell.Chat.OpenPlanCommand.Execute(null);
+            }
+
+            StrataInteractiveBlock? Form() => view.GetVisualDescendants().OfType<StrataInteractiveBlock>().SingleOrDefault();
+            StrataBottomSheet? Picker() => window.GetVisualDescendants().OfType<StrataBottomSheet>()
+                .SingleOrDefault(sheet => sheet is { Name: "InteractionPicker", IsPresented: true });
+            async Task<StrataBottomSheet> OpenAsync(string field)
+            {
+                Tap(window, await WaitForSheetButtonAsync(window, button => button.Name == field));
+                await SettleAsync(window, () => Picker()?.GetVisualDescendants().OfType<Button>().Any(button => button.Bounds.Height > 0) == true);
+                await SettleAsync(window);
+                Assert.Equal(new Size(width, height), Picker()!.Bounds.Size);
+                return Picker()!;
+            }
+
+            var days = (await OpenAsync("Field_date")).GetVisualDescendants().OfType<CalendarDayButton>().ToArray();
+            Assert.Equal(42, days.Length);
+            Assert.All(days, day => Assert.True(day.Bounds is { Height: >= 48, Width: >= 40 }, $"{day.Bounds.Size}"));
+            Form()!.ClosePicker();
+            await SettleAsync(window, () => Picker() is null);
+
+            var options = (await OpenAsync("Field_pace")).GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Name?.StartsWith("PickerOption_", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(6, options.Length);
+            Assert.All(options, option => Assert.Equal((Thickness)view.FindResource("Mobile.Sheet.ItemPadding")!, option.Padding));
+            Assert.Equal("Balanced", AutomationProperties.GetName(Assert.Single(options, option => option.Classes.Contains("selected"))));
             AssertNoBindingErrors(logs);
         });
 

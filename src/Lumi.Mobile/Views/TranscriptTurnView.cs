@@ -164,6 +164,26 @@ internal sealed class TranscriptTurnView : Decorator
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        StopUpdating();
+        _chat = null;
+        _scroll = null;
+        Child = null;
+        _items = null;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>
+    /// The turn's chat was left. What it shows leaves the visual tree at once, and whatever is open from it closes. Only the
+    /// slow part, letting go of its styles and inherited values, waits until the row is taken out.
+    /// </summary>
+    internal void Leave()
+    {
+        StopUpdating();
+        VisualChildren.Clear();
+    }
+
+    private void StopUpdating()
+    {
         _attached = false;
         _version++;
         _updateAction = null;
@@ -172,14 +192,9 @@ internal sealed class TranscriptTurnView : Decorator
         IsPreparing = false;
         _preparingAnswer = null;
         _chat?.CancelRealization(this);
-        _chat = null;
         if (_turn is not null)
             _turn.DisplayItems.CollectionChanged -= OnItemsChanged;
         SetAnchor(false);
-        _scroll = null;
-        Child = null;
-        _items = null;
-        base.OnDetachedFromVisualTree(e);
     }
 
     protected override Size MeasureOverride(Size availableSize)

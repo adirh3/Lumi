@@ -64,11 +64,14 @@ public partial class SettingsView : UserControl, IDisposable
 
     // Search opens what holds a match and remembers how each was, so clearing the search puts it back.
     private readonly Dictionary<Expander, bool> _expandedBeforeSearch = new();
-    private bool _allPagesLaidOut;
 
     // Search hides what doesn't match above any visibility a control has of its own (platform
     // availability, phone setup progress), then lets go so those bindings rule again.
     private readonly Dictionary<Control, IDisposable> _searchHidden = new();
+
+    // The search on screen or under way, and the cards of the pages it built that still have to be laid out.
+    private PageSearch? _search;
+    private readonly HashSet<Control> _notLaidOut = [];
 
     public bool IsRecordingHotkey => _isRecordingHotkey;
 
@@ -223,7 +226,6 @@ public partial class SettingsView : UserControl, IDisposable
         _pages[index] = page;
         var position = PageOrder.TakeWhile(other => other != index).Count(other => _pages[other] is not null);
         _pagesHost.Children.Insert(position, page);
-        _allPagesLaidOut = false;
 
         if (page.Children.FirstOrDefault() is Grid header)
         {
@@ -303,7 +305,6 @@ public partial class SettingsView : UserControl, IDisposable
         _pagesHost?.Children.Remove(page);
         _pages[index] = null;
         _pageHeaders[index] = null;
-        _allPagesLaidOut = false;
     }
 
     public void Dispose()
@@ -311,6 +312,7 @@ public partial class SettingsView : UserControl, IDisposable
         if (_isDisposed)
             return;
         _isDisposed = true;
+        _search = null;
         ReleaseSearchVisibility();
         CloseOpenedBySearch();
         for (var index = 0; index < _pages.Length; index++)
@@ -495,6 +497,7 @@ public partial class SettingsView : UserControl, IDisposable
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.CookieImportDialogRequested -= OnCookieImportDialogRequested;
         }
+        _search = null;
         ReleaseSearchVisibility();
         CloseOpenedBySearch();
         for (var index = 0; index < _pages.Length; index++)
@@ -669,6 +672,7 @@ public partial class SettingsView : UserControl, IDisposable
         if (string.IsNullOrWhiteSpace(query))
         {
             // Restore normal paged mode
+            _search = null;
             RestoreAllVisibility();
             _searchResultsHeader!.IsVisible = false;
             _noResultsPanel!.IsVisible = false;
@@ -682,128 +686,231 @@ public partial class SettingsView : UserControl, IDisposable
             return;
         }
 
-        var terms = query!.Trim();
-        int matchCount = 0;
-        var openedBySearch = new HashSet<Expander>();
+        // A page opened just before the search, as going back to a search does, isn't laid out yet.
+        if (_search is null)
+            UpdateLayout();
+        _search = new PageSearch(query.Trim());
+        SearchLaidOutCards(_search);
+    }
 
-        // Start from each control's own visibility, so a query that narrows doesn't remember the last one.
-        ReleaseSearchVisibility();
-        foreach (var index in PageOrder)
+    /// <summary>
+    /// Results are the pages' own rows, so the first search needs every page. Building them takes a while, so each card
+    /// waits for a turn of its own behind input and drawing: a typed letter shows at once and waits for one card at most.
+    /// What was on screen stays until there is a result, and later results only ever join the end of the list.
+    /// </summary>
+    private void SearchLaidOutCards(PageSearch search)
+    {
+        while (search.NextPage < PageOrder.Length && _pages[PageOrder[search.NextPage]] is StackPanel page)
+        {
+            while (search.NextCard < page.Children.Count && !_notLaidOut.Contains(page.Children[search.NextCard]))
+                FindOnCard(search, page, page.Children[search.NextCard++]);
+            if (search.NextCard < page.Children.Count)
+                break;
+
+            search.NextPage++;
+            search.NextCard = 0;
+        }
+
+        var isComplete = search.NextPage == PageOrder.Length;
+        if (search.MatchCount > 0 || isComplete)
+            ShowMatches(search);
+        if (!isComplete)
+            WaitForNextCard(search);
+    }
+
+    private void WaitForNextCard(PageSearch search)
+        => Dispatcher.UIThread.Post(() => LayOutNextCard(search), DispatcherPriority.Background);
+
+    // A page that hasn't been shown isn't laid out, so its rows aren't in the window and their bindings
+    // (text, choices, visibility) haven't run.
+    private void LayOutNextCard(PageSearch search)
+    {
+        if (_isDisposed || _search != search || VisualRoot is null)
+            return;
+        if (!IsEffectivelyVisible)
+        {
+            // Nothing is laid out while the window is hidden, so the search goes on with the first layout after that.
+            LayoutUpdated += OnLayoutUpdated;
+            return;
+
+            void OnLayoutUpdated(object? sender, EventArgs e)
+            {
+                LayoutUpdated -= OnLayoutUpdated;
+                WaitForNextCard(search);
+            }
+        }
+
+        var index = PageOrder[search.NextPage];
+        var wasVisible = _pages[index] is { IsVisible: true };
+        if (_pages[index] is null)
+        {
             EnsurePage(index);
-        LayOutAllPagesOnce();
+            foreach (var waiting in ((StackPanel)_pages[index]!).Children.Where(child => !IsPageHeader(child)))
+            {
+                _notLaidOut.Add(waiting);
+                HideForSearch(waiting);
+            }
+        }
+
+        var page = (StackPanel)_pages[index]!;
+        var card = page.Children[search.NextCard];
+        _notLaidOut.Remove(card);
+        ShowAfterSearch(card);
+        page.IsVisible = true;
+        UpdateLayout();
+        SearchLaidOutCards(search);
+
+        if (search.IsShown)
+            return;
+        page.IsVisible = wasVisible;
+        if (search.Hidden.Contains(card))
+            HideForSearch(card);
+    }
+
+    /// <summary>What a search has found so far. Nothing on screen changes until it is shown.</summary>
+    private sealed class PageSearch(string terms)
+    {
+        public string Terms { get; } = terms;
+        public int NextPage { get; set; }
+        public int NextCard { get; set; }
+        public int MatchCount { get; set; }
+        public bool IsShown { get; set; }
+        public HashSet<StackPanel> PagesWithMatches { get; } = [];
+        public List<(StrataSetting Row, bool IsMatch)> Rows { get; } = [];
+        public HashSet<Control> Hidden { get; } = [];
+        public HashSet<Expander> Opened { get; } = [];
+        public HashSet<Expander> Revealed { get; } = [];
+    }
+
+    private static bool IsPageHeader(Control child) => child is Grid && child.Classes.Contains("st-header");
+
+    private void FindOnCard(PageSearch search, StackPanel page, Control card)
+    {
+        if (IsPageHeader(card))
+            return;
+
+        var terms = search.Terms;
+        if (card is not StrataSettingGroup group)
+        {
+            // Previews, heroes and stats belong to browsing a page; the few that answer a search say so.
+            if (IsShownOutsideSearch(card) && SettingsSearch.Matches(terms, SettingsChrome.GetSearchText(card)))
+            {
+                search.MatchCount++;
+                search.PagesWithMatches.Add(page);
+            }
+            else
+            {
+                search.Hidden.Add(card);
+            }
+            return;
+        }
+
+        // Cards this computer can't use stay out of results.
+        if (!IsShownOutsideSearch(group))
+            return;
+
+        // If the card itself matches, show all its settings
+        bool groupHeaderMatches = SettingsSearch.Matches(terms, group.Header, group.Description);
+        bool groupHasResults = false;
+        var settings = SettingsIn(group).ToList();
+        // A card without rows of its own, or the AI accounts' providers, is one result; a provider
+        // match doesn't make the card's rows matches.
+        if ((groupHeaderMatches && settings.Count == 0)
+            || (group.Items.OfType<Controls.EasyConnectView>().Any() && MatchesAiAccount(terms)))
+        {
+            groupHasResults = true;
+            search.MatchCount++;
+        }
+
+        foreach (var item in settings)
+        {
+            if (!IsShownOutsideSearch(item))
+            {
+                search.Rows.Add((item, false));
+                continue;
+            }
+
+            bool matches = groupHeaderMatches || MatchesSetting(item, terms);
+            search.Rows.Add((item, matches));
+            if (!matches)
+            {
+                search.Hidden.Add(item);
+                continue;
+            }
+
+            groupHasResults = true;
+            search.MatchCount++;
+            if (item.FindLogicalAncestorOfType<Expander>() is { } parent)
+                search.Opened.Add(parent);
+        }
+
+        foreach (var disclosure in DisclosuresIn(group))
+        {
+            if (!IsShownOutsideSearch(disclosure) || !MatchesDisclosure(disclosure, terms))
+                continue;
+
+            search.Opened.Add(disclosure);
+            groupHasResults = true;
+            search.MatchCount++;
+        }
+
+        if (groupHasResults)
+            search.PagesWithMatches.Add(page);
+        else
+            search.Hidden.Add(group);
+    }
+
+    private void ShowMatches(PageSearch search)
+    {
+        foreach (var control in _searchHidden.Keys
+                     .Where(control => !search.Hidden.Contains(control) && !_notLaidOut.Contains(control)).ToList())
+            ShowAfterSearch(control);
+        foreach (var control in search.Hidden)
+            HideForSearch(control);
+        foreach (var (row, isMatch) in search.Rows)
+            row.IsHighlighted = isMatch;
+        // Once each: one folded again while later results arrive stays folded.
+        foreach (var expander in search.Opened.Where(search.Revealed.Add))
+            OpenForSearch(expander);
+        // What a narrower query no longer needs open closes again.
+        CloseOpenedBySearch(search.Opened);
 
         for (int i = 0; i < _pages.Length; i++)
         {
             if (_pages[i] is not StackPanel pageStack) continue;
 
+            // The page that was open waits for its turn in the list.
+            pageStack.IsVisible = search.PagesWithMatches.Contains(pageStack);
             pageStack.Classes.Set("searching", true);
-            bool pageHasResults = false;
-
-            foreach (var child in pageStack.Children)
-            {
-                if (child is Grid header && header.Classes.Contains("st-header"))
-                    continue;
-
-                if (child is not StrataSettingGroup group)
-                {
-                    // Previews, heroes and stats belong to browsing a page; the few that answer a search say so.
-                    if (child.IsVisible && SettingsSearch.Matches(terms, SettingsChrome.GetSearchText(child)))
-                    {
-                        matchCount++;
-                        pageHasResults = true;
-                    }
-                    else
-                    {
-                        HideForSearch(child);
-                    }
-                    continue;
-                }
-
-                // Cards this computer can't use stay out of results.
-                if (!group.IsVisible)
-                    continue;
-
-                // If the card itself matches, show all its settings
-                bool groupHeaderMatches = SettingsSearch.Matches(terms, group.Header, group.Description);
-                bool groupHasResults = false;
-                var settings = SettingsIn(group).ToList();
-                // A card without rows of its own, or the AI accounts' providers, is one result; a provider
-                // match doesn't make the card's rows matches.
-                if ((groupHeaderMatches && settings.Count == 0)
-                    || (group.Items.OfType<Controls.EasyConnectView>().Any() && MatchesAiAccount(terms)))
-                {
-                    groupHasResults = true;
-                    matchCount++;
-                }
-
-                foreach (var item in settings)
-                {
-                    item.IsHighlighted = false;
-                    if (!item.IsVisible)
-                        continue;
-
-                    bool matches = groupHeaderMatches || MatchesSetting(item, terms);
-                    item.IsHighlighted = matches;
-                    if (matches)
-                    {
-                        groupHasResults = true;
-                        matchCount++;
-                        if (item.FindLogicalAncestorOfType<Expander>() is { } parent)
-                            OpenForSearch(parent, openedBySearch);
-                    }
-                    else HideForSearch(item);
-                }
-
-                foreach (var disclosure in DisclosuresIn(group))
-                {
-                    if (!disclosure.IsVisible || !MatchesDisclosure(disclosure, terms))
-                        continue;
-
-                    OpenForSearch(disclosure, openedBySearch);
-                    groupHasResults = true;
-                    matchCount++;
-                }
-
-                if (!groupHasResults)
-                {
-                    HideForSearch(child);
-                    continue;
-                }
-
-                pageHasResults = true;
-            }
-
-            pageStack.IsVisible = pageHasResults;
-
             // Hide page descriptions during search — titles act as section dividers
-            if (i < _pageHeaders.Length && _pageHeaders[i] is { } searchedHeader)
+            if (_pageHeaders[i] is { } searchedHeader)
                 searchedHeader.Description.IsVisible = false;
         }
 
-        // What a narrower query no longer needs open closes again.
-        CloseOpenedBySearch(openedBySearch);
-
+        var matchCount = search.MatchCount;
         var resultWord = matchCount == 1 ? Loc.Search_Result : Loc.Search_Results;
 
         if (matchCount > 0)
         {
             _searchResultsHeader!.IsVisible = true;
             _searchCountText!.Text = matchCount.ToString(Loc.Culture);
-            _searchQueryText!.Text = string.Format(Loc.Search_ResultsFor, resultWord, terms);
+            _searchQueryText!.Text = string.Format(Loc.Search_ResultsFor, resultWord, search.Terms);
             _noResultsPanel!.IsVisible = false;
             _mainScrollViewer!.IsVisible = true;
-            _mainScrollViewer.ScrollToHome();
+            if (!search.IsShown)
+                _mainScrollViewer.ScrollToHome();
         }
         else
         {
             _searchResultsHeader!.IsVisible = false;
             _noResultsPanel!.IsVisible = true;
-            _noResultsQueryText!.Text = string.Format(Loc.Search_NoResultsFor, terms);
+            _noResultsQueryText!.Text = string.Format(Loc.Search_NoResultsFor, search.Terms);
             _mainScrollViewer!.IsVisible = false;
         }
+        search.IsShown = true;
 
-        if (DataContext is SettingsViewModel vmSearch)
-            vmSearch.SearchResultSummary = matchCount switch
+        if (DataContext is SettingsViewModel vm)
+            vm.SearchResultSummary = matchCount switch
             {
                 0 => Loc.Search_NoResults,
                 1 => Loc.Search_ResultCountSingular,
@@ -833,11 +940,10 @@ public partial class SettingsView : UserControl, IDisposable
         CloseOpenedBySearch();
     }
 
-    private void OpenForSearch(Expander expander, HashSet<Expander> opened)
+    private void OpenForSearch(Expander expander)
     {
         _expandedBeforeSearch.TryAdd(expander, expander.IsExpanded);
         expander.IsExpanded = true;
-        opened.Add(expander);
     }
 
     private void CloseOpenedBySearch(HashSet<Expander>? keepOpen = null)
@@ -890,27 +996,22 @@ public partial class SettingsView : UserControl, IDisposable
             _searchHidden[control] = control.Bind(Visual.IsVisibleProperty, new ConstantObservable<bool>(false), BindingPriority.Animation);
     }
 
-    // A page that hasn't been shown isn't laid out, so its rows aren't in the window and their bindings
-    // (text, choices, visibility) haven't run. The first search lays every page out once.
-    private void LayOutAllPagesOnce()
+    private void ShowAfterSearch(Control control)
     {
-        if (_allPagesLaidOut || !IsEffectivelyVisible || VisualRoot is null)
-            return;
-
-        foreach (var page in _pages)
-        {
-            if (page is not null)
-                page.IsVisible = true;
-        }
-        UpdateLayout();
-        _allPagesLaidOut = true;
+        if (_searchHidden.Remove(control, out var hidden))
+            hidden.Dispose();
     }
+
+    // Whether a control shows when no search hides it.
+    private static bool IsShownOutsideSearch(Control control)
+        => control.GetBaseValue(IsVisibleProperty).GetValueOrDefault(true);
 
     private void ReleaseSearchVisibility()
     {
         foreach (var binding in _searchHidden.Values)
             binding.Dispose();
         _searchHidden.Clear();
+        _notLaidOut.Clear();
     }
 
     private sealed class ConstantObservable<T>(T value) : IObservable<T>

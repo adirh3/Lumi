@@ -651,7 +651,7 @@ public sealed class MobileLocalizationTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var settings = view.FindControl<MobileSettingsView>("SettingsPage")!;
-                var choice = settings.FindControl<StrataComboBox>("SettingsLanguagePicker")!;
+                var choice = settings.GetVisualDescendants().OfType<StrataComboBox>().Single(box => box.Name == "SettingsLanguagePicker");
                 Assert.True(choice.IsEffectivelyVisible);
                 Assert.Equal(nativeName, choice.SelectedItem);
                 shell.Chat.PromptText = "Unsent original content";

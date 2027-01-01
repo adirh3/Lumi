@@ -22,7 +22,7 @@
   </UserControl.Styles>
   <Panel>
     <Panel Classes="mg-surface" x:Name="SourcesContent" mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding OpenId}">
-      <Border Classes="mg-wash"/>
+      <Border Theme="{StaticResource Mg.Wash}"/>
       <ScrollViewer x:Name="SourceScroll" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="32,30,32,40" MaxWidth="970" Spacing="22">
           <DockPanel>
@@ -35,9 +35,9 @@
             </Button>
             <Button x:Name="SourceBack" DockPanel.Dock="Left" Classes="subtle mg-back" IsVisible="{Binding !ShowOverview}"
                     Margin="0,0,12,0" VerticalAlignment="Center" Content="{loc:Str Workspace_Back}" Command="{Binding BackCommand}"/>
-            <Border DockPanel.Dock="Left" Classes="mg-tile" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0">
+            <mgmt:Tile DockPanel.Dock="Left" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0">
               <sc:StrataLineIcon Classes="source-icon" Data="{Binding Icon}"/>
-            </Border>
+            </mgmt:Tile>
             <StackPanel VerticalAlignment="Center" Spacing="3">
               <TextBlock Classes="mg-page-title" Text="{Binding Heading}"/>
               <TextBlock Classes="mg-page-lede" Text="{Binding Lede}" IsVisible="{Binding !IsEditing}"/>
@@ -54,19 +54,19 @@
               <DataTemplate x:DataType="vm:SourceCard">
                 <Button x:Name="SourceCard" Classes="mg-card" Command="{Binding OpenCommand}" CommandParameter="{Binding Id}"
                         AutomationProperties.Name="{Binding Name}">
-                  <Border Classes="mg-card-frame">
+                  <Border Theme="{StaticResource Mg.CardFrame}">
                     <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
                       <DockPanel>
-                        <Border DockPanel.Dock="Left" Classes="mg-tile" Margin="0,0,12,0">
+                        <mgmt:Tile DockPanel.Dock="Left" Margin="0,0,12,0">
                           <sc:StrataLineIcon Classes="source-icon" Data="{Binding Icon}"/>
-                        </Border>
+                        </mgmt:Tile>
                         <StackPanel VerticalAlignment="Center" Spacing="3">
                           <TextBlock Classes="mg-card-title" Text="{Binding Name}"/>
                           <TextBlock Classes="mg-meta" Text="{Binding Host}"/>
                         </StackPanel>
                       </DockPanel>
                       <TextBlock Grid.Row="1" Classes="mg-card-text" Text="{Binding Summary}"/>
-                      <Border Grid.Row="2" Classes="mg-card-divider" Margin="0,2"/>
+                      <Border Grid.Row="2" Theme="{StaticResource Mg.CardDivider}" Margin="0,2"/>
                       <DockPanel Grid.Row="3">
                         <PathIcon DockPanel.Dock="Right" Width="13" Height="13" Data="{StaticResource Icon.ChevronRight}" Foreground="{DynamicResource Brush.TextTertiary}"/>
                         <TextBlock Classes="mg-meta" Text="{Binding Status}" Foreground="{DynamicResource Mg.Hue}"/>
@@ -79,7 +79,7 @@
           </ItemsControl>
 
           <StackPanel Spacing="16" IsVisible="{Binding IsEditing}">
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="12">
                 <TextBlock Classes="mg-section-title" Text="{loc:Str FieldLabel_URL}"/>
                 <TextBox x:Name="SourceWebsite" Classes="mg-field" PlaceholderText="https://" FlowDirection="LeftToRight" Text="{Binding Website}"/>
@@ -105,7 +105,7 @@
           </StackPanel>
 
           <StackPanel Spacing="16" IsVisible="{Binding ShowDetail}">
-            <Border Classes="mg-section" IsVisible="{Binding HasAccounts}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding HasAccounts}">
               <StackPanel Spacing="14">
                 <DockPanel>
                   <Button x:Name="SourceConnect" DockPanel.Dock="Right" Classes="mg-button accent" Command="{Binding ConnectCommand}"
@@ -135,7 +135,7 @@
               </StackPanel>
             </Border>
 
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="10">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanEdit}">
@@ -171,7 +171,7 @@
               </StackPanel>
             </Border>
 
-            <Border Classes="mg-section" IsVisible="{Binding CanWatch}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding CanWatch}">
               <StackPanel Spacing="8">
                 <DockPanel>
                   <Button x:Name="SourceCreateJob" DockPanel.Dock="Right" Classes="mg-button" Content="{loc:Str Jobs_Create}" Command="{Binding CreateJobCommand}"/>
@@ -183,7 +183,7 @@
                     <DataTemplate x:DataType="m:BackgroundJob">
                       <Button x:Name="SourceJob" Classes="mg-row" AutomationProperties.Name="{Binding Name}" CommandParameter="{Binding}"
                               Command="{Binding $parent[ItemsControl].((vm:SourcesViewModel)DataContext).OpenJobCommand}">
-                        <Border Classes="mg-row-frame">
+                        <Border Theme="{StaticResource Mg.RowFrame}">
                           <DockPanel>
                             <PathIcon DockPanel.Dock="Right" Classes="mg-row-chevron" Data="{StaticResource Icon.ChevronRight}" Margin="10,0,0,0"/>
                             <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{Binding ActivationDisplay}" Margin="12,0,0,0"/>

@@ -116,11 +116,20 @@ The logical code history is tens of megabytes; it is not constructed in memory.
 The catalog covers transcript/chat-list/model-list **touch scrolling and flings**,
 switching to a different plain/rich/code chat, sending a short or multiline draft,
 opening model/project/title sheets,
-and moving between Chats, Jobs, Customize, and Settings. Setup, warmups and initial
+and moving between Chats, Jobs, Customize, and Settings. `open-rich` opens a chat when
+none is open, `chat-back` returns to the list, and `settings-appearance`,
+`settings-defaults` and `settings-back` open a page of Settings and leave it.
+`stream-back` and `stream-settings` leave a chat while a long answer keeps arriving.
+On the PWA, `rapid-return` taps Settings and 150 ms later the place it came from, and
+`type-plain` types a sentence at 70 ms a key; both keep that pace whether or not the app
+has answered. Setup, warmups and initial
 scroll positioning are excluded. Model opening uses a draft, as the compact
 composer exposes its model while composing. Measured input goes through Chromium's
 trusted touch injection or Android's native touchscreen input, not command execution
 or direct scroll-offset changes.
+A page counts as ready once its content could be used: laid out, drawn, and on top where a
+finger would land. One that is only bound or measured doesn't pass. The clock starts when
+the tap or key happened, not when a busy app heard of it.
 The host marks the input batch finished only after every injected tap/stroke has
 completed. A quiet gap between strokes cannot end recording early; settling and
 coverage checks run after that marker. Multi-stroke content cadence includes
@@ -165,7 +174,9 @@ does. The plain case rolls twice. A run needs the optimistic bubble with Thinkin
 confirmation, appended text while streaming and the final answer in order, with
 the keyboard closed and the tail settled. The scripted response time isn't a
 model-speed measurement. Android starts with the real IME open; a desktop browser
-does not simulate an OS keyboard.
+does not simulate an OS keyboard. `send-work` is an agent's turn: two steps, an
+answer with a list, a table and code that arrives in pieces, then the steps folding
+away above it. Read its blocked time and worst stall, not only when it is ready.
 
 `--filter scroll-reveal` specifically measures presentation hitches, not just
 motion within an already-built answer. A mixed, bounded page includes questions,
@@ -249,6 +260,21 @@ python tools\mobile-smoothness\benchmark.py --platform pwa `
   --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
   --output C:\bench\pwa-reference
 
+# Both renderers in one site: publish the threaded runtime, then bundle it into the ordinary one.
+dotnet publish src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj -c Release `
+  -p:LumiMobileSmoothness=true -p:LumiPwaRenderWorker=true `
+  --artifacts-path C:\bench\obj-worker -o C:\bench\reference-worker
+dotnet publish src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj -c Release `
+  -p:LumiMobileSmoothness=true -p:LumiPwaWorkerRoot=C:\bench\reference-worker\wwwroot `
+  --artifacts-path C:\bench\obj-ordinary -o C:\bench\reference-dual
+
+# Two builds in turns: the first time each page opens, on the threaded renderer.
+python tools\mobile-smoothness\benchmark.py --platform pwa `
+  --web-root C:\bench\reference-dual\wwwroot --candidate-root C:\bench\candidate-dual\wwwroot `
+  --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+  --renderer threaded --first-use --repeats 5 --filter nav,settings `
+  --output C:\bench\pwa-first-use
+
 # Opening chats from a PC across a network (compare only reports with the same delays).
 python tools\mobile-smoothness\benchmark.py --platform pwa `
   --web-root C:\bench\reference-pwa\wwwroot `
@@ -314,10 +340,42 @@ catalog prefixes (comma-separated). The default is three fresh app/browser runs
 with one unmeasured warmup per action. `--repeats` cannot be less than three.
 Before arming an action, setup waits up to 15 seconds for its rendered target to become
 touch-reachable; a covered target fails instead of receiving replayed or synthetic input.
+PWA reports also say what was on the screen and how long the app was busy. The compositor's
+own frames give the first change after the tap and when nine tenths of the way to the final
+picture was shown. A stall is a wait for the next UI frame, **including the first**: a slow
+first open is mostly that one. The report adds how late a second tap was heard, the wait for
+each typed letter, the page's own long tasks and CPU time per browser process. In a chat, the light
+behind the conversation moves for up to a second and counts towards that last tenth: when a chat's
+numbers look odd, look at the trace's own screenshots.
+
+`--first-use` runs each action as the first thing done in its own fresh browser, without a
+warmup; the default measures returning to it. Report the two separately: WebAssembly compiles
+a function when it is first called, so they have different costs. A fresh browser also compiles
+each graphics program the app draws with, which one that ran the app before has on disk: for
+a returning user, first use is somewhat quicker than reported. `--candidate-root` takes a
+second build and measures the two in turns, which puts whatever else the PC does on both.
+It writes a report for each and `comparison.json`, where `repeatable` keeps the usual 20% limit
+and `readySeparated` says every run after was quicker than every run before.
+
+A tap here lifts its finger at once. A real one stays down for about 50 to 150 ms, and that is
+when a pressed look has to show: measure it with `--hold-ms 80`, where the first change counts
+from the touch. The browser treats this time differently too. Chrome puts off whatever a page
+posts through its scheduler for 100 ms or until the finger lifts, so only a held finger shows all of it.
+
+`--renderer ordinary` (the default) is the single-threaded web app a desktop browser gets.
+`--renderer threaded` is the render worker that Android Chromium gets: **any** `workerframes`
+value, even 0, turns that off, so the default never measures it. It needs a two-runtime publish,
+sends an Android user agent and Lumi's cross-origin isolation headers, and fails unless the page
+ran the threaded runtime on the worker's WebGL 2 canvas. Its app runs outside the browser's main
+thread, so read UI stalls, page long tasks and rendered frames separately. A long stall there can
+be two shorter ones: while the worker is still drawing a frame, Avalonia lays out the next one
+without calling the page's frame callback, and a tap can get in between. It is still Chrome on
+a PC's processor and GPU, not a phone.
+
 The PWA uses an actual headed browser surface with a fixed 390 × 844 CSS/DIP
 app viewport, not emulated browser DPR. `--width`, `--height`, and an optional
 native Chromium `--dpr` override select a form factor. `--workerframes 1` exercises
-bitmap worker presentation separately from the benchmark's normal-renderer default.
+bitmap worker presentation separately from the benchmark's ordinary-renderer default.
 `--cpu-rate 2` applies Chromium's 2× CPU slowdown **after** startup to stress
 main-thread work. This isn't a particular phone's CPU. The measured viewport
 identity includes the slowdown and the renderer where the browser exposes it.
@@ -700,6 +758,20 @@ this bound, all cards remain reachable, and deferred editors preserve drafts. Mu
 coverage resumes scheduled jobs after the Paused group has fully loaded, checking that
 Enabled fills independently without scrolling. Each gallery measures its own end against
 the viewport, so later groups cannot suppress it and offscreen groups still stay bounded.
+
+`navigation` opens every page for the first time and again. `page-items` opens a job, project,
+skill, agent, memory and connector: for the first time, on a fresh visit to the page, and once
+more. A page that builds its editor only when something opens has to win that back here.
+`settings-pages` opens each page of Settings and types into its search. The report's JSON has
+one value per iteration in `interactionMs`, and beside it:
+
+- `firstResponsesMs`, from the action until its first reaction was drawn and the UI thread was
+  free again. Read this one for an action that goes on in steps, as the search does.
+- `gcPausesMs`, how long the garbage collector stopped the app. One pause can cost more than
+  the action it lands on.
+
+The first page opened in a process also pays for code that later ones share. Compare a page
+with the same pages opened before it, over several fresh starts of both builds in turns.
 
 The headed suite starts the actual Debug application on a native desktop host.
 It uses existing named controls and Avalonia button automation peers, not OS

@@ -42,16 +42,6 @@ public sealed partial class LibrarySectionOption : ObservableObject
     public required LibrarySection Section { get; init; }
 
     public required string Name { get; init; }
-
-    public bool IsAgents => Section == LibrarySection.Lumis;
-
-    public bool IsSkills => Section == LibrarySection.Skills;
-
-    public bool IsConnectors => Section == LibrarySection.McpServers;
-
-    public bool IsSources => Section == LibrarySection.Sources;
-
-    public bool IsProjects => Section == LibrarySection.Projects;
 }
 
 /// <summary>
@@ -65,7 +55,9 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ActionsLabel))]
     private string _name = "";
     [ObservableProperty] private string? _description;
-    [ObservableProperty] private string _glyph = "•";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TileGlyph))]
+    private string _glyph = "•";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBadge), nameof(ShowBadge))]
     private string? _badge;
@@ -134,16 +126,8 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
         ? Strings.Get("SwitchState", Name, Strings.Get(IsEnabled ? "SwitchOn" : "SwitchOff"))
         : "";
 
-    /// <summary>Agents and skills wear their own emoji; the other sections their line icon.</summary>
-    public bool UsesGlyph => Section is LibrarySection.Skills or LibrarySection.Lumis;
-
-    public bool IsProject => Section == LibrarySection.Projects;
-
-    public bool IsMemory => Section == LibrarySection.Memories;
-
-    public bool IsConnector => Section == LibrarySection.McpServers;
-
-    public bool IsSource => Section == LibrarySection.Sources;
+    /// <summary>Agents and skills wear their own emoji; the other sections their icon.</summary>
+    public string? TileGlyph => Section is LibrarySection.Skills or LibrarySection.Lumis ? Glyph : null;
 
     public bool IsJob => Section == LibrarySection.Jobs;
 
@@ -224,11 +208,7 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowRowDivider));
             OnPropertyChanged(nameof(ShowBadge));
             OnPropertyChanged(nameof(SwitchLabel));
-            OnPropertyChanged(nameof(UsesGlyph));
-            OnPropertyChanged(nameof(IsProject));
-            OnPropertyChanged(nameof(IsMemory));
-            OnPropertyChanged(nameof(IsConnector));
-            OnPropertyChanged(nameof(IsSource));
+            OnPropertyChanged(nameof(TileGlyph));
             OnPropertyChanged(nameof(IsJob));
             OnPropertyChanged(nameof(CanEdit));
             OnPropertyChanged(nameof(HasActions));
@@ -357,6 +337,8 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     public LibraryScope Scope => _scope;
 
+    public bool IsJobsPlace => _scope == LibraryScope.Jobs;
+
     /// <summary>Raised after the scope changes, including one applied once unsaved edits are discarded.</summary>
     public event Action? ScopeChanged;
 
@@ -441,6 +423,8 @@ public sealed partial class LibraryViewModel : ObservableObject
             OnSectionChanged();
 
         OnPropertyChanged(nameof(Scope));
+        OnPropertyChanged(nameof(IsJobsPlace));
+        OnPropertyChanged(nameof(Entries));
         OnPropertyChanged(nameof(ScopeTitle));
         OnPropertyChanged(nameof(PageTitle));
         OnPropertyChanged(nameof(ShowSectionChips));
@@ -721,12 +705,14 @@ public sealed partial class LibraryViewModel : ObservableObject
         return false;
     }
 
-    private ObservableCollection<LibraryEntryViewModel> _entries = [];
-    public ObservableCollection<LibraryEntryViewModel> Entries
-    {
-        get => _entries;
-        private set => SetProperty(ref _entries, value);
-    }
+    /// <summary>Jobs' rows. They are its own, so that going to Customize and back rebuilds neither place's list.</summary>
+    [ObservableProperty] private ObservableCollection<LibraryEntryViewModel> _jobRows = [];
+
+    /// <summary>The rows of every other place, reused in place from one section to the next.</summary>
+    [ObservableProperty] private ObservableCollection<LibraryEntryViewModel> _rows = [];
+
+    /// <summary>The rows of the place being shown.</summary>
+    public ObservableCollection<LibraryEntryViewModel> Entries => IsJobsPlace ? JobRows : Rows;
 
     public ObservableCollection<string> SectionNames { get; } =
         [Strings.Get("Projects"), Strings.Get("Skills"), Strings.Get("Agents"),
@@ -854,6 +840,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         ActionEntry = null;
         ClearSearchWithoutRebuild();
         StatusMessage = null;
+        JobRows.Clear();
+        Rows.Clear();
         Apply(new RemoteLibrary());
     }
 
@@ -944,7 +932,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             entry.IsGroupEnd = i == projected.Count - 1 || group != GroupOf(projected[i + 1]);
         }
 
-        // Reuse live row instances in place when switching sections or places: replacing an item in
+        // Reuse live row instances in place when switching sections: replacing an item in
         // ObservableCollection detaches and re-styles its entire visual subtree, whereas updating
         // the row's bindable properties keeps every realized container attached.
         if (!Entries.SequenceEqual(projected))
@@ -956,7 +944,12 @@ public sealed partial class LibraryViewModel : ObservableObject
             }
             else if ((Entries.Count == 0 && projected.Count > 64) || countDelta > 128)
             {
-                Entries = new ObservableCollection<LibraryEntryViewModel>(projected);
+                var rows = new ObservableCollection<LibraryEntryViewModel>(projected);
+                if (IsJobsPlace)
+                    JobRows = rows;
+                else
+                    Rows = rows;
+                OnPropertyChanged(nameof(Entries));
             }
             else
             {
@@ -1263,7 +1256,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         IsViewLoading = true;
         try
         {
-            if (entry.IsSource || _sink is not IRemoteLibraryDetailSink detailSink)
+            if (entry.Section == LibrarySection.Sources || _sink is not IRemoteLibraryDetailSink detailSink)
                 return;
 
             var detail = await detailSink.GetLibraryItemAsync(ResourceName(entry.Section), entry.Identifier);

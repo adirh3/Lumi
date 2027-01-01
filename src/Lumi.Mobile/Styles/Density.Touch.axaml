@@ -69,6 +69,8 @@
   <CornerRadius x:Key="Radius.Base">12</CornerRadius>
   <CornerRadius x:Key="Radius.Interactive">16</CornerRadius>
   <CornerRadius x:Key="Radius.Overlay">24</CornerRadius>
+  <!-- Buttons are flat: what a thumb presses has a fill, not a rim. -->
+  <Thickness x:Key="Stroke.Button">0</Thickness>
 
   <!-- ── Sizing ────────────────────────────────────────────────────────────────────────────────
     48dp is the documented minimum tappable target; anything a thumb aims for is at least that.
@@ -76,6 +78,7 @@
   <x:Double x:Key="Size.ControlHeightS">48</x:Double>
   <x:Double x:Key="Size.ControlHeightM">52</x:Double>
   <x:Double x:Key="Size.ControlHeightL">60</x:Double>
+  <x:Double x:Key="Size.ImageViewerButton">48</x:Double>
 
   <!-- Named so views stop inventing their own row and icon-button metrics. Icons are Android's 24dp. -->
   <x:Double x:Key="Touch.RowHeight">56</x:Double>

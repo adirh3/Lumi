@@ -28,10 +28,10 @@
                 Classes.failed="{Binding IsFailed}"
                 Command="{Binding OpenCommand}"
                 AutomationProperties.Name="{Binding Name}">
-          <Border Classes="mg-card-frame">
+          <Border Theme="{StaticResource Mg.CardFrame}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Bottom">
-                <Border Classes="mg-card-divider" />
+                <Border Theme="{StaticResource Mg.CardDivider}" />
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Right" Classes="mg-meta job-status"
                              Classes.live="{Binding IsRunning}" Classes.failed="{Binding IsFailed}"
@@ -56,7 +56,7 @@
                   <PathIcon Data="{StaticResource Icon.Play}" FlowDirection="LeftToRight" />
                 </Button>
                 <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
-                  <Border Classes="mg-tile">
+                  <mgmt:Tile>
                     <Panel>
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTriggered}" />
@@ -64,7 +64,7 @@
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Bolt}" IsVisible="{Binding IsSourceTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTriggered}" />
                     </Panel>
-                  </Border>
+                  </mgmt:Tile>
                   <Border Classes="job-dot on" IsVisible="{Binding IsEnabled}" />
                   <Border Classes="job-dot failed" IsVisible="{Binding IsFailed}" />
                   <Border Classes="job-dot live" IsVisible="{Binding IsRunning}" />
@@ -99,7 +99,7 @@
     </Style>
 
     <!-- What wakes a job, as a line icon in the page's hue on its tile. -->
-    <Style Selector="Border.mg-tile sc|StrataLineIcon.job-glyph">
+    <Style Selector="mgmt|Tile sc|StrataLineIcon.job-glyph">
       <Setter Property="Width" Value="18" />
       <Setter Property="Height" Value="18" />
       <Setter Property="StrokeThickness" Value="1.8" />
@@ -107,7 +107,7 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.mg-tile.lg sc|StrataLineIcon.job-glyph">
+    <Style Selector="mgmt|Tile.lg sc|StrataLineIcon.job-glyph">
       <Setter Property="Width" Value="30" />
       <Setter Property="Height" Value="30" />
       <Setter Property="StrokeThickness" Value="1.6" />
@@ -154,18 +154,18 @@
     </Style>
 
     <!-- Cards: a running job's carries the accent, a failing one a hint of danger. -->
-    <Style Selector="Button.job-card.live Border.mg-card-frame">
+    <Style Selector="Button.job-card.live > Border">
       <Setter Property="Background" Value="{DynamicResource Mg.SelectedBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Mg.SelectedBorder}" />
     </Style>
-    <Style Selector="Button.job-card.live:pointerover Border.mg-card-frame">
+    <Style Selector="Button.job-card.live:pointerover > Border">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="Button.job-card.failed Border.mg-card-frame">
+    <Style Selector="Button.job-card.failed > Border">
       <Setter Property="Background" Value="{DynamicResource Job.DangerFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Job.DangerBorder}" />
     </Style>
-    <Style Selector="Button.job-card.failed:pointerover Border.mg-card-frame">
+    <Style Selector="Button.job-card.failed:pointerover > Border">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
     <Style Selector="TextBlock.job-schedule">
@@ -202,15 +202,16 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Button.mg-card:pointerover Button.job-card-run, Button.job-card-run:focus-visible">
+    <Style Selector="Button.mg-card:pointerover > Border > DockPanel > DockPanel > Button.job-card-run,
+                     Button.job-card-run:focus-visible">
       <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Button.job-card-run PathIcon">
+    <Style Selector="Button.job-card-run > PathIcon">
       <Setter Property="Width" Value="11" />
       <Setter Property="Height" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="Button.job-card-run:pointerover PathIcon">
+    <Style Selector="Button.job-card-run:pointerover > PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
 
@@ -251,7 +252,7 @@
       <Setter Property="Padding" Value="7,1,7,2" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.job-group-count TextBlock">
+    <Style Selector="Border.job-group-count > TextBlock">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
@@ -270,33 +271,33 @@
     </Style>
 
     <!-- Chips with line icons, and the danger chip the shared styles don't have. -->
-    <Style Selector="Border.mg-chip sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip sc|StrataLineIcon">
       <Setter Property="Width" Value="11" />
       <Setter Property="Height" Value="11" />
       <Setter Property="StrokeThickness" Value="2" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="Border.mg-chip.hue sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip.hue sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
     </Style>
-    <Style Selector="Border.mg-chip.success sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip.success sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
     </Style>
-    <Style Selector="Border.mg-chip.accent sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip.accent sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="Border.mg-chip.warning sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip.warning sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
-    <Style Selector="Border.mg-chip.danger">
+    <Style Selector="mgmt|Chip.danger">
       <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
     </Style>
-    <Style Selector="Border.mg-chip.danger TextBlock">
+    <Style Selector="mgmt|Chip.danger TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
-    <Style Selector="Border.mg-chip.danger sc|StrataLineIcon">
+    <Style Selector="mgmt|Chip.danger sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
 
@@ -453,7 +454,7 @@
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="Panel#JobDetail Button.mg-filter.job-chip.selected TextBlock">
+    <Style Selector="Panel#JobDetail Button.mg-filter.job-chip.selected > TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
@@ -487,7 +488,7 @@
       <Setter Property="VerticalAlignment" Value="Bottom" />
       <Setter Property="Margin" Value="24,0,24,22" />
     </Style>
-    <Style Selector="StackPanel.job-float-stack > Border.mg-floatbar">
+    <Style Selector="StackPanel.job-float-stack > Border">
       <Setter Property="Margin" Value="0" />
     </Style>
   </UserControl.Styles>
@@ -497,15 +498,15 @@
     <!-- ══════════════════════════ OVERVIEW ══════════════════════════ -->
     <Panel x:Name="JobsOverview" Classes="mg-surface" IsVisible="{Binding ShowOverview}"
            mgmt:ManagementMotion.Entrance="True">
-      <Border Classes="mg-wash" />
+      <Border Theme="{StaticResource Mg.Wash}" />
       <ScrollViewer x:Name="JobsOverviewScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="32,30,32,40" Spacing="24">
 
           <!-- Header -->
           <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-            <Border Grid.RowSpan="2" Classes="mg-tile" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
+            <mgmt:Tile Grid.RowSpan="2" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
               <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" Width="22" Height="22" />
-            </Border>
+            </mgmt:Tile>
             <DockPanel Grid.Column="1" MinHeight="48">
               <Button x:Name="JobsNewButton" DockPanel.Dock="Right" Classes="mg-button accent" VerticalAlignment="Center" Margin="16,0,0,0"
                       Command="{Binding NewJobCommand}">
@@ -521,31 +522,31 @@
 
           <!-- Stats -->
           <WrapPanel x:Name="JobsStats" IsVisible="{Binding ShowStats}" ItemSpacing="10" LineSpacing="12">
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding EnabledJobCountText}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Jobs_FilterEnabled}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat" IsVisible="{Binding HasRunningJobs}">
+            <Border Theme="{StaticResource Mg.Stat}" IsVisible="{Binding HasRunningJobs}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value live" Text="{Binding RunningJobCountText}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Jobs_GroupRunning}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat" IsVisible="{Binding HasAttentionJobs}">
+            <Border Theme="{StaticResource Mg.Stat}" IsVisible="{Binding HasAttentionJobs}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value failed" Text="{Binding AttentionJobCountText}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Jobs_GroupAttention}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding PausedJobCountText}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Jobs_FilterPaused}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat" IsVisible="{Binding HasNextRun}">
+            <Border Theme="{StaticResource Mg.Stat}" IsVisible="{Binding HasNextRun}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding NextRunValue}" />
                 <TextBlock Classes="mg-stat-label" Text="{Binding NextRunLabel}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
@@ -554,7 +555,7 @@
           </WrapPanel>
 
           <!-- Search or filters narrowing what shows -->
-          <Border Classes="mg-chip hue" HorizontalAlignment="Left" IsVisible="{Binding HasActiveFilters}" Padding="12,5,6,5">
+          <mgmt:Chip Classes="hue" HorizontalAlignment="Left" IsVisible="{Binding HasActiveFilters}" Padding="12,5,6,5">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.Filter}" />
               <TextBlock Text="{Binding JobCountDisplay}" />
@@ -564,7 +565,7 @@
                 <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
               </Button>
             </StackPanel>
-          </Border>
+          </mgmt:Chip>
 
           <!-- Running now -->
           <StackPanel x:Name="JobsRunningGroup" Spacing="12" IsVisible="{Binding HasRunningCards}">
@@ -622,10 +623,10 @@
 
           <!-- First run -->
           <StackPanel x:Name="JobsEmptyState" IsVisible="{Binding ShowEmptyState}" Spacing="12" Margin="0,48,0,0" HorizontalAlignment="Center">
-            <Border Classes="mg-empty-hero">
+            <mgmt:Tile Classes="hero">
               <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Clock}" Width="28" Height="28" StrokeThickness="1.7"
                                  Foreground="{DynamicResource Mg.Hue}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
+            </mgmt:Tile>
             <TextBlock Classes="mg-empty-title" Text="{loc:Str Jobs_EmptyOverviewTitle}" Margin="0,6,0,0" />
             <TextBlock Classes="mg-empty-text" Text="{loc:Str Jobs_EmptyOverviewText}" />
             <Button Classes="mg-button accent" HorizontalAlignment="Center" Margin="0,8,0,0" Command="{Binding NewJobCommand}">
@@ -662,7 +663,7 @@
         <ControlTemplate x:Key="JobEditorTemplate">
           <Panel>
       <DockPanel>
-        <Border DockPanel.Dock="Top" Classes="mg-topbar">
+        <Border DockPanel.Dock="Top" Theme="{StaticResource Mg.Topbar}">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSelectedJob}">
               <Button x:Name="JobsRunNowButton" Classes="mg-button"
@@ -705,7 +706,7 @@
             <!-- Hero -->
             <DockPanel>
               <Panel DockPanel.Dock="Left" Margin="0,0,22,0" VerticalAlignment="Top">
-                <Border Classes="mg-tile lg">
+                <mgmt:Tile Classes="lg">
                   <Panel>
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTrigger}" />
@@ -713,7 +714,7 @@
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Bolt}" IsVisible="{Binding IsSourceTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTrigger}" />
                   </Panel>
-                </Border>
+                </mgmt:Tile>
                 <Border Classes="job-dot lg on" IsVisible="{Binding IsSelectedJobEnabled}" />
                 <Border Classes="job-dot lg failed" IsVisible="{Binding IsSelectedFailing}" />
                 <Border Classes="job-dot lg live" IsVisible="{Binding IsSelectedRunning}" />
@@ -724,51 +725,51 @@
                 <TextBox x:Name="JobDescriptionInput" Classes="mg-lede-input" Text="{Binding EditDescription}"
                          PlaceholderText="{loc:Str Jobs_WatermarkDescription}" />
                 <WrapPanel ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0" IsVisible="{Binding HasSelectedJob}">
-                  <Border Classes="mg-chip accent" IsVisible="{Binding IsSelectedRunning}">
+                  <mgmt:Chip Classes="accent" IsVisible="{Binding IsSelectedRunning}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <Border Classes="job-live-dot" Width="6" Height="6" />
                       <TextBlock Text="{Binding SelectedLifecycleStatus}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip success" IsVisible="{Binding IsSelectedJobEnabled}">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="success" IsVisible="{Binding IsSelectedJobEnabled}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <Ellipse Classes="mg-dot" Width="6" Height="6" Fill="{DynamicResource Brush.SuccessDefault}" />
                       <TextBlock Text="{Binding SelectedActivationStatus}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding IsSelectedJobPaused}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding IsSelectedJobPaused}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" />
                       <TextBlock Text="{Binding SelectedActivationStatus}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip hue">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Clock}" />
                       <TextBlock Text="{Binding SelectedScheduleText}" />
                     </StackPanel>
-                  </Border>
+                  </mgmt:Chip>
                   <Button x:Name="JobsChatLink" Classes="mg-pill-link" IsVisible="{Binding HasSelectedChat}"
                           Command="{Binding OpenChatCommand}" CommandParameter="{Binding SelectedJob}"
                           ToolTip.Tip="{loc:Str Jobs_OpenChat}">
-                    <Border Classes="mg-chip">
+                    <mgmt:Chip>
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <PathIcon Data="{DynamicResource Icon.Chat}" />
                         <TextBlock Text="{Binding SelectedChatTitle}" />
                       </StackPanel>
-                    </Border>
+                    </mgmt:Chip>
                   </Button>
                 </WrapPanel>
               </StackPanel>
             </DockPanel>
 
             <!-- Status -->
-            <Border x:Name="JobsStatusOverview" Classes="mg-section" IsVisible="{Binding HasSelectedJob}">
+            <Border x:Name="JobsStatusOverview" Theme="{StaticResource Mg.Section}" IsVisible="{Binding HasSelectedJob}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{DynamicResource Icon.Refresh}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Jobs_Status}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_StatusCaption}" />
@@ -780,30 +781,30 @@
                     <StackPanel Spacing="7">
                       <TextBlock Classes="mg-eyebrow" Text="{loc:Str Jobs_ResultTitle}" />
                       <Panel HorizontalAlignment="Left">
-                        <Border Classes="mg-chip accent" IsVisible="{Binding IsSelectedLifecycleInProgress}">
+                        <mgmt:Chip Classes="accent" IsVisible="{Binding IsSelectedLifecycleInProgress}">
                           <StackPanel Orientation="Horizontal" Spacing="6">
                             <Border Classes="job-live-dot" Width="6" Height="6" />
                             <TextBlock Text="{Binding SelectedLifecycleStatus}" />
                           </StackPanel>
-                        </Border>
-                        <Border Classes="mg-chip success" IsVisible="{Binding IsSelectedLifecycleCompleted}">
+                        </mgmt:Chip>
+                        <mgmt:Chip Classes="success" IsVisible="{Binding IsSelectedLifecycleCompleted}">
                           <StackPanel Orientation="Horizontal" Spacing="6">
                             <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Check}" />
                             <TextBlock Text="{Binding SelectedLifecycleStatus}" />
                           </StackPanel>
-                        </Border>
-                        <Border Classes="mg-chip warning" IsVisible="{Binding IsSelectedLifecycleSkipped}">
+                        </mgmt:Chip>
+                        <mgmt:Chip Classes="warning" IsVisible="{Binding IsSelectedLifecycleSkipped}">
                           <TextBlock Text="{Binding SelectedLifecycleStatus}" />
-                        </Border>
-                        <Border Classes="mg-chip danger" IsVisible="{Binding IsSelectedLifecycleFailed}">
+                        </mgmt:Chip>
+                        <mgmt:Chip Classes="danger" IsVisible="{Binding IsSelectedLifecycleFailed}">
                           <StackPanel Orientation="Horizontal" Spacing="6">
                             <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Alert}" />
                             <TextBlock Text="{Binding SelectedLifecycleStatus}" />
                           </StackPanel>
-                        </Border>
-                        <Border Classes="mg-chip" IsVisible="{Binding IsSelectedLifecycleIdle}">
+                        </mgmt:Chip>
+                        <mgmt:Chip IsVisible="{Binding IsSelectedLifecycleIdle}">
                           <TextBlock Text="{Binding SelectedLifecycleStatus}" />
-                        </Border>
+                        </mgmt:Chip>
                       </Panel>
                       <TextBlock Classes="job-fact-meta" IsVisible="{Binding HasSelectedLastRunTime}">
                         <Run Text="{Binding SelectedLastRunRelative}" Foreground="{DynamicResource Brush.TextSecondary}" />
@@ -840,23 +841,23 @@
                 </Button>
 
                 <WrapPanel ItemSpacing="6" LineSpacing="6">
-                  <Border Classes="mg-chip" IsVisible="{Binding HasSelectedStarted}">
+                  <mgmt:Chip IsVisible="{Binding HasSelectedStarted}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Clock}" />
                       <TextBlock Text="{Binding SelectedStartedText, StringFormat={loc:Str Jobs_ResultStartedAt}}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding HasSelectedExitCode}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding HasSelectedExitCode}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Terminal}" />
                       <TextBlock Text="{Binding SelectedExitCodeText, StringFormat={loc:Str Jobs_ResultExitCodeValue}}" />
                     </StackPanel>
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
 
                 <StackPanel Spacing="8" IsVisible="{Binding HasSelectedScriptOutput}">
                   <TextBlock Classes="mg-eyebrow" Text="{loc:Str Jobs_ResultOutput}" />
-                  <Border Classes="mg-inset" Padding="0">
+                  <Border Theme="{StaticResource Mg.Inset}">
                     <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                       <SelectableTextBlock Text="{Binding SelectedScriptOutput}" Margin="14,12"
                                            FontFamily="{DynamicResource Font.FamilyMono}" FontSize="12"
@@ -868,12 +869,12 @@
             </Border>
 
             <!-- What Lumi should do -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{DynamicResource Icon.Document}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Jobs_FieldPrompt}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_SectionBasicsDescription}" />
@@ -897,12 +898,12 @@
             </Border>
 
             <!-- When should Lumi wake up? -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="16">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{DynamicResource Icon.Clock}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Jobs_SectionTrigger}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_FieldTriggerDescription}" />
@@ -983,7 +984,7 @@
                   <ItemsControl x:Name="JobsSourceFeeds" ItemsSource="{Binding SourceFeeds}" IsVisible="{Binding HasSourceLists}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:SourceFeedEditor">
-                        <Border Classes="mg-inset" Padding="14" Margin="0,0,0,10">
+                        <Border Theme="{StaticResource Mg.Inset}" Margin="0,0,0,10">
                           <StackPanel Spacing="12">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                               <ComboBox x:Name="SourceListPicker" Classes="job-combo" ItemsSource="{Binding Lists}"
@@ -1107,7 +1108,7 @@
                 <StackPanel x:Name="JobsScheduleSettings" Spacing="16" IsVisible="{Binding IsScheduledTrigger}">
                   <StackPanel>
                     <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldSchedule}" />
-                    <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                    <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                       <WrapPanel ItemSpacing="2" LineSpacing="2">
                         <Button Classes="mg-segment" Classes.selected="{Binding IsIntervalSchedule}"
                                 Command="{Binding SetScheduleTypeCommand}" CommandParameter="0" Content="{loc:Str Jobs_ScheduleInterval}" />
@@ -1200,7 +1201,7 @@
                 <StackPanel x:Name="JobsScriptSettings" Spacing="14" IsVisible="{Binding IsScriptTrigger}">
                   <StackPanel>
                     <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldScriptLanguage}" />
-                    <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                    <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                       <WrapPanel ItemSpacing="2" LineSpacing="2">
                         <Button Classes="mg-segment" Classes.selected="{Binding IsPowerShellScript}"
                                 Command="{Binding SetScriptLanguageCommand}" CommandParameter="0" Content="{loc:Str Jobs_ScriptPowerShell}" />
@@ -1283,7 +1284,7 @@
                     <TextBlock Classes="job-option-title" Text="{loc:Str Jobs_FieldNoChange}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_FieldNoChangeDescription}" />
                   </StackPanel>
-                  <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                  <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                     <WrapPanel ItemSpacing="2" LineSpacing="2">
                       <Button x:Name="JobsNoChangeReply" Classes="mg-segment" Classes.selected="{Binding IsReplyOnNoChange}"
                               Command="{Binding SetNoChangeBehaviorCommand}" CommandParameter="reply"
@@ -1334,7 +1335,7 @@
         </Border>
 
         <!-- Save bar -->
-        <Border x:Name="JobSaveBar" Classes="mg-floatbar" IsVisible="{Binding ShowSaveBar}">
+        <Border x:Name="JobSaveBar" Theme="{StaticResource Mg.Floatbar}" IsVisible="{Binding ShowSaveBar}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
             <DockPanel VerticalAlignment="Center">
               <Ellipse DockPanel.Dock="Left" Classes="mg-dot" Fill="{DynamicResource Brush.AccentDefault}" Margin="0,0,9,0" />
@@ -1351,7 +1352,7 @@
         </Border>
 
         <!-- Delete confirmation -->
-        <Border x:Name="JobDeleteBar" Classes="mg-floatbar danger" IsVisible="{Binding IsConfirmingDelete}">
+        <Border x:Name="JobDeleteBar" Theme="{StaticResource Mg.Floatbar}" Classes="danger" IsVisible="{Binding IsConfirmingDelete}">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
             <DockPanel VerticalAlignment="Center">
               <PathIcon DockPanel.Dock="Left" Data="{DynamicResource Icon.Trash}" Width="13" Height="13"
@@ -1368,7 +1369,7 @@
         </Border>
       </StackPanel>
 
-      <Border Classes="mg-saved-toast" IsVisible="{Binding ShowSavedToast}">
+      <Border Theme="{StaticResource Mg.SavedToast}" IsVisible="{Binding ShowSavedToast}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <PathIcon Data="{DynamicResource Icon.Check}" Width="12" Height="12"
                     Foreground="{DynamicResource Brush.SuccessDefault}" />

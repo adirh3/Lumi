@@ -10,6 +10,7 @@
              xmlns:st="using:Lumi.Views.Settings"
              xmlns:loc="using:Lumi.Localization"
              xmlns:views="using:Lumi.Views"
+             xmlns:mgmt="using:Lumi.Views.Management"
              x:Class="Lumi.Views.SettingsView"
              x:DataType="vm:SettingsViewModel"
              x:CompileBindings="True">
@@ -53,7 +54,7 @@
   </UserControl.Styles>
 
   <Panel>
-    <Border Classes="st-wash" />
+    <Border Theme="{StaticResource St.Wash}" />
 
     <ScrollViewer x:Name="MainScrollViewer" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <!-- A capped star column: every page takes the same width up to the cap and stays at the left,
@@ -71,25 +72,25 @@
     <!-- ═══ Page 0: Profile ═══ -->
     <StackPanel x:Name="PageProfile" Classes="st-page motion-surface">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Profile}" Foreground="{DynamicResource St.Hue.Profile}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_Profile}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_ProfileDesc}" />
         </StackPanel>
       </Grid>
 
-      <Border x:Name="ProfileHero" Classes="st-hero">
+      <Border x:Name="ProfileHero" Theme="{StaticResource St.Hero}">
         <Panel>
-          <Border Classes="st-hero-glow" />
+          <Border Theme="{StaticResource St.HeroGlow}" />
           <Grid ColumnDefinitions="Auto,*" Margin="22,20">
-            <Border Classes="st-avatar" Margin="0,0,18,0">
+            <mgmt:Tile Classes="st-avatar" Margin="0,0,18,0">
               <Panel>
                 <TextBlock x:Name="ProfileInitialText" Text="{Binding ProfileInitial}" IsVisible="{Binding HasProfileInitial}" />
                 <PathIcon Data="{StaticResource St.Icon.Profile}" IsVisible="{Binding !HasProfileInitial}" />
               </Panel>
-            </Border>
+            </mgmt:Tile>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock x:Name="ProfileGreetingText" Classes="st-hero-title" Text="{Binding ProfileGreeting}" />
               <TextBlock Classes="st-hero-text" Text="{loc:Str Settings_ProfileHeroText}" />
@@ -105,7 +106,7 @@
                    PlaceholderText="{loc:Str Watermark_EnterName}" Width="240" />
         </sc:StrataSetting>
         <sc:StrataSetting Header="{loc:Str Setting_Sex}" Description="{loc:Str SettingDesc_Sex}">
-          <Border Classes="mg-segmented">
+          <Border Theme="{StaticResource Mg.Segmented}">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button x:Name="SettingsSexMale" Classes="mg-segment" Classes.selected="{Binding IsSexMale}"
                       Command="{Binding SelectSexCommand}" CommandParameter="male">
@@ -203,9 +204,9 @@
     <!-- ═══ Page 1: General ═══ -->
     <StackPanel x:Name="PageGeneral" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.General}" Foreground="{DynamicResource St.Hue.General}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_General}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_GeneralDesc}" />
@@ -257,9 +258,9 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
-                        <Border Classes="st-keycap">
+                        <mgmt:Chip Classes="st-keycap">
                           <TextBlock Text="{Binding}" />
-                        </Border>
+                        </mgmt:Chip>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -314,9 +315,9 @@
         </Style>
       </StackPanel.Styles>
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Mobile}" Foreground="{DynamicResource St.Hue.Mobile}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_Mobile}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_MobileDesc}" />
@@ -334,7 +335,7 @@
                           Header="{loc:Str Setting_MobileConnection}"
                           st:SettingsChrome.SearchText="{loc:Str Settings_MobileDesc}">
           <StackPanel Spacing="12">
-            <Border Classes="st-rows" Padding="4">
+            <Border Theme="{StaticResource St.Rows}" Padding="4">
               <UniformGrid x:Name="MobileTransportChoices" Columns="4" ColumnSpacing="4" RowSpacing="4"
                            SizeChanged="OnMobileTransportSizeChanged">
                 <Button x:Name="DevicesOffButton" Classes="subtle device-choice"
@@ -543,7 +544,7 @@
               </Button>
             </UniformGrid>
 
-            <Border x:Name="MobileSetupPanel" Classes="st-rows" IsVisible="{Binding ShowPhoneInvitation}" Padding="12">
+            <Border x:Name="MobileSetupPanel" Theme="{StaticResource St.Rows}" IsVisible="{Binding ShowPhoneInvitation}" Padding="12">
               <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12"
                     SizeChanged="OnInvitationSizeChanged">
                 <Border Width="184" Height="184" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -753,9 +754,9 @@
     <!-- ═══ Page 3: Appearance ═══ -->
     <StackPanel x:Name="PageAppearance" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*,Auto">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Appearance}" Foreground="{DynamicResource St.Hue.Appearance}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_Appearance}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_AppearanceDesc}" />
@@ -772,7 +773,7 @@
       </Grid>
 
       <!-- A small Lumi, drawn from the live theme tokens, so every choice below shows here at once. -->
-      <Border x:Name="AppearancePreview" Classes="st-preview">
+      <Border x:Name="AppearancePreview" Theme="{StaticResource St.Preview}">
         <Panel>
           <Canvas x:Name="AppearancePreviewGlow" IsHitTestVisible="False" Opacity="{Binding PreviewGlowOpacity}">
             <Ellipse Canvas.Left="190" Canvas.Top="120" Width="260" Height="150" Fill="{DynamicResource Brush.AccentDefault}" Opacity="0.85">
@@ -800,12 +801,12 @@
           <Grid ColumnDefinitions="104,*">
             <StackPanel Margin="14,18,10,12" Spacing="10">
               <Border Height="22" CornerRadius="7" Background="{DynamicResource Brush.AccentSubtle}">
-                <Border Classes="st-preview-line" Width="46" Margin="9,0" VerticalAlignment="Center" Opacity="0.3" />
+                <Border Theme="{StaticResource St.PreviewLine}" Width="46" Margin="9,0" VerticalAlignment="Center" />
               </Border>
-              <Border Classes="st-preview-line" Width="58" Margin="9,0,0,0" />
-              <Border Classes="st-preview-line" Width="42" Margin="9,0,0,0" />
-              <Border Classes="st-preview-line" Width="52" Margin="9,0,0,0" />
-              <Border Classes="st-preview-line" Width="36" Margin="9,0,0,0" />
+              <Border Theme="{StaticResource St.PreviewLine}" Width="58" Margin="9,0,0,0" />
+              <Border Theme="{StaticResource St.PreviewLine}" Width="42" Margin="9,0,0,0" />
+              <Border Theme="{StaticResource St.PreviewLine}" Width="52" Margin="9,0,0,0" />
+              <Border Theme="{StaticResource St.PreviewLine}" Width="36" Margin="9,0,0,0" />
             </StackPanel>
             <Border Grid.Column="1" Margin="0,12,12,12" CornerRadius="12"
                     Background="{DynamicResource Brush.Surface1Glass}"
@@ -849,9 +850,9 @@
               </Grid>
             </Border>
           </Grid>
-          <Border Classes="st-preview-label">
+          <mgmt:Chip Classes="st-preview-label">
             <TextBlock Text="{loc:Str Settings_PreviewLabel}" />
-          </Border>
+          </mgmt:Chip>
         </Panel>
       </Border>
 
@@ -870,7 +871,7 @@
                     Command="{Binding SelectThemeCommand}" CommandParameter="light"
                     AutomationProperties.Name="{loc:Str Theme_Light}">
               <StackPanel Spacing="8">
-                <Border Classes="st-theme-frame">
+                <Border Theme="{StaticResource St.ThemeFrame}">
                   <Panel>
                     <Grid Background="#F3F3F5" ColumnDefinitions="28,*">
                       <StackPanel Margin="7,10,0,0" Spacing="5">
@@ -887,10 +888,10 @@
                         </StackPanel>
                       </Border>
                     </Grid>
-                    <Border Classes="st-theme-outline" />
-                    <Border Classes="st-check-badge">
+                    <Border Theme="{StaticResource St.ThemeOutline}" />
+                    <mgmt:Tile Classes="st-check-badge">
                       <PathIcon Data="{StaticResource St.Icon.Check}" />
-                    </Border>
+                    </mgmt:Tile>
                   </Panel>
                 </Border>
                 <TextBlock Classes="st-choice-label" Text="{loc:Str Theme_Light}" />
@@ -901,7 +902,7 @@
                     Command="{Binding SelectThemeCommand}" CommandParameter="dark"
                     AutomationProperties.Name="{loc:Str Theme_Dark}">
               <StackPanel Spacing="8">
-                <Border Classes="st-theme-frame">
+                <Border Theme="{StaticResource St.ThemeFrame}">
                   <Panel>
                     <Grid Background="#17171A" ColumnDefinitions="28,*">
                       <StackPanel Margin="7,10,0,0" Spacing="5">
@@ -918,10 +919,10 @@
                         </StackPanel>
                       </Border>
                     </Grid>
-                    <Border Classes="st-theme-outline" />
-                    <Border Classes="st-check-badge">
+                    <Border Theme="{StaticResource St.ThemeOutline}" />
+                    <mgmt:Tile Classes="st-check-badge">
                       <PathIcon Data="{StaticResource St.Icon.Check}" />
-                    </Border>
+                    </mgmt:Tile>
                   </Panel>
                 </Border>
                 <TextBlock Classes="st-choice-label" Text="{loc:Str Theme_Dark}" />
@@ -932,7 +933,7 @@
                     Command="{Binding SelectThemeCommand}" CommandParameter="system"
                     AutomationProperties.Name="{loc:Str Theme_System}">
               <StackPanel Spacing="8">
-                <Border Classes="st-theme-frame">
+                <Border Theme="{StaticResource St.ThemeFrame}">
                   <Panel>
                     <Grid Background="#F3F3F5" ColumnDefinitions="28,*">
                       <StackPanel Margin="7,10,0,0" Spacing="5">
@@ -971,10 +972,10 @@
                         </StackPanel>
                       </Border>
                     </Grid>
-                    <Border Classes="st-theme-outline" />
-                    <Border Classes="st-check-badge">
+                    <Border Theme="{StaticResource St.ThemeOutline}" />
+                    <mgmt:Tile Classes="st-check-badge">
                       <PathIcon Data="{StaticResource St.Icon.Check}" />
-                    </Border>
+                    </mgmt:Tile>
                   </Panel>
                 </Border>
                 <TextBlock Classes="st-choice-label" Text="{loc:Str Theme_System}" />
@@ -997,10 +998,10 @@
                         Command="{Binding SelectCommand}"
                         AutomationProperties.Name="{Binding Name}">
                   <StackPanel Spacing="5" MinWidth="52">
-                    <Border Classes="st-swatch-ring" HorizontalAlignment="Center">
+                    <Border Theme="{StaticResource St.SwatchRing}" HorizontalAlignment="Center">
                       <Panel>
                         <Ellipse Classes="st-swatch-dot" Fill="{Binding Swatch}" />
-                        <PathIcon Classes="st-swatch-check" Data="{StaticResource St.Icon.Check}" />
+                        <PathIcon Data="{StaticResource St.Icon.Check}" />
                       </Panel>
                     </Border>
                     <TextBlock Classes="st-swatch-name" Text="{Binding Name}" />
@@ -1026,15 +1027,15 @@
               <DataTemplate x:DataType="vm:SettingsChoice">
                 <Button Classes="st-option" Classes.selected="{Binding IsSelected}"
                         Command="{Binding SelectCommand}" AutomationProperties.Name="{Binding Label}">
-                  <Border Classes="st-option-frame">
+                  <Border Theme="{StaticResource St.OptionFrame}">
                     <Panel>
                       <StackPanel Spacing="2" Margin="0,0,20,0">
                         <TextBlock Classes="st-option-title" Text="{Binding Label}" />
                         <TextBlock Classes="st-option-text" Text="{Binding Description}" />
                       </StackPanel>
-                      <Border Classes="st-check-badge" Margin="0">
+                      <mgmt:Tile Classes="st-check-badge" Margin="0">
                         <PathIcon Data="{StaticResource St.Icon.Check}" />
-                      </Border>
+                      </mgmt:Tile>
                     </Panel>
                   </Border>
                 </Button>
@@ -1056,16 +1057,16 @@
                     Value="{Binding UiScalePreviewLevelIndex, Mode=TwoWay}"
                     TickFrequency="1" IsSnapToTickEnabled="True" MinWidth="80" />
             <TextBlock Grid.Column="2" Text="A" FontSize="17" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextTertiary}" />
-            <Border Grid.Column="3" Classes="mg-chip accent" MinWidth="52">
+            <mgmt:Chip Grid.Column="3" Classes="accent" MinWidth="52">
               <TextBlock x:Name="UiScaleValueText"
                          Text="{Binding UiScalePreviewPercent, StringFormat='{}{0}%'}"
                          HorizontalAlignment="Center" />
-            </Border>
+            </mgmt:Chip>
           </Grid>
         </sc:StrataSetting>
         <sc:StrataSetting Header="{loc:Str Setting_Density}" Description="{loc:Str SettingDesc_Density}"
                           IsModified="{Binding IsCompactDensityModified}">
-          <Border Classes="mg-segmented">
+          <Border Theme="{StaticResource Mg.Segmented}">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button x:Name="DensityComfortableButton" Classes="mg-segment" Classes.selected="{Binding IsComfortableDensity}"
                       Command="{Binding SelectDensityCommand}" CommandParameter="comfortable">
@@ -1088,7 +1089,7 @@
         </sc:StrataSetting>
         <sc:StrataSetting Header="{loc:Str Setting_PresenceBrightness}" Description="{loc:Str SettingDesc_PresenceBrightness}"
                           IsModified="{Binding IsPresenceBrightnessModified}">
-          <Border Classes="mg-segmented" IsEnabled="{Binding ShowAmbientPresence}">
+          <Border Theme="{StaticResource Mg.Segmented}" IsEnabled="{Binding ShowAmbientPresence}">
             <ItemsControl x:Name="PresenceBrightnessChoices" ItemsSource="{Binding PresenceBrightnessOptions}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -1124,9 +1125,9 @@
     <!-- ═══ Page 4: Chat ═══ -->
     <StackPanel x:Name="PageChat" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Chat}" Foreground="{DynamicResource St.Hue.Chat}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_Chat}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_ChatDesc}" />
@@ -1137,7 +1138,7 @@
                              st:SettingsChrome.Icon="{StaticResource St.Icon.Pencil}">
         <sc:StrataSetting Header="{loc:Str Setting_SendKey}" Description="{loc:Str SettingDesc_SendKey}"
                           IsModified="{Binding IsSendWithEnterModified}">
-          <Border Classes="mg-segmented">
+          <Border Theme="{StaticResource Mg.Segmented}">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button x:Name="SendWithEnterButton" Classes="mg-segment" Classes.selected="{Binding SendWithEnter}"
                       Command="{Binding SelectSendKeyCommand}" CommandParameter="enter">
@@ -1275,9 +1276,9 @@
       </StackPanel.Styles>
 
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Permissions}" Foreground="{DynamicResource St.Hue.Permissions}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_Permissions}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_PermissionsDesc}" />
@@ -1301,7 +1302,7 @@
               <DataTemplate x:DataType="vm:ApprovalModeCard">
                 <Button Classes="st-option" Classes.selected="{Binding IsSelected}"
                         Command="{Binding SelectCommand}" AutomationProperties.Name="{Binding Option.Title}">
-                  <Border Classes="st-option-frame">
+                  <Border Theme="{StaticResource St.OptionFrame}">
                     <Panel>
                       <StackPanel Spacing="6" Margin="0,0,20,0">
                         <sc:StrataLineIcon Width="18" Height="18" StrokeThickness="1.8" HorizontalAlignment="Left"
@@ -1309,15 +1310,15 @@
                                            Foreground="{DynamicResource St.Hue.Permissions}" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
                           <TextBlock Classes="st-option-title" Text="{Binding Option.Title}" />
-                          <Border Classes="mg-chip" Padding="6,1,7,2" IsVisible="{Binding Option.HasBadge}">
-                            <TextBlock Text="{Binding Option.Badge}" FontSize="10.5" />
-                          </Border>
+                          <mgmt:Chip IsVisible="{Binding Option.HasBadge}">
+                            <TextBlock Text="{Binding Option.Badge}" />
+                          </mgmt:Chip>
                         </StackPanel>
                         <TextBlock Classes="st-option-text" Text="{Binding Option.Detail}" />
                       </StackPanel>
-                      <Border Classes="st-check-badge" Margin="0">
+                      <mgmt:Tile Classes="st-check-badge" Margin="0">
                         <PathIcon Data="{StaticResource St.Icon.Check}" />
-                      </Border>
+                      </mgmt:Tile>
                     </Panel>
                   </Border>
                 </Button>
@@ -1380,7 +1381,7 @@
         <sc:StrataSetting Classes="stacked-content" Header="{loc:Str Permissions_YourRules}"
                           Description="{loc:Str Permissions_YourRulesDesc}">
           <StackPanel Spacing="8">
-            <Border Classes="mg-empty-note" IsVisible="{Binding !HasApprovalRules}">
+            <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasApprovalRules}">
               <TextBlock Classes="approval-boundary" Text="{loc:Str Permissions_NoRules}" />
             </Border>
             <ItemsControl x:Name="ApprovalRulesList" ItemsSource="{Binding ApprovalRuleRows}">
@@ -1391,9 +1392,9 @@
                 <DataTemplate x:DataType="vm:ApprovalRuleRowViewModel">
                   <Border Classes="approval-rule">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
-                      <Border Classes="approval-action" Classes.ask="{Binding IsAsk}" Classes.never="{Binding IsNever}">
+                      <mgmt:Chip Classes="approval-action" Classes.ask="{Binding IsAsk}" Classes.never="{Binding IsNever}">
                         <TextBlock Text="{Binding ActionLabel}" />
-                      </Border>
+                      </mgmt:Chip>
                       <sc:StrataLineIcon Grid.Column="1" Width="15" Height="15" StrokeThickness="1.7" VerticalAlignment="Center"
                                          Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
                                          Foreground="{DynamicResource Brush.TextTertiary}" />
@@ -1425,7 +1426,7 @@
             </Button>
 
             <!-- The builder: what, which, then allow / ask / never, with the sentence it makes. -->
-            <Border x:Name="ApprovalRuleBuilder" Classes="mg-inset" IsVisible="{Binding IsAddingApprovalRule}">
+            <Border x:Name="ApprovalRuleBuilder" Theme="{StaticResource Mg.Inset}" IsVisible="{Binding IsAddingApprovalRule}">
               <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="10">
                   <TextBlock Text="{loc:Str Permissions_WhenLumiWants}" VerticalAlignment="Center" FontSize="13"
@@ -1453,7 +1454,7 @@
                   <ComboBox x:Name="NewRuleScopePicker" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch"
                             ItemsSource="{Binding RuleScopeOptions}" SelectedItem="{Binding NewRuleScope}" />
                 </Grid>
-                <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                   <StackPanel Orientation="Horizontal" Spacing="2">
                     <Button x:Name="NewRuleAllowButton" Classes="mg-segment" Classes.selected="{Binding IsNewRuleAllow}"
                             Command="{Binding SelectNewRuleActionCommand}" CommandParameter="allow">
@@ -1492,7 +1493,7 @@
         <sc:StrataSetting Classes="stacked-content" Header="{loc:Str Permissions_Remembered}"
                           Description="{loc:Str Permissions_RememberedDesc}">
           <StackPanel Spacing="6">
-            <Border Classes="mg-empty-note" IsVisible="{Binding !HasRememberedApprovals}">
+            <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasRememberedApprovals}">
               <TextBlock Classes="approval-boundary" Text="{loc:Str Permissions_NoRemembered}" />
             </Border>
             <ItemsControl x:Name="RememberedApprovalsList" ItemsSource="{Binding RememberedApprovalRows}">
@@ -1530,7 +1531,7 @@
                              st:SettingsChrome.Icon="{StaticResource St.Icon.Away}">
         <sc:StrataSetting Header="{loc:Str Permissions_OnItsOwn}" Description="{loc:Str Permissions_OnItsOwnDesc}"
                           IsModified="{Binding IsAwayApprovalBehaviorModified}">
-          <Border Classes="mg-segmented">
+          <Border Theme="{StaticResource Mg.Segmented}">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button x:Name="AwayWaitButton" Classes="mg-segment" Classes.selected="{Binding IsWaitWhenAway}"
                       Command="{Binding SelectAwayBehaviorCommand}" CommandParameter="wait">
@@ -1619,9 +1620,9 @@
     <!-- ═══ Page 5: AI & Models ═══ -->
     <StackPanel x:Name="PageAI" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.AI}" Foreground="{DynamicResource St.Hue.AI}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_AIModels}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_AIModelsDesc}" />
@@ -1641,7 +1642,7 @@
                    Margin="4,8,4,0" />
         <!-- What every account shares: whether GitHub Copilot may run at all, and the accounts
              themselves, edited by hand for what the guided setup does not ask. -->
-        <Border x:Name="AiAccountsOptions" Classes="st-rows" Margin="0,14,0,0">
+        <Border x:Name="AiAccountsOptions" Theme="{StaticResource St.Rows}" Margin="0,14,0,0">
           <StackPanel>
             <sc:StrataSetting x:Name="ByokOnlySetting"
                               Header="{loc:Str Settings_Byok_UseByokOnly}"
@@ -1649,7 +1650,7 @@
                               st:SettingsChrome.SearchText="{loc:Str SettingKeywords_UseByokOnly}">
               <ToggleSwitch IsChecked="{Binding UseBYOKOnly}" />
             </sc:StrataSetting>
-            <Border Classes="st-row-divider" />
+            <Border Theme="{StaticResource St.RowDivider}" />
             <Expander x:Name="AdvancedByokSettings" Classes="st-disclosure"
                       st:SettingsChrome.SearchText="{loc:Str SettingKeywords_AccountsAdvanced}">
               <Expander.Header>
@@ -2096,24 +2097,24 @@
             <st:SettingsChrome.Details>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <WrapPanel ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
-                  <Border Classes="mg-chip st-fact">
+                  <mgmt:Chip Classes="st-fact">
                     <DockPanel>
                       <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static sc:StrataIcons.Clock}" />
                       <TextBlock Text="{Binding WhenText}" />
                     </DockPanel>
-                  </Border>
-                  <Border Classes="mg-chip st-fact">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="st-fact">
                     <DockPanel>
                       <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static conv:AiFeatureIconConverter.Eye}" />
                       <TextBlock Text="{Binding ReadsText}" />
                     </DockPanel>
-                  </Border>
-                  <Border Classes="mg-chip warning st-fact" IsVisible="{Binding IsBlocked}">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="warning st-fact" IsVisible="{Binding IsBlocked}">
                     <DockPanel>
                       <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static sc:StrataIcons.Alert}" />
                       <TextBlock Text="{Binding BlockedReason}" />
                     </DockPanel>
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
                 <!-- The feature's own model, or the default model ("Default · …"). -->
                 <sc:StrataModelPicker Grid.Column="1" Width="NaN" MinWidth="120" MaxWidth="240"
@@ -2145,9 +2146,9 @@
       </StackPanel.DataTemplates>
 
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.AiFeatures}" Foreground="{DynamicResource St.Hue.AiFeatures}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_AiFeatures}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_AiFeaturesDesc}" />
@@ -2155,14 +2156,14 @@
       </Grid>
 
       <!-- At a glance: how much runs on its own, and on what; one switch pauses all of it. -->
-      <Border x:Name="AiFeaturesOverview" Classes="st-hero"
+      <Border x:Name="AiFeaturesOverview" Theme="{StaticResource St.Hero}"
               st:SettingsChrome.SearchText="{loc:Str AiFeatures_OverviewKeywords}">
         <Panel>
-          <Border Classes="st-hero-glow" />
+          <Border Theme="{StaticResource St.HeroGlow}" />
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="18" Margin="22,20">
-            <Border Classes="st-avatar st-ai-orb" Classes.off="{Binding AreAllAiFeaturesOff}">
+            <mgmt:Tile Classes="st-avatar st-ai-orb" Classes.off="{Binding AreAllAiFeaturesOff}">
               <PathIcon Data="{StaticResource St.Icon.AiFeatures}" />
-            </Border>
+            </mgmt:Tile>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock x:Name="AiFeaturesSummaryText" Classes="st-hero-title" Text="{Binding AiFeaturesSummary}" />
               <TextBlock Classes="st-hero-text" Text="{Binding AiFeaturesSummaryDetail}" />
@@ -2235,12 +2236,12 @@
                           st:SettingsChrome.Icon="{x:Static sc:StrataIcons.ShieldCheck}">
           <st:SettingsChrome.Details>
             <WrapPanel ItemSpacing="6" LineSpacing="6">
-              <Border Classes="mg-chip st-fact" Classes.accent="{Binding IsAutoReviewDefault}">
+              <mgmt:Chip Classes="st-fact" Classes.accent="{Binding IsAutoReviewDefault}">
                 <DockPanel>
                   <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static sc:StrataIcons.Shield}" />
                   <TextBlock Text="{Binding AutoReviewStatus}" />
                 </DockPanel>
-              </Border>
+              </mgmt:Chip>
             </WrapPanel>
           </st:SettingsChrome.Details>
           <Button x:Name="AiFeaturesPermissionsButton" Classes="mg-button motion-action"
@@ -2259,12 +2260,12 @@
                           IsVisible="{Binding IsDictationAvailable}">
           <st:SettingsChrome.Details>
             <WrapPanel ItemSpacing="6" LineSpacing="6">
-              <Border Classes="mg-chip success st-fact">
+              <mgmt:Chip Classes="success st-fact">
                 <DockPanel>
                   <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static sc:StrataIcons.Lock}" />
                   <TextBlock Text="{loc:Str AiFeatures_OnThisComputer}" />
                 </DockPanel>
-              </Border>
+              </mgmt:Chip>
             </WrapPanel>
           </st:SettingsChrome.Details>
         </sc:StrataSetting>
@@ -2281,9 +2282,9 @@
     <!-- ═══ Page 6: Privacy & Data ═══ -->
     <StackPanel x:Name="PagePrivacy" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.Privacy}" Foreground="{DynamicResource St.Hue.Privacy}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_PrivacyData}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_PrivacyDataDesc}" />
@@ -2367,9 +2368,9 @@
     <!-- ═══ Page 7: About ═══ -->
     <StackPanel x:Name="PageAbout" Classes="st-page motion-surface" IsVisible="False">
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
-        <Border Classes="mg-tile st-header-tile">
+        <mgmt:Tile Classes="st-header-tile">
           <PathIcon Data="{StaticResource St.Icon.About}" Foreground="{DynamicResource St.Hue.About}" />
-        </Border>
+        </mgmt:Tile>
         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="mg-page-title" Text="{loc:Str Settings_About}" />
           <TextBlock Classes="mg-page-lede" Text="{loc:Str Settings_AboutDesc}" />
@@ -2377,10 +2378,10 @@
       </Grid>
 
       <!-- Update center -->
-      <Border x:Name="UpdateCenter" Classes="st-hero"
+      <Border x:Name="UpdateCenter" Theme="{StaticResource St.Hero}"
               st:SettingsChrome.SearchText="{loc:Str Settings_UpdatesSearchText}">
         <Panel>
-          <Border Classes="st-hero-glow" />
+          <Border Theme="{StaticResource St.HeroGlow}" />
           <Grid ColumnDefinitions="Auto,*" Margin="22,20,22,20">
             <Border Width="64" Height="64" CornerRadius="14" VerticalAlignment="Top" Margin="0,0,18,0"
                     BoxShadow="0 8 22 -10 #80000000">
@@ -2391,15 +2392,15 @@
               <StackPanel Spacing="4">
                 <StackPanel Orientation="Horizontal" Spacing="10">
                   <TextBlock Classes="st-hero-title" Text="{loc:Str App_Name}" VerticalAlignment="Center" />
-                  <Border Classes="mg-chip">
+                  <mgmt:Chip>
                     <TextBlock Classes="mg-mono" Text="{Binding AppVersion, StringFormat='v{0}'}" />
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding IsRunningPrereleaseBuild}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding IsRunningPrereleaseBuild}">
                     <TextBlock Text="{loc:Str Update_PrereleaseBadge}" />
-                  </Border>
-                  <Border Classes="mg-chip accent">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="accent">
                     <TextBlock Text="{Binding UpdateStatusBadgeText}" />
-                  </Border>
+                  </mgmt:Chip>
                 </StackPanel>
                 <TextBlock Classes="st-hero-text" Text="{loc:Str Settings_AboutTagline}" />
               </StackPanel>
@@ -2496,7 +2497,7 @@
         </sc:StrataSetting>
       </sc:StrataSettingGroup>
 
-      <Border x:Name="ReleaseNotesCard" Classes="st-card" IsVisible="{Binding IsUpdateReleaseNotesVisible}"
+      <Border x:Name="ReleaseNotesCard" Theme="{StaticResource St.Card}" IsVisible="{Binding IsUpdateReleaseNotesVisible}"
               st:SettingsChrome.SearchText="{loc:Str Settings_UpdatesSearchText}">
         <StackPanel Spacing="12">
           <DockPanel>
@@ -2507,55 +2508,55 @@
                 <PathIcon Data="{StaticResource St.Icon.External}" />
               </StackPanel>
             </Button>
-            <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+            <mgmt:Tile DockPanel.Dock="Left" Classes="section">
               <PathIcon Data="{StaticResource St.Icon.Document}" />
-            </Border>
+            </mgmt:Tile>
             <StackPanel Spacing="1" VerticalAlignment="Center">
               <TextBlock Classes="mg-section-title" Text="{Binding UpdateReleaseNotesHeading}" />
               <TextBlock Classes="mg-section-caption" Text="{Binding UpdateReleaseTitle}"
                          IsVisible="{Binding UpdateReleaseTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </DockPanel>
-          <Border Classes="mg-inset">
+          <Border Theme="{StaticResource Mg.Inset}">
             <sc:StrataMarkdown Markdown="{Binding UpdateReleaseNotesDisplayMarkdown}" />
           </Border>
         </StackPanel>
       </Border>
 
-      <Border x:Name="AboutStats" Classes="st-card" st:SettingsChrome.SearchText="{loc:Str SettingsGroup_Statistics}">
+      <Border x:Name="AboutStats" Theme="{StaticResource St.Card}" st:SettingsChrome.SearchText="{loc:Str SettingsGroup_Statistics}">
         <StackPanel Spacing="14">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+            <mgmt:Tile DockPanel.Dock="Left" Classes="section">
               <PathIcon Data="{StaticResource St.Icon.Chart}" />
-            </Border>
+            </mgmt:Tile>
             <TextBlock Classes="mg-section-title" Text="{loc:Str SettingsGroup_Statistics}" VerticalAlignment="Center" />
           </DockPanel>
           <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="12">
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding TotalChats}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Settings_StatChats}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding TotalMemories}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Settings_StatMemories}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding TotalSkills}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Setting_StatsSkills}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding TotalAgents}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Setting_StatsAgents}" />
               </StackPanel>
             </Border>
-            <Border Classes="mg-stat">
+            <Border Theme="{StaticResource Mg.Stat}">
               <StackPanel Spacing="1">
                 <TextBlock Classes="mg-stat-value" Text="{Binding TotalProjects}" />
                 <TextBlock Classes="mg-stat-label" Text="{loc:Str Setting_StatsProjects}" />
@@ -2606,9 +2607,9 @@
         </StackPanel>
       </Button>
       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-        <Border Classes="mg-tile sm">
-          <PathIcon Classes="mg-glyph" Data="{StaticResource St.Icon.Search}" Foreground="{DynamicResource Brush.AccentDefault}" />
-        </Border>
+        <mgmt:Tile Classes="sm">
+          <PathIcon Data="{StaticResource St.Icon.Search}" Foreground="{DynamicResource Brush.AccentDefault}" />
+        </mgmt:Tile>
         <StackPanel Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
           <TextBlock x:Name="SearchCountText" FontSize="15" FontWeight="SemiBold"
                      Foreground="{DynamicResource Brush.AccentDefault}" />
@@ -2625,9 +2626,9 @@
     <!-- No results -->
     <StackPanel x:Name="NoResultsPanel" Classes="motion-surface" IsVisible="False"
                 VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
-      <Border Classes="mg-empty-hero">
+      <mgmt:Tile Classes="hero">
         <PathIcon Data="{StaticResource St.Icon.Search}" Foreground="{DynamicResource Brush.TextTertiary}" />
-      </Border>
+      </mgmt:Tile>
       <TextBlock x:Name="NoResultsQueryText" Classes="mg-empty-title" Margin="0,6,0,0" />
       <TextBlock Classes="mg-empty-text" Text="{loc:Str Settings_TryDifferentSearch}" />
       <Button x:Name="NoResultsClearButton" Classes="mg-button motion-action" HorizontalAlignment="Center" Margin="0,6,0,0"
@@ -2635,7 +2636,7 @@
     </StackPanel>
 
     <!-- Some changes wait for a restart. -->
-    <Border x:Name="RestartBanner" Classes="mg-floatbar">
+    <Border x:Name="RestartBanner" Theme="{StaticResource Mg.Floatbar}">
       <Border.IsVisible>
         <MultiBinding Converter="{x:Static BoolConverters.And}">
           <Binding Path="NeedsRestart" />
@@ -2654,7 +2655,7 @@
     </Border>
 
     <!-- Destructive actions ask once. -->
-    <Border x:Name="DangerConfirmBar" Classes="mg-floatbar danger" IsVisible="{Binding IsConfirmingDanger}">
+    <Border x:Name="DangerConfirmBar" Theme="{StaticResource Mg.Floatbar}" Classes="danger" IsVisible="{Binding IsConfirmingDanger}">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
         <DockPanel VerticalAlignment="Center">
           <PathIcon DockPanel.Dock="Left" Data="{StaticResource St.Icon.Warning}" Width="13" Height="13"

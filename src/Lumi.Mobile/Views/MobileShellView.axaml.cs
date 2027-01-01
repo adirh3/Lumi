@@ -63,6 +63,9 @@ public partial class MobileShellView : UserControl
     public static readonly StyledProperty<double> HingePositionProperty =
         AvaloniaProperty.Register<MobileShellView, double>(nameof(HingePosition));
 
+    /// <summary>Where a form in a file or a plan opens its pickers: over all of the app, among its sheets.</summary>
+    public Panel InteractivePickerHost => this.GetControl<Panel>("ShellSheets");
+
     static MobileShellView()
     {
         PostureProperty.Changed.AddClassHandler<MobileShellView>((view, _) => view.PushLayout());
@@ -79,6 +82,10 @@ public partial class MobileShellView : UserControl
         AddHandler(StrataBottomSheet.PresentationChangedEvent, OnSheetPresentationChanged);
         AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => (DataContext as MobileShellViewModel)?.NoteScrolling(), handledEventsToo: true);
         AddHandler(KeyDownEvent, OnShellKeyDown, RoutingStrategies.Bubble);
+        AddHandler(PointerPressedEvent, (_, e) => _pressedBeforePlaceDrawn =
+            !e.Handled && _placeDrawn is { IsCompleted: false } ? e.GetPosition(this) : null,
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnReleased);
         _navigationDrawer = this.FindControl<StrataNavigationDrawer>("NavDrawer");
         _navigationSpacer = this.FindControl<Border>("NavigationSpacer");
         if (_navigationDrawer is { } drawer)
@@ -895,9 +902,48 @@ public partial class MobileShellView : UserControl
             return;
 
         _lastPlace = shell.Place;
+        _placeDrawn = Dispatcher.UIThread.CheckAccess()
+            ? ElementComposition.GetElementVisual(this)?.Compositor.RequestCompositionBatchCommitAsync().Rendered
+            : null;
         // The drawer's open state follows the place later in this same update; it lands the moment it
         // changes (OnDrawerPropertyChanged), before a frame can show the list sliding.
         _landPlaceChange = true;
         Dispatcher.UIThread.Post(() => _landPlaceChange = false);
     }
+
+    private Task? _placeDrawn;
+    private Point? _pressedBeforePlaceDrawn;
+    private readonly List<(Point Pressed, Point Released)> _tapsBeforePlaceDrawn = [];
+
+    /// <summary>
+    /// A page takes touches once it has been drawn, and each has its own places at the same spot. To a finger that moves
+    /// on before that they never went away, so its tap goes to the place under it as soon as there is one. The tapped
+    /// event wouldn't do: a quick tap beside the last one is a double tap to it, and it isn't raised for either.
+    /// </summary>
+    private async void OnReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_pressedBeforePlaceDrawn is not { } pressed || e.InitialPressMouseButton != MouseButton.Left)
+            return;
+        _pressedBeforePlaceDrawn = null;
+        _tapsBeforePlaceDrawn.Add((pressed, e.GetPosition(this)));
+        if (_tapsBeforePlaceDrawn.Count > 1)
+            return;
+
+        while (_placeDrawn is { IsCompleted: false } drawn)
+        {
+            await drawn;
+            // On a single thread the wait ends inside the drawing itself.
+            await Task.Yield();
+        }
+        // Of several taps the last one on a place counts: nobody waits for the pages between.
+        var place = _tapsBeforePlaceDrawn
+            .Select(tap => PlaceAt(tap.Pressed) is { } button && button == PlaceAt(tap.Released) ? button : null)
+            .LastOrDefault(button => button is not null);
+        _tapsBeforePlaceDrawn.Clear();
+        place?.Command?.Execute(place.CommandParameter);
+    }
+
+    private Button? PlaceAt(Point point) =>
+        (this.InputHitTest(point) as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is { } button
+        && button.FindAncestorOfType<PlacesBarView>() is not null ? button : null;
 }

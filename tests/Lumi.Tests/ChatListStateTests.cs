@@ -1,6 +1,9 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Mobile.ViewModels;
@@ -10,6 +13,7 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.UI;
 using Lumi.ViewModels;
+using Lumi.Views;
 using Lumi.Views.Controls;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
@@ -107,6 +111,79 @@ public sealed class ChatListStateTests
             $"{row.Title} | {row.ListState} | unread={row.HasUnreadMessages} | pinned={row.IsPinned} | project={(row.ShowProjectBadge ? row.ProjectBadgeText : "")}"
             + $" | tag={(row.HasTag ? $"{row.TagName} {row.TagColor}" : "")} | under={row.IsSubChat} last={row.IsSubChat && row.IsLastSubChat}"
             + $" | holds {row.SubChatCount} open={row.HasSubChats && row.IsSubChatsExpanded} {row.CollapsedSubChatState}";
+    }
+
+    /// <summary>By mouse, one chat after another and back: its own title and messages are on screen each time, also when every reply is the same.</summary>
+    [Fact]
+    public async Task ClickingThroughTheList_ShowsEachChatsOwnMessages()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var chats = Enumerable.Range(1, 4).Select(static n => new Chat
+            {
+                Title = $"Chat {n}",
+                UpdatedAt = DateTimeOffset.Now.AddMinutes(-n),
+                Messages =
+                {
+                    new ChatMessage { Role = "user", Content = $"Question {n}" },
+                    new ChatMessage { Role = "assistant", Content = "## Left to do\n\n- The same reply in every chat" },
+                },
+            }).ToList();
+            var data = new AppData
+            {
+                Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
+                Chats = [.. chats],
+            };
+            using var main = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = main, Width = 1100, Height = 800 };
+            window.Show();
+            try
+            {
+                Pump();
+                foreach (var n in new[] { 1, 3, 2, 4, 1, 3 })
+                {
+                    var row = window.GetVisualDescendants().OfType<ListBoxItem>()
+                        .Single(item => ReferenceEquals(item.DataContext, chats[n - 1]) && item.IsEffectivelyVisible);
+                    var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
+                    window.MouseMove(point);
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+
+                    for (var wait = 0; wait < 600 && !OnScreen().SequenceEqual([$"Question {n}"]); wait++)
+                    {
+                        await Task.Delay(5);
+                        Pump();
+                    }
+                    Assert.Equal([$"Question {n}"], OnScreen());
+                    Assert.Equal($"Chat {n}", window.GetVisualDescendants().OfType<Button>()
+                        .Single(static button => button.Name == "ChatTitleButton" && button.IsEffectivelyVisible)
+                        .GetVisualDescendants().OfType<TextBlock>().First(static text => text.Name == "ChatTitleText").Text);
+                    Assert.True(row.IsSelected);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            // The questions somebody would see, whichever chat they belong to.
+            string[] OnScreen() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Where(static text => text.IsEffectivelyVisible && text.GetSelfAndVisualAncestors().All(static part => part.Opacity > 0.5))
+                .Select(static text => (text.Inlines is { Count: > 0 } inlines ? inlines.Text : text.Text)?.Trim() ?? "")
+                .Where(static text => text.StartsWith("Question ", StringComparison.Ordinal))
+                .Distinct().ToArray();
+
+            void Pump()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }, CancellationToken.None);
     }
 
     private sealed class NoCommands : IRemoteCommandSink

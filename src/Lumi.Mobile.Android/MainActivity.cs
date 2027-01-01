@@ -521,8 +521,9 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         if (motionEvent?.ActionMasked is MotionEventActions.Down or MotionEventActions.Up)
         {
             var density = Resources?.DisplayMetrics?.Density ?? 1f;
+            // Android times input on the same monotonic clock as the host.
             _smoothnessHost?.ObserveHostTouch(motionEvent.GetX() / density, motionEvent.GetY() / density,
-                motionEvent.ActionMasked == MotionEventActions.Down);
+                motionEvent.ActionMasked == MotionEventActions.Down, motionEvent.EventTime);
         }
 #endif
         if (motionEvent?.ActionMasked == MotionEventActions.Down)

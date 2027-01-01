@@ -92,6 +92,35 @@ internal sealed class UiWorkloadScenarios
         SeedJobs(now);
     }
 
+    /// <summary>Enough Lumis, connectors and memories that their pages open with items on them. Apart from <see cref="Seed"/>,
+    /// whose data the memory check's saved baselines depend on.</summary>
+    public void SeedCustomize()
+    {
+        for (var index = 1; index <= 6; index++)
+        {
+            _dataStore.Data.Agents.Add(new LumiAgent
+            {
+                Name = $"Workload Lumi #{index}",
+                Description = "Finds sources and sums up what they say.",
+                SystemPrompt = "Look things up before answering.",
+                SkillIds = _dataStore.Data.Skills.Take(2).Select(static skill => skill.Id).ToList()
+            });
+            _dataStore.Data.McpServers.Add(new McpServer
+            {
+                Name = $"Workload connector #{index}",
+                Description = "Reads a made-up service.",
+                Command = "lumi-ui-perf-connector",
+                IsEnabled = false
+            });
+            _dataStore.Data.Memories.Add(new Memory
+            {
+                Key = $"Workload memory #{index}",
+                Content = "Prefers short answers with the result first.",
+                Category = index % 2 == 0 ? "Preferences" : "Work"
+            });
+        }
+    }
+
     private void SeedJobs(DateTimeOffset now)
     {
         for (var index = 0; index < 24; index++)

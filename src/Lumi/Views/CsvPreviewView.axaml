@@ -6,6 +6,9 @@
              x:DataType="vm:CsvPreviewViewModel"
              x:CompileBindings="True">
   <UserControl.Styles>
+    <!-- The app's only grid brings the grid's looks with it. Among the app's styles, every control would be tested against them. -->
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Simple.xaml" />
+    <StyleInclude Source="avares://StrataTheme/Controls/DataGrid.axaml" />
     <Style Selector="TextBlock.csv-meta">
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />

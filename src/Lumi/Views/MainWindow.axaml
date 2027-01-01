@@ -45,7 +45,7 @@
         <Button Classes="library-facet" Command="{Binding ToggleExpandedCommand}"
                 AutomationProperties.Name="{Binding Title}">
           <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
-            <PathIcon Grid.Column="0" Classes="mg-side-chevron" Classes.open="{Binding IsExpanded}"
+            <PathIcon Grid.Column="0" Theme="{StaticResource Sidebar.Chevron}" Classes.open="{Binding IsExpanded}"
                       Data="{StaticResource Icon.ChevronRight}" Width="8" Height="8" VerticalAlignment="Center" />
             <TextBlock Grid.Column="1" Text="{Binding Glyph}" FontSize="13" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
@@ -124,41 +124,9 @@
     <StreamGeometry x:Key="Icon.Shield">M12 2l8 3v6.2c0 5-3.4 9.4-8 10.8-4.6-1.4-8-5.8-8-10.8V5l8-3zm0 2.1L6 6.4v4.8c0 3.9 2.5 7.4 6 8.7 3.5-1.3 6-4.8 6-8.7V6.4l-6-2.3zm-1 4.4h2v5h-2v-5zm0 6.5h2v2h-2v-2z</StreamGeometry>
     <StreamGeometry x:Key="Icon.External">M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42L17.59 5H14V3zM5 5h6v2H6v11h11v-5h2v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z</StreamGeometry>
     <!-- A chat's project and tag sit clearly below its title, and still read easily in either theme. -->
-    <!-- Attach the sidebar's rules only to its own branch. A named ancestor alone
-         would still make Avalonia test every selector against each new transcript child. -->
-    <Styles x:Key="Sidebar.Styles">
-    <!-- ── Customize section rows: the Library facet row, with the section's hue on its glyph ── -->
-    <Style Selector="Border#SidebarBorder Button.customize-section PathIcon.section-icon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
-      <Setter Property="Opacity" Value="0.85" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.customize-section:pointerover PathIcon.section-icon">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.customize-section.selected PathIcon.section-icon">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border.customize-divider">
-      <Setter Property="Height" Value="1" />
-      <Setter Property="Margin" Value="10,8,10,2" />
-      <Setter Property="Background" Value="{DynamicResource Brush.BorderSubtle}" />
-    </Style>
-    <!-- ── Read-only groups in the Skills, Lumis and MCP sidebars ── -->
-    <Style Selector="Border#SidebarBorder Button.library-facet.mg-side-row">
-      <Setter Property="Padding" Value="9,5" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet.mg-side-row.muted">
-      <Setter Property="Opacity" Value="0.55" />
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.mg-side-chevron">
+    <!-- Each part of the sidebar carries its own rules. Avalonia tries every rule above a control on it, and the chats
+         are most of the sidebar: rules on the whole of it would be tried on each of their rows. -->
+    <ControlTheme x:Key="Sidebar.Chevron" TargetType="PathIcon" BasedOn="{StaticResource {x:Type PathIcon}}">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="RenderTransform" Value="rotate(0deg)" />
       <Setter Property="Transitions">
@@ -166,129 +134,40 @@
           <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.mg-side-chevron.open">
-      <Setter Property="RenderTransform" Value="rotate(90deg)" />
-    </Style>
 
-    <!-- ── Settings sidebar: facet rows like Customize's, each with its page's hue ── -->
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem">
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="Margin" Value="0,1" />
-      <Setter Property="CornerRadius" Value="8" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem.group-start">
-      <Setter Property="Margin" Value="0,11,0,1" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem /template/ Border#LayoutRoot">
-      <Setter Property="Transitions">
-        <Transitions>
-          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:pointerover /template/ Border#LayoutRoot">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="RenderTransform" Value="translateX(0)" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:selected /template/ Border#LayoutRoot, ListBox#SettingsPagesList.settings-nav ListBoxItem:selected:pointerover /template/ Border#LayoutRoot">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem /template/ Border#PART_SelectedPipe">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav PathIcon.settings-nav-icon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Opacity" Value="0.85" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:pointerover PathIcon.settings-nav-icon, ListBox#SettingsPagesList.settings-nav ListBoxItem:selected PathIcon.settings-nav-icon">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-label">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="VerticalAlignment" Value="Center" />
+      <Style Selector="^.open">
+        <Setter Property="RenderTransform" Value="rotate(90deg)" />
+      </Style>
+    </ControlTheme>
+
+    <Styles x:Key="Sidebar.InboxStyles">
+    <!-- The bell always occupies the same place, including when there's nothing waiting. -->
+    <Style Selector="Button#UnreadInboxToggle">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:selected TextBlock.settings-nav-label">
+    <Style Selector="Button#UnreadInboxToggle /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Button#UnreadInboxToggle.open, Button#UnreadInboxToggle:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <!-- The profile row: who Lumi is talking to, wearing the accent. -->
-    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem.settings-profile">
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="Margin" Value="0,0,0,2" />
-      <Setter Property="CornerRadius" Value="10" />
+    <Style Selector="Button#UnreadInboxToggle.open /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Margin" Value="0,0,10,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar TextBlock">
-      <Setter Property="FontSize" Value="13.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar PathIcon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-name">
-      <Setter Property="FontSize" Value="13.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-caption">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-
-    <!-- Two lines carry the sidebar on every page: words and glyphs start and end 18 px from its edges, and
-         only surfaces (My Lumi's card, a row's wash, a field, a button's hover) reach past them, 8 px from
-         the edges. The list of chats keeps to them with the rules every list of chats shares. -->
-    <StyleInclude Source="avares://Lumi.UI/Styles/ChatRows.axaml" />
-    <Style Selector="Panel#SidebarChat.compact ctrl|FitRowPanel.chat-row-meta">
-      <Setter Property="IsVisible" Value="False" />
+    <!-- Open, the header closes it, and a tip about opening it would only cover the list. -->
+    <Style Selector="Button#UnreadInboxToggle.open">
+      <Setter Property="ToolTip.ServiceEnabled" Value="False" />
     </Style>
     </Styles>
 
-    <Styles x:Key="Navigation.PillStyles">
-    <!-- Only the pill frosts the chats beneath it; the surrounding sidebar stays clear. -->
-    <Style Selector="Border#NavPill.nav-pill">
-      <Setter Property="CornerRadius" Value="20" />
-      <Setter Property="Padding" Value="4" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{StaticResource Navigation.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Navigation.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="0 1 6 0 #16000000" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.25" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:pointerover">
-      <Setter Property="BoxShadow" Value="0 4 16 0 #28000000" />
-    </Style>
-
-    </Styles>
-
-    <Styles x:Key="Sidebar.NavigationStyles">
+    <Styles x:Key="Sidebar.HeaderStyles">
     <!-- Search is a single tool on Chats and a full-width palette shortcut on other pages. -->
     <Style Selector="Grid#SidebarHeader">
       <Setter Property="Margin" Value="44,2,8,5" />
@@ -397,114 +276,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!-- Places in the pill. Only the place you're on shows its name (see UpdateNavLabels); the label
-         grows out of the icon, so a switch reads as the highlight travelling to the new place.
-         The 1px border is always there (transparent until active) so the selection ring never nudges
-         the icon; 7 + 1 keeps each place 31px wide, which NavIconButtonWidth relies on. -->
-    <Style Selector="Border#SidebarBorder Button.nav-icon">
-      <Setter Property="Padding" Value="7,0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Focusable" Value="False" />
-      <Setter Property="Cursor" Value="Hand" />
-      <!-- Names sit above the bar, centred on their place: never under the cursor, and they travel
-           with their place while the labels resize instead of re-anchoring to the pointer. -->
-      <Setter Property="ToolTip.Placement" Value="Top" />
-      <Setter Property="ToolTip.VerticalOffset" Value="-10" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon /template/ Border#PART_Surface">
-      <!-- The button template's resting drop shadow drew a faint ring around every transparent place. -->
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.2" Easing="CubicEaseOut" />
-          <sa:PremultipliedBrushTransition Property="BorderBrush" Duration="0:0:0.2" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon.hovered /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-    </Style>
-    <!-- The place you're on: accent-tinted glass with a hairline ring, distinct from the neutral
-         hover wash. -->
-    <Style Selector="Border#SidebarBorder Button.nav-icon.active /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGlowStrong}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon PathIcon">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="Opacity" Value="0.8" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon:pointerover PathIcon">
-      <Setter Property="Opacity" Value="0.95" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon.hovered PathIcon">
-      <Setter Property="Opacity" Value="0.95" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon:pressed PathIcon">
-      <Setter Property="Opacity" Value="0.75" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon.active PathIcon">
-      <Setter Property="Opacity" Value="1" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <!-- Each place's hover motion lives with the rail's at the end of these styles ("Signs of life"). -->
-    <Style Selector="Border#SidebarBorder Button.nav-icon TextBlock.nav-label">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextWrapping" Value="NoWrap" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="MaxWidth" Value="0" />
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="RenderTransform" Value="translateX(-3px)" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Delay="0:0:0.05" Easing="CubicEaseOut" />
-          <DoubleTransition Property="MaxWidth" Duration="0:0:0.24" Easing="CubicEaseOut" />
-          <ThicknessTransition Property="Margin" Duration="0:0:0.24" Easing="CubicEaseOut" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Delay="0:0:0.05" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon.labeled TextBlock.nav-label">
-      <Setter Property="Opacity" Value="1" />
-      <Setter Property="Margin" Value="6,0,3,0" />
-      <Setter Property="RenderTransform" Value="translateX(0px)" />
-    </Style>
-
     <!-- The list's heading is also the handle for the project shelf. -->
-    <Style Selector="Grid#SidebarHeader Button.subtle /template/ Border#PART_Surface,
-                     Button#UnreadInboxToggle /template/ Border#PART_Surface,
-                     Border#SidebarBorder Button.row-pin /template/ Border#PART_Surface">
+    <Style Selector="Grid#SidebarHeader Button.subtle /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
     <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle">
@@ -518,7 +291,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <!-- Open, the header closes it, and a tip about opening it would only cover the list. -->
-    <Style Selector="Panel#ProjectSwitcherRoot.open Button.project-switcher-toggle, Button#UnreadInboxToggle.open">
+    <Style Selector="Panel#ProjectSwitcherRoot.open Button.project-switcher-toggle">
       <Setter Property="ToolTip.ServiceEnabled" Value="False" />
     </Style>
     <Style Selector="TextBlock#ProjectSwitchTitleText.project-switcher-title">
@@ -560,66 +333,65 @@
     <Style Selector="Button#ClearProjectFilterButton:pointerover sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
+    </Styles>
 
-    <!-- ── Library sidebar facet rows ── -->
-    <Style Selector="Border#SidebarBorder Button.library-facet">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Styles x:Key="Sidebar.ChatStyles">
+    <!-- Two lines carry the sidebar on every page: words and glyphs start and end 18 px from its edges, and
+         only surfaces (My Lumi's card, a row's wash, a field, a button's hover) reach past them, 8 px from
+         the edges. The list of chats keeps to them with the rules every list of chats shares. -->
+    <StyleInclude Source="avares://Lumi.UI/Styles/ChatRows.axaml" />
+    <Style Selector="Panel#SidebarChat.compact ctrl|FitRowPanel.chat-row-meta">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    <Style Selector="Button.row-pin /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet:pointerover /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="RenderTransform" Value="translateX(0)" />
+    <Style Selector="ScrollViewer#ChatListScroller /template/ ScrollContentPresenter#PART_ContentPresenter">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet.selected /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet TextBlock.facet-label">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="FontSize" Value="13" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet.selected TextBlock.facet-label">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet TextBlock.facet-count">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Styles>
+
+    <Styles x:Key="Sidebar.CustomizeStyles">
+    <StyleInclude Source="avares://Lumi/Views/Controls/SidebarRowStyles.axaml" />
+    <!-- ── Customize section rows: the Library facet row, with the section's hue on its glyph ── -->
+    <Style Selector="Button.customize-section PathIcon.section-icon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
       <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet.selected TextBlock.facet-count">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <!-- Kind facets carry their collection hue; the rest fall back to a neutral glyph. -->
-    <Style Selector="Border#SidebarBorder Button.library-facet PathIcon.facet-icon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="Opacity" Value="0.9" />
+      <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
+      <Setter Property="Opacity" Value="0.85" />
       <Setter Property="Transitions">
         <Transitions>
           <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet:pointerover PathIcon.facet-icon">
+    <Style Selector="Button.customize-section:pointerover PathIcon.section-icon">
       <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.library-facet.empty">
-      <Setter Property="Opacity" Value="0.38" />
+    <Style Selector="Button.customize-section.selected PathIcon.section-icon">
+      <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.library-section-head">
+    </Styles>
+
+    <Styles x:Key="Sidebar.SectionStyles">
+    <StyleInclude Source="avares://Lumi/Views/Controls/SidebarRowStyles.axaml" />
+    <Style Selector="ListBox.sidebar-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="ListBox.sidebar-list ListBoxItem">
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Margin" Value="1,0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style Selector="Border.library-section-head">
       <Setter Property="Margin" Value="18,18,18,6" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.library-section-head TextBlock">
+    <Style Selector="Border.library-section-head TextBlock">
       <Setter Property="FontSize" Value="10.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="LetterSpacing" Value="0.9" />
@@ -630,54 +402,40 @@
          Neutral rows, like the chat list: only the item glyphs take their page's muted hue, from the
          Hue.*.axaml each sidebar merges. Projects' "All projects" row reuses the Library facet row and
          goes back to the page's overview. -->
-    <Style Selector="Border#SidebarBorder Button.mg-side-overview">
-      <Setter Property="Margin" Value="8,8,8,2" />
-    </Style>
-    <Style Selector="Border#SidebarBorder ListBox.mg-side-list ListBoxItem">
+    <Style Selector="ListBox.mg-side-list ListBoxItem">
       <Setter Property="Margin" Value="0" />
       <Setter Property="Padding" Value="10,6" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.mg-side-tile">
+    <Style Selector="Border.mg-side-tile">
       <Setter Property="Width" Value="28" />
       <Setter Property="Height" Value="28" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.mg-side-tile.round">
+    <Style Selector="Border.mg-side-tile.round">
       <Setter Property="CornerRadius" Value="14" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.mg-side-tile > TextBlock">
+    <Style Selector="Border.mg-side-tile > TextBlock">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.mg-side-tile > PathIcon">
+    <Style Selector="Border.mg-side-tile > PathIcon">
       <Setter Property="Width" Value="13" />
       <Setter Property="Height" Value="13" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
     </Style>
-    <Style Selector="Border#SidebarBorder TextBlock.mg-side-subtitle">
+    <Style Selector="TextBlock.mg-side-subtitle">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
-    <Style Selector="Border#ProjectChatCountBadge.mg-side-count">
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-      <Setter Property="Padding" Value="7,1,7,2" />
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#ProjectChatCountBadge.mg-side-count > TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.mg-side-clear">
+    <Style Selector="Button.mg-side-clear">
       <Setter Property="Padding" Value="4" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
@@ -685,19 +443,19 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Margin" Value="4,0,0,0" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.mg-side-clear PathIcon">
+    <Style Selector="Button.mg-side-clear PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Panel.mg-side-muted">
+    <Style Selector="Panel.mg-side-muted">
       <Setter Property="Opacity" Value="0.55" />
     </Style>
     <!-- Import and New, beside a section's search. -->
-    <Style Selector="Border#SidebarBorder Button.mg-side-action">
+    <Style Selector="Button.mg-side-action">
       <Setter Property="Padding" Value="7,6" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.mg-side-action PathIcon">
+    <Style Selector="Button.mg-side-action PathIcon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -707,56 +465,23 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Border#SidebarBorder Button.mg-side-action:pointerover PathIcon">
+    <Style Selector="Button.mg-side-action:pointerover PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
-    <!-- The chevron before "Projects": the page is opened from the chat list's project switcher, so
-         the way back sits where its title starts, as in Windows Settings. -->
-    <Style Selector="Border#SidebarBorder Button.sidebar-back">
-      <Setter Property="Width" Value="26" />
-      <Setter Property="Height" Value="26" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.sidebar-back PathIcon">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="RenderTransform" Value="translateX(0)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.sidebar-back:pointerover PathIcon">
-      <Setter Property="RenderTransform" Value="translateX(-2px)" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-
-    <!-- Under the header: the find field, its icon centred on the rows' badges and its text on their
-         titles, then the places. -->
-    <Style Selector="ScrollViewer.hover-scroll#ChatListScroller /template/ ScrollContentPresenter#PART_ContentPresenter">
-      <Setter Property="Grid.ColumnSpan" Value="2" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border.project-switcher-search">
+    <!-- Under the header: the find field, its icon centred on the rows' badges and its text on their titles. -->
+    <Style Selector="Border.project-switcher-search">
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="9,5" />
       <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.project-switcher-search:focus-within">
+    <Style Selector="Border.project-switcher-search:focus-within">
       <Setter Property="Background" Value="{DynamicResource Brush.Surface1}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
     </Style>
 
-    <Style Selector="Border#SidebarBorder TextBox.project-switcher-search-box">
+    <Style Selector="TextBox.project-switcher-search-box">
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="BorderThickness" Value="0" />
@@ -764,22 +489,22 @@
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
     </Style>
 
-    <Style Selector="Border#SidebarBorder TextBox.project-switcher-search-box /template/ Border">
+    <Style Selector="TextBox.project-switcher-search-box /template/ Border">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Border#SidebarBorder TextBox.project-switcher-search-box:focus-within /template/ Border#PART_Border">
+    <Style Selector="TextBox.project-switcher-search-box:focus-within /template/ Border#PART_Border">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
-    <Style Selector="Border#SidebarBorder TextBox.project-switcher-search-box:focus-within /template/ Border#FocusAccentBar">
+    <Style Selector="TextBox.project-switcher-search-box:focus-within /template/ Border#FocusAccentBar">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
     <!-- ── Jobs sidebar: what wakes each job on its tile, and a dot for how it is doing ── -->
-    <Style Selector="Border#SidebarBorder sc|StrataLineIcon.job-side-glyph">
+    <Style Selector="sc|StrataLineIcon.job-side-glyph">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="StrokeThickness" Value="1.9" />
@@ -787,13 +512,13 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
     </Style>
-    <Style Selector="Border#SidebarBorder sc|StrataLineIcon.job-facet-icon">
+    <Style Selector="sc|StrataLineIcon.job-facet-icon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="StrokeThickness" Value="2" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.job-side-dot">
+    <Style Selector="Border.job-side-dot">
       <Setter Property="Width" Value="9" />
       <Setter Property="Height" Value="9" />
       <Setter Property="CornerRadius" Value="4.5" />
@@ -804,13 +529,13 @@
       <Setter Property="Margin" Value="0,0,-2,-2" />
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.job-side-dot.on">
+    <Style Selector="Border.job-side-dot.on">
       <Setter Property="Background" Value="{DynamicResource Brush.SuccessDefault}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.job-side-dot.failed">
+    <Style Selector="Border.job-side-dot.failed">
       <Setter Property="Background" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border.job-side-dot.live">
+    <Style Selector="Border.job-side-dot.live">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
       <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
@@ -818,58 +543,224 @@
       <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
-
     </Styles>
-  </Window.Resources>
 
-  <Window.Styles>
-    <!-- Rules shared with controls outside the sidebar, including the tag menu and collapsed rail. -->
-    <Style Selector="Border#SidebarBorder ListBox.sidebar-list, ListBox#ChatTagsList.sidebar-list">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Margin" Value="0" />
-    </Style>
-    <Style Selector="Border#SidebarBorder ListBox.sidebar-list ListBoxItem, ListBox#ChatTagsList.sidebar-list ListBoxItem">
-      <Setter Property="Padding" Value="12,7" />
-      <Setter Property="Margin" Value="1,0" />
-      <Setter Property="MinHeight" Value="0" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border.nav-live-dot, #SidebarRail Border.nav-live-dot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,-2,-3,0" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-    </Style>
-    <Style Selector="Border#PillBusyDot">
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
-      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-
-    <!-- The bell always occupies the same place, including when there's nothing waiting. -->
-    <Style Selector="Button#UnreadInboxToggle.unread-toggle">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="Padding" Value="10,0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="30" />
+    <Styles x:Key="Sidebar.SettingsStyles">
+    <!-- ── Settings sidebar: facet rows like Customize's, each with its page's hue ── -->
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem">
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Margin" Value="0,1" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Button#UnreadInboxToggle.open, Button#UnreadInboxToggle:pointerover">
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem.group-start">
+      <Setter Property="Margin" Value="0,11,0,1" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem /template/ Border#LayoutRoot">
+      <Setter Property="Transitions">
+        <Transitions>
+          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:pointerover /template/ Border#LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      <Setter Property="RenderTransform" Value="translateX(0)" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:selected /template/ Border#LayoutRoot, ListBox#SettingsPagesList.settings-nav ListBoxItem:selected:pointerover /template/ Border#LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem /template/ Border#PART_SelectedPipe">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav PathIcon.settings-nav-icon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Opacity" Value="0.85" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:pointerover PathIcon.settings-nav-icon, ListBox#SettingsPagesList.settings-nav ListBoxItem:selected PathIcon.settings-nav-icon">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-label">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem:selected TextBlock.settings-nav-label">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <Style Selector="Button#UnreadInboxToggle.open /template/ Border#PART_Surface">
+    <!-- The profile row: who Lumi is talking to, wearing the accent. -->
+    <Style Selector="ListBox#SettingsPagesList.settings-nav ListBoxItem.settings-profile">
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Margin" Value="0,0,0,2" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar TextBlock">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav Border.settings-nav-avatar PathIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-name">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="ListBox#SettingsPagesList.settings-nav TextBlock.settings-nav-caption">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    </Styles>
+
+
+    <Styles x:Key="Navigation.PillStyles">
+    <!-- Only the pill frosts the chats beneath it; the surrounding sidebar stays clear. -->
+    <Style Selector="Border#NavPill.nav-pill">
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{StaticResource Navigation.PillFill}" />
+      <Setter Property="BorderBrush" Value="{StaticResource Navigation.PillBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BoxShadow" Value="0 1 6 0 #16000000" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.25" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#NavPill.nav-pill:pointerover">
+      <Setter Property="BoxShadow" Value="0 4 16 0 #28000000" />
+    </Style>
+
+    <!-- Places in the pill. Only the place you're on shows its name (see UpdateNavLabels); the label
+         grows out of the icon, so a switch reads as the highlight travelling to the new place.
+         The 1px border is always there (transparent until active) so the selection ring never nudges
+         the icon; 7 + 1 keeps each place 31px wide, which NavIconButtonWidth relies on. -->
+    <Style Selector="Button.nav-icon">
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Cursor" Value="Hand" />
+      <!-- Names sit above the bar, centred on their place: never under the cursor, and they travel
+           with their place while the labels resize instead of re-anchoring to the pointer. -->
+      <Setter Property="ToolTip.Placement" Value="Top" />
+      <Setter Property="ToolTip.VerticalOffset" Value="-10" />
+    </Style>
+    <Style Selector="Button.nav-icon /template/ Border#PART_Surface">
+      <!-- The button template's resting drop shadow drew a faint ring around every transparent place. -->
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.2" Easing="CubicEaseOut" />
+          <sa:PremultipliedBrushTransition Property="BorderBrush" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.nav-icon /template/ Border#PART_Aurora">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.nav-icon:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Button.nav-icon.hovered /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
+    <Style Selector="Button.nav-icon:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <!-- The place you're on: accent-tinted glass with a hairline ring, distinct from the neutral
+         hover wash. -->
+    <Style Selector="Button.nav-icon.active /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGlowStrong}" />
+    </Style>
+    <Style Selector="Button.nav-icon PathIcon">
+      <Setter Property="Width" Value="15" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Opacity" Value="0.8" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.nav-icon:pointerover PathIcon">
+      <Setter Property="Opacity" Value="0.95" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button.nav-icon.hovered PathIcon">
+      <Setter Property="Opacity" Value="0.95" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button.nav-icon:pressed PathIcon">
+      <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Button.nav-icon.active PathIcon">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <!-- Each place's hover motion is in PlaceIconStyles.axaml, with the rail's. -->
+    <Style Selector="Button.nav-icon TextBlock.nav-label">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="MaxWidth" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="RenderTransform" Value="translateX(-3px)" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Delay="0:0:0.05" Easing="CubicEaseOut" />
+          <DoubleTransition Property="MaxWidth" Duration="0:0:0.24" Easing="CubicEaseOut" />
+          <ThicknessTransition Property="Margin" Duration="0:0:0.24" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Delay="0:0:0.05" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.nav-icon.labeled TextBlock.nav-label">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Margin" Value="6,0,3,0" />
+      <Setter Property="RenderTransform" Value="translateX(0px)" />
+    </Style>
+    </Styles>
+
+
+    <Styles x:Key="ChatHoverCard.Styles">
     <!-- ── The hover card's state dot ─────────────────────
          It reads as the row's own (ChatStateMark), explained. -->
     <Style Selector="Border#ChatHoverCard Border.chat-state-dot">
@@ -1012,268 +903,8 @@
       <Setter Property="Opacity" Value="0.8" />
       <Setter Property="RenderTransform" Value="scale(0.98)" />
     </Style>
-    <!-- Ringed like the bell's dot, so it never runs into the filled icon under it. -->
-    <Style Selector="Border#SidebarBorder Border.unread-nav-badge, #SidebarRail Border.unread-nav-badge">
-      <Setter Property="MinWidth" Value="18" />
-      <Setter Property="Height" Value="18" />
-      <Setter Property="Padding" Value="4,0" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="BorderThickness" Value="1.5" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface0}" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border.unread-nav-badge TextBlock, #SidebarRail Border.unread-nav-badge TextBlock">
-      <Setter Property="FontSize" Value="9" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="ScrollViewer.hover-scroll ScrollBar">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.2" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="ScrollViewer.hover-scroll:pointerover ScrollBar">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-
-    <Style Selector="primitives|Thumb#SidebarResizeThumb.sidebar-resize">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Cursor" Value="SizeWestEast" />
-      <Setter Property="Focusable" Value="False" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Border Background="{TemplateBinding Background}" />
-        </ControlTemplate>
-      </Setter>
-    </Style>
-
-    <!-- ── Sidebar collapse / expand toggle ── -->
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle">
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Focusable" Value="False" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle Panel#SidebarToggleGlyph">
-      <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle:pointerover Panel#SidebarToggleGlyph">
-      <Setter Property="RenderTransform" Value="scale(1.08)" />
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle:pressed Panel#SidebarToggleGlyph">
-      <Setter Property="RenderTransform" Value="scale(0.94)" />
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle Border#SidebarToggleFrame">
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle Border#SidebarTogglePanel">
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Width" Duration="0:0:0.24" Easing="CubicEaseOut" />
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <!-- Collapsed: the column inside the glyph narrows, as the sidebar does to its rail. -->
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle.collapsed Border#SidebarTogglePanel">
-      <Setter Property="Width" Value="4.4" />
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle:pointerover Border#SidebarToggleFrame">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Button#SidebarToggleButton.sidebar-toggle:pointerover Border#SidebarTogglePanel">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-
-    <!-- ── Collapsed icon rail: compact nav shortcuts shown when the sidebar is collapsed ── -->
-    <Style Selector="#SidebarRail Button.rail-nav-icon">
-      <Setter Property="Width" Value="34" />
-      <Setter Property="Height" Value="34" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Focusable" Value="False" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <!-- Names to the right of the rail, level with their place (the default offset drops a tip
-           20px, beside the next place down). -->
-      <Setter Property="ToolTip.Placement" Value="Right" />
-      <Setter Property="ToolTip.HorizontalOffset" Value="8" />
-      <Setter Property="ToolTip.VerticalOffset" Value="0" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="#SidebarRail Button.rail-nav-icon /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
-          <sa:PremultipliedBrushTransition Property="BorderBrush" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="#SidebarRail Button.rail-nav-icon PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="#SidebarRail Button.rail-nav-icon:pointerover">
-      <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
-    </Style>
-    <Style Selector="#SidebarRail Button.rail-nav-icon:pointerover PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <!-- Same selection as the pill. Set on the surface so a hover can't wash it out. -->
-    <Style Selector="#SidebarRail Button.rail-nav-icon.active /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGlowStrong}" />
-    </Style>
-    <Style Selector="#SidebarRail Button.rail-nav-icon.active PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-
-    <!-- ── Signs of life on the places (bar and rail) ──
-         Hovering a place moves its icon the way the thing itself moves: a message pops up from
-         its tail, the books tip off their spines, the clock's hands sweep round, the knobs slide,
-         the gear turns. Physical motions overshoot slightly (BackEaseOut); mechanical ones glide.
-         The clock and gear end where they began, so a hovered icon still reads at rest. Off when
-         animations are off in Settings. Declared last so these transitions replace the colour-only
-         ones above. -->
-    <Style Selector="Border#SidebarBorder PathIcon.nav-chat, #SidebarRail PathIcon.nav-chat">
-      <Setter Property="Data" Value="{StaticResource Icon.ChatLine}" />
-      <Setter Property="RenderTransformOrigin" Value="15%,95%" />
-      <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.nav-books, #SidebarRail PathIcon.nav-books">
-      <Setter Property="RenderTransformOrigin" Value="50%,88%" />
-      <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.nav-clock, #SidebarRail PathIcon.nav-clock">
-      <Setter Property="Data" Value="{StaticResource Icon.ClockLine}" />
-      <Setter Property="RenderTransform" Value="rotate(0deg)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.7" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.nav-knob-left, Border#SidebarBorder PathIcon.nav-knob-right,
-                     #SidebarRail PathIcon.nav-knob-left, #SidebarRail PathIcon.nav-knob-right">
-      <Setter Property="RenderTransform" Value="translateX(0px)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.4" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.nav-gear, #SidebarRail PathIcon.nav-gear">
-      <Setter Property="Data" Value="{StaticResource Icon.GearLine}" />
-      <Setter Property="RenderTransform" Value="rotate(0deg)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.45" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-
-    <Style Selector="Border#SidebarBorder Button.active PathIcon.nav-chat, #SidebarRail Button.active PathIcon.nav-chat">
-      <Setter Property="Data" Value="{StaticResource Icon.Chat}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.active PathIcon.nav-clock, #SidebarRail Button.active PathIcon.nav-clock">
-      <Setter Property="Data" Value="{StaticResource Icon.Clock}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.active PathIcon.nav-gear, #SidebarRail Button.active PathIcon.nav-gear">
-      <Setter Property="Data" Value="{StaticResource Icon.Gear}" />
-    </Style>
-
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-chat, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-chat, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-chat">
-      <Setter Property="RenderTransform" Value="rotate(-8deg) scale(1.12)" />
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-books, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-books, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-books">
-      <Setter Property="RenderTransform" Value="rotate(-8deg) scale(1.12)" />
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-clock, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-clock, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-clock">
-      <Setter Property="RenderTransform" Value="rotate(360deg)" />
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-left, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-knob-left, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-left">
-      <Setter Property="RenderTransform" Value="translateX(-3.3px)" />
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-right, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-knob-right, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-right">
-      <Setter Property="RenderTransform" Value="translateX(3.3px)" />
-    </Style>
-    <Style Selector="Border#NavPill.nav-pill:not(.motion-disabled) Button:pointerover PathIcon.nav-gear, Border#NavPill.nav-pill:not(.motion-disabled) Button.hovered PathIcon.nav-gear, StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-gear">
-      <Setter Property="RenderTransform" Value="rotate(60deg)" />
-    </Style>
-
-    <!-- The Customize glyph is three layers (tracks and two knobs). In the bar the dimming goes on
-         the group: layers dimmed one by one would show darker where a knob overlaps its track. -->
-    <Style Selector="Border#SidebarBorder Button.nav-icon Panel.nav-tune">
-      <Setter Property="Opacity" Value="0.8" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon:pointerover Panel.nav-tune, Border#SidebarBorder Button.nav-icon.hovered Panel.nav-tune">
-      <Setter Property="Opacity" Value="0.95" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.nav-icon.active Panel.nav-tune">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Panel.nav-tune > PathIcon, #SidebarRail Panel.nav-tune > PathIcon">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-
-  </Window.Styles>
+    </Styles>
+  </Window.Resources>
 
   <LayoutTransformControl x:Name="UiScaleHost">
     <LayoutTransformControl.LayoutTransform>
@@ -1297,10 +928,6 @@
       <Border x:Name="SidebarBorder" DockPanel.Dock="Left" Width="280" ClipToBounds="True"
               ui:UIMotion.IsOff="{Binding !SettingsVM.ShowAnimations}"
               TextOptions.TextRenderingMode="Antialias">
-        <Border.Styles>
-          <StaticResource ResourceKey="Sidebar.Styles" />
-          <StaticResource ResourceKey="Sidebar.NavigationStyles" />
-        </Border.Styles>
         <Panel>
         <DockPanel>
 
@@ -1309,7 +936,10 @@
 
           <StackPanel DockPanel.Dock="Top" IsVisible="{Binding #SidebarChat.IsVisible}">
             <Border x:Name="UnreadInboxRoot" Height="34" Margin="46,2,8,0">
-              <Button x:Name="UnreadInboxToggle" Classes="subtle unread-toggle" Classes.open="{Binding IsUnreadPanelOpen}"
+              <Border.Styles>
+                <StaticResource ResourceKey="Sidebar.InboxStyles" />
+              </Border.Styles>
+              <Button x:Name="UnreadInboxToggle" Classes="subtle" Classes.open="{Binding IsUnreadPanelOpen}"
                       HorizontalAlignment="Right" VerticalAlignment="Center"
                       Command="{Binding ToggleUnreadPanelCommand}"
                       ToolTip.Tip="{Binding NotificationTooltipText}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
@@ -1367,6 +997,9 @@
           <!-- On other pages the same Ctrl+K button takes the whole header. -->
           <Grid x:Name="SidebarHeader" DockPanel.Dock="Top" Classes.chats="{Binding #SidebarChat.IsVisible}"
                 ColumnDefinitions="*,Auto,Auto">
+            <Grid.Styles>
+              <StaticResource ResourceKey="Sidebar.HeaderStyles" />
+            </Grid.Styles>
             <Panel x:Name="ProjectSwitchSlot" IsVisible="{Binding #SidebarChat.IsVisible}">
               <Panel x:Name="ProjectSwitcherRoot" HorizontalAlignment="Left" Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}">
                 <DockPanel>
@@ -1451,6 +1084,9 @@
                section's own list follows below the divider. ── -->
           <Border x:Name="CustomizeSwitcher" DockPanel.Dock="Top" Margin="8,4,8,0"
                   IsVisible="{Binding IsCustomizeOpen}">
+            <Border.Styles>
+              <StaticResource ResourceKey="Sidebar.CustomizeStyles" />
+            </Border.Styles>
             <StackPanel Spacing="1">
               <Button x:Name="CustomizeDiscoverTab" Classes="library-facet customize-section" Classes.selected="{Binding IsDiscoverSection}"
                       Command="{Binding OpenCustomizeSectionCommand}" CommandParameter="9"
@@ -1547,7 +1183,7 @@
                   <TextBlock Grid.Column="2" Classes="facet-count" Text="{Binding ProjectsVM.TotalCountText}" />
                 </Grid>
               </Button>
-              <Border Classes="customize-divider" />
+              <Border Height="1" Margin="10,8,10,2" Background="{DynamicResource Brush.BorderSubtle}" />
             </StackPanel>
           </Border>
           <!-- ═══ SIDEBAR CONTENT PANELS (one per tab, wrapped for DockPanel fill) ═══ -->
@@ -1555,18 +1191,13 @@
 
           <!-- ── 0: Chat sidebar ── -->
           <Panel x:Name="SidebarChat" Classes.compact="{Binding IsCompactDensity}" ClipToBounds="True">
-                  <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                Classes="hover-scroll" Margin="0,4,0,0" OpacityMask="{StaticResource Sidebar.ListFade}"
-                                PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
-                    <StackPanel>
-                    <ctrl:ChatGroups x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
-                      <ctrl:ChatGroups.RowTemplate>
-                        <DataTemplate x:DataType="models:Chat">
-                          <ctrl:ChatRowContent DataContextChanged="OnChatRowDataContextChanged"
-                                               PinCommand="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
-                                               ToggleSubChatsCommand="{Binding $parent[Window].DataContext.ToggleSubChatsExpandedCommand}">
-                             <ctrl:ChatRowContent.ContextMenu>
-                               <ContextMenu x:CompileBindings="False" Opening="OnChatContextMenuOpening">
+                  <Panel.Styles>
+                    <StaticResource ResourceKey="Sidebar.ChatStyles" />
+                  </Panel.Styles>
+                  <Panel.Resources>
+                    <ResourceDictionary>
+                      <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:Chat">
+                               <ContextMenu x:CompileBindings="False">
                                  <MenuItem x:Name="PauseChatMenuItem"
                                            Header="{loc:Str Chat_PauseMenu}"
                                            IsVisible="{Binding CanPause}"
@@ -1706,8 +1337,19 @@
                                   </MenuItem.Icon>
                                 </MenuItem>
                               </ContextMenu>
-                            </ctrl:ChatRowContent.ContextMenu>
-                          </ctrl:ChatRowContent>
+                      </DataTemplate>
+                    </ResourceDictionary>
+                  </Panel.Resources>
+                  <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                Classes="scroll-fade" Margin="0,4,0,0" OpacityMask="{StaticResource Sidebar.ListFade}"
+                                PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
+                    <StackPanel>
+                    <ctrl:ChatGroups x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8"
+                                     ContextRequested="OnSidebarRowMenuRequested">
+                      <ctrl:ChatGroups.RowTemplate>
+                        <DataTemplate x:DataType="models:Chat">
+                          <ctrl:ChatRowContent PinCommand="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
+                                               ToggleSubChatsCommand="{Binding $parent[Window].DataContext.ToggleSubChatsExpandedCommand}" />
                         </DataTemplate>
                       </ctrl:ChatGroups.RowTemplate>
                     </ctrl:ChatGroups>
@@ -1728,7 +1370,7 @@
                                     AutomationProperties.Name="{loc:Str Sidebar_ArchivedChats}"
                                     IsChecked="{Binding IsArchiveExpanded, Mode=TwoWay}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                          <PathIcon Classes="mg-side-chevron" Classes.open="{Binding IsArchiveExpanded}"
+                          <PathIcon Theme="{StaticResource Sidebar.Chevron}" Classes.open="{Binding IsArchiveExpanded}"
                                     Data="{StaticResource Icon.ChevronRight}" Width="8" Height="8"
                                     VerticalAlignment="Center" />
                           <TextBlock Grid.Column="1" Text="{loc:Str Sidebar_ArchivedChats}" FontSize="12"
@@ -1737,7 +1379,8 @@
                       </ToggleButton>
                       <StackPanel IsVisible="{Binding IsArchiveExpanded}">
                         <ctrl:ChatGroups x:Name="ArchivedChatGroupsHost" ItemsSource="{Binding ArchivedChatGroups}"
-                                         RowTemplate="{Binding #ChatGroupsHost.RowTemplate}" />
+                                         RowTemplate="{Binding #ChatGroupsHost.RowTemplate}"
+                                         ContextRequested="OnSidebarRowMenuRequested" />
                         <Button x:Name="LoadMoreArchivedChatsButton" Classes="subtle"
                                 Content="{loc:Str Discover_LoadMore}" HorizontalAlignment="Center"
                                 IsVisible="{Binding HasMoreArchivedChats}"
@@ -1791,6 +1434,12 @@
                   <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" TextWrapping="Wrap"
                              Foreground="{DynamicResource Brush.TextSecondary}" Margin="20" />
           </Panel>
+
+          <!-- The other sections share their rules. -->
+          <Panel x:Name="SidebarSections">
+          <Panel.Styles>
+            <StaticResource ResourceKey="Sidebar.SectionStyles" />
+          </Panel.Styles>
 
           <!-- ── 1: Jobs sidebar ── -->
           <Panel x:Name="SidebarJobs" IsVisible="False" DataContext="{x:Null}" x:DataType="vm:BackgroundJobsViewModel">
@@ -1894,53 +1543,58 @@
                            ItemsSource="{Binding Jobs}"
                            SelectedItem="{Binding SelectedVisibleJob, Mode=TwoWay}"
                            SelectionMode="Single"
+                           ContextRequested="OnSidebarRowMenuRequested"
                            IsVisible="{Binding HasVisibleJobs}">
                     <ListBox.Styles>
                       <Style Selector="ListBoxItem" x:DataType="models:BackgroundJob">
                         <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                       </Style>
                     </ListBox.Styles>
+                    <ListBox.Resources>
+                      <ResourceDictionary>
+                        <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:BackgroundJob">
+                          <ContextMenu x:CompileBindings="False">
+                            <MenuItem Header="{loc:Str Jobs_RunNow}"
+                                      Command="{Binding $parent[Window].DataContext.JobsVM.RunNowCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Jobs_PauseAction}"
+                                      Command="{Binding $parent[Window].DataContext.JobsVM.ToggleJobCommand}"
+                                      CommandParameter="{Binding}"
+                                      IsVisible="{Binding IsEnabled}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Jobs_EnableAction}"
+                                      Command="{Binding $parent[Window].DataContext.JobsVM.ToggleJobCommand}"
+                                      CommandParameter="{Binding}"
+                                      IsVisible="{Binding !IsEnabled}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Check}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <Separator />
+                            <MenuItem Header="{loc:Str Menu_Delete}"
+                                      Command="{Binding $parent[Window].DataContext.JobsVM.DeleteJobCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                          </ContextMenu>
+                        </DataTemplate>
+                      </ResourceDictionary>
+                    </ListBox.Resources>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:BackgroundJob">
                         <Panel Background="Transparent"
                                Classes.mg-side-muted="{Binding !IsEnabled}"
                                PointerPressed="OnJobRowPointerPressed"
                                AutomationProperties.Name="{Binding Name}">
-                          <Panel.ContextMenu>
-                            <ContextMenu x:CompileBindings="False">
-                              <MenuItem Header="{loc:Str Jobs_RunNow}"
-                                        Command="{Binding $parent[Window].DataContext.JobsVM.RunNowCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Jobs_PauseAction}"
-                                        Command="{Binding $parent[Window].DataContext.JobsVM.ToggleJobCommand}"
-                                        CommandParameter="{Binding}"
-                                        IsVisible="{Binding IsEnabled}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Jobs_EnableAction}"
-                                        Command="{Binding $parent[Window].DataContext.JobsVM.ToggleJobCommand}"
-                                        CommandParameter="{Binding}"
-                                        IsVisible="{Binding !IsEnabled}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Check}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <Separator />
-                              <MenuItem Header="{loc:Str Menu_Delete}"
-                                        Command="{Binding $parent[Window].DataContext.JobsVM.DeleteJobCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                            </ContextMenu>
-                          </Panel.ContextMenu>
                           <DockPanel>
                             <Panel DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center">
                               <Border Classes="mg-side-tile">
@@ -2025,25 +1679,32 @@
                        ItemsSource="{Binding Projects}"
                        SelectedItem="{Binding SelectedProject, Mode=OneWay}"
                        SelectionChanged="OnManagementListSelectionChanged"
+                       ContextRequested="OnSidebarRowMenuRequested"
                        SelectionMode="Single">
+                <ListBox.Resources>
+                  <ResourceDictionary>
+                    <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:Project">
+                      <ContextMenu x:CompileBindings="False">
+                        <MenuItem Header="{loc:Str Menu_Delete}"
+                                  Command="{Binding $parent[Window].DataContext.ProjectsVM.DeleteProjectCommand}"
+                                  CommandParameter="{Binding}">
+                          <MenuItem.Icon>
+                            <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                      </ContextMenu>
+                    </DataTemplate>
+                  </ResourceDictionary>
+                </ListBox.Resources>
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="models:Project">
                     <Panel Background="Transparent">
-                      <Panel.ContextMenu>
-                        <ContextMenu x:CompileBindings="False">
-                          <MenuItem Header="{loc:Str Menu_Delete}"
-                                    Command="{Binding $parent[Window].DataContext.ProjectsVM.DeleteProjectCommand}"
-                                    CommandParameter="{Binding}">
-                            <MenuItem.Icon>
-                              <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                        </ContextMenu>
-                      </Panel.ContextMenu>
                       <DockPanel>
-                        <Border x:Name="ProjectChatCountBadge" DockPanel.Dock="Right" Classes="mg-side-count"
-                                IsVisible="{Binding ChatCount}">
-                          <TextBlock x:Name="ProjectChatCount" Text="{Binding ChatCount}" />
+                        <Border x:Name="ProjectChatCountBadge" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                CornerRadius="{DynamicResource Radius.Full}" Padding="7,1,7,2"
+                                Background="{DynamicResource Brush.SubtleHover}" IsVisible="{Binding ChatCount}">
+                          <TextBlock x:Name="ProjectChatCount" Text="{Binding ChatCount}" FontSize="10.5" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource Brush.TextTertiary}" />
                         </Border>
                         <Panel DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center">
                           <Border Classes="mg-side-tile">
@@ -2126,35 +1787,40 @@
                            ItemsSource="{Binding Skills}"
                            SelectedItem="{Binding SelectedSkill, Mode=OneWay}"
                            SelectionChanged="OnManagementListSelectionChanged"
+                           ContextRequested="OnSidebarRowMenuRequested"
                            SelectionMode="Single">
+                    <ListBox.Resources>
+                      <ResourceDictionary>
+                        <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:Skill">
+                          <ContextMenu x:CompileBindings="False">
+                            <MenuItem Header="{loc:Str Menu_CopyForChat}"
+                                      Command="{Binding $parent[Window].DataContext.SkillsVM.CopySkillForChatCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Share}"
+                                      Command="{Binding $parent[Window].DataContext.SkillsVM.ShareSkillCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Delete}"
+                                      Command="{Binding $parent[Window].DataContext.SkillsVM.DeleteSkillCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                          </ContextMenu>
+                        </DataTemplate>
+                      </ResourceDictionary>
+                    </ListBox.Resources>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:Skill">
                         <Panel Background="Transparent">
-                          <Panel.ContextMenu>
-                            <ContextMenu x:CompileBindings="False">
-                              <MenuItem Header="{loc:Str Menu_CopyForChat}"
-                                        Command="{Binding $parent[Window].DataContext.SkillsVM.CopySkillForChatCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Share}"
-                                        Command="{Binding $parent[Window].DataContext.SkillsVM.ShareSkillCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Delete}"
-                                        Command="{Binding $parent[Window].DataContext.SkillsVM.DeleteSkillCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                            </ContextMenu>
-                          </Panel.ContextMenu>
                           <DockPanel>
                             <Border DockPanel.Dock="Left" Classes="mg-side-tile" Margin="0,0,10,0">
                               <TextBlock Text="{Binding IconGlyph}" />
@@ -2221,35 +1887,40 @@
                            ItemsSource="{Binding Agents}"
                            SelectedItem="{Binding SelectedAgent, Mode=OneWay}"
                            SelectionChanged="OnManagementListSelectionChanged"
+                           ContextRequested="OnSidebarRowMenuRequested"
                            SelectionMode="Single">
+                    <ListBox.Resources>
+                      <ResourceDictionary>
+                        <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:LumiAgent">
+                          <ContextMenu x:CompileBindings="False">
+                            <MenuItem Header="{loc:Str Menu_CopyForChat}"
+                                      Command="{Binding $parent[Window].DataContext.AgentsVM.CopyAgentForChatCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Share}"
+                                      Command="{Binding $parent[Window].DataContext.AgentsVM.ShareAgentCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Delete}"
+                                      Command="{Binding $parent[Window].DataContext.AgentsVM.DeleteAgentCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                          </ContextMenu>
+                        </DataTemplate>
+                      </ResourceDictionary>
+                    </ListBox.Resources>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:LumiAgent">
                         <Panel Background="Transparent">
-                          <Panel.ContextMenu>
-                            <ContextMenu x:CompileBindings="False">
-                              <MenuItem Header="{loc:Str Menu_CopyForChat}"
-                                        Command="{Binding $parent[Window].DataContext.AgentsVM.CopyAgentForChatCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Share}"
-                                        Command="{Binding $parent[Window].DataContext.AgentsVM.ShareAgentCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Delete}"
-                                        Command="{Binding $parent[Window].DataContext.AgentsVM.DeleteAgentCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                            </ContextMenu>
-                          </Panel.ContextMenu>
                           <DockPanel>
                             <Border DockPanel.Dock="Left" Classes="mg-side-tile round" Margin="0,0,10,0">
                               <TextBlock Text="{Binding IconGlyph}" />
@@ -2316,35 +1987,40 @@
                            ItemsSource="{Binding Servers}"
                            SelectedItem="{Binding SelectedServer, Mode=OneWay}"
                            SelectionChanged="OnManagementListSelectionChanged"
+                           ContextRequested="OnSidebarRowMenuRequested"
                            SelectionMode="Single">
+                    <ListBox.Resources>
+                      <ResourceDictionary>
+                        <DataTemplate x:Key="Sidebar.RowMenu" x:DataType="models:McpServer">
+                          <ContextMenu x:CompileBindings="False">
+                            <MenuItem Header="{loc:Str Menu_CopyForChat}"
+                                      Command="{Binding $parent[Window].DataContext.McpServersVM.CopyServerForChatCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Share}"
+                                      Command="{Binding $parent[Window].DataContext.McpServersVM.ShareServerCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Header="{loc:Str Menu_Delete}"
+                                      Command="{Binding $parent[Window].DataContext.McpServersVM.DeleteServerCommand}"
+                                      CommandParameter="{Binding}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                          </ContextMenu>
+                        </DataTemplate>
+                      </ResourceDictionary>
+                    </ListBox.Resources>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:McpServer">
                         <Panel Background="Transparent" Classes.mg-side-muted="{Binding !IsEnabled}">
-                          <Panel.ContextMenu>
-                            <ContextMenu x:CompileBindings="False">
-                              <MenuItem Header="{loc:Str Menu_CopyForChat}"
-                                        Command="{Binding $parent[Window].DataContext.McpServersVM.CopyServerForChatCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.CopyForChat}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Share}"
-                                        Command="{Binding $parent[Window].DataContext.McpServersVM.ShareServerCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Share}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                              <MenuItem Header="{loc:Str Menu_Delete}"
-                                        Command="{Binding $parent[Window].DataContext.McpServersVM.DeleteServerCommand}"
-                                        CommandParameter="{Binding}">
-                                <MenuItem.Icon>
-                                  <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                                </MenuItem.Icon>
-                              </MenuItem>
-                            </ContextMenu>
-                          </Panel.ContextMenu>
                           <DockPanel>
                             <Panel DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center">
                               <Border Classes="mg-side-tile">
@@ -2505,6 +2181,9 @@
                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          SelectedIndex="{Binding SelectedPageIndex, Mode=TwoWay, Converter={x:Static conv:SettingsSidebarPositionConverter.Instance}}"
                          SelectionMode="Single">
+                  <ListBox.Styles>
+                    <StaticResource ResourceKey="Sidebar.SettingsStyles" />
+                  </ListBox.Styles>
                   <ListBoxItem x:Name="SettingsProfileItem" Classes="settings-profile" AutomationProperties.Name="{loc:Str Settings_Profile}">
                     <!-- The page's name comes first in the tree, so the row reads as "Profile"; it draws under the user's name. -->
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
@@ -2694,12 +2373,14 @@
             </DockPanel>
           </Panel>
 
+          </Panel>
           </Panel><!-- end sidebar content wrapper -->
         </DockPanel>
 
         <Panel x:Name="SidebarNav" VerticalAlignment="Bottom">
           <Panel.Styles>
             <StaticResource ResourceKey="Navigation.PillStyles" />
+            <StyleInclude Source="avares://Lumi/Views/Controls/PlaceIconStyles.axaml" />
           </Panel.Styles>
           <!-- The active place wears its name; moving between places slides the label across. -->
           <Border x:Name="NavPillHost" Margin="12,4,12,12" ClipToBounds="False">
@@ -2784,13 +2465,20 @@
       </Border>
 
       <primitives:Thumb x:Name="SidebarResizeThumb"
-                        Classes="sidebar-resize"
                         DockPanel.Dock="Left"
                         Width="8"
                         Margin="0,0,-8,0"
                         Background="Transparent"
+                        Cursor="SizeWestEast"
                         ZIndex="10"
-                        IsTabStop="False" />
+                        Focusable="False"
+                        IsTabStop="False">
+        <primitives:Thumb.Template>
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}" />
+          </ControlTemplate>
+        </primitives:Thumb.Template>
+      </primitives:Thumb>
 
       <!-- ═══ CONTENT AREA (full height, inset for title bar) ═══ -->
       <Border x:Name="ContentArea" Margin="0,0,6,6" Padding="{StaticResource MainLayout.IslandOuterMargin}">
@@ -2988,6 +2676,9 @@
     <!-- The toggle and the collapsed rail share a column, including at fractional display scales. -->
     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3"
                 Margin="10,40,0,0" ZIndex="30">
+      <StackPanel.Styles>
+        <StyleInclude Source="avares://Lumi/Views/Controls/RailStyles.axaml" />
+      </StackPanel.Styles>
       <Button x:Name="SidebarToggleButton"
               Classes="subtle sidebar-toggle"
               Classes.collapsed="{Binding IsSidebarCollapsed}"
@@ -3144,6 +2835,9 @@
               CornerRadius="14" BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF"
               AutomationProperties.Name="{Binding Title}"
               AutomationProperties.HelpText="{Binding StateLabel}">
+        <Border.Styles>
+          <StaticResource ResourceKey="ChatHoverCard.Styles" />
+        </Border.Styles>
         <StackPanel Spacing="10">
           <!-- What state the chat is in: the row's dot, in words. -->
           <Border x:Name="ChatHoverState" Classes="chat-hover-state"
@@ -3371,12 +3065,19 @@
                       MinHeight="230">
                 <Grid>
                   <ListBox x:Name="ChatTagsList"
-                           Classes="sidebar-list"
                            ItemsSource="{Binding ChatTagsVM.Tags}"
                            SelectedItem="{Binding ChatTagsVM.SelectedTag, Mode=TwoWay}"
                            Background="Transparent"
                            BorderThickness="0"
+                           Padding="0"
                            Margin="4">
+                    <ListBox.Styles>
+                      <Style Selector="ListBoxItem">
+                        <Setter Property="Padding" Value="12,7" />
+                        <Setter Property="Margin" Value="1,0" />
+                        <Setter Property="MinHeight" Value="0" />
+                      </Style>
+                    </ListBox.Styles>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:ChatTag">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -3529,7 +3230,7 @@
     <Panel x:Name="RenameOverlay" IsVisible="False">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="400">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="400">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_RenameChat}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBox x:Name="RenameTextBox"
@@ -3549,7 +3250,7 @@
     <Panel IsVisible="{Binding IsWorktreeDeleteDialogOpen}">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteWorktreeTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBlock Text="{Binding WorktreeDeleteMessage}" TextWrapping="Wrap"
@@ -3573,7 +3274,7 @@
     <Panel x:Name="SubChatDeleteDialog" IsVisible="{Binding IsSubChatDeleteDialogOpen}">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteSubChatsTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBlock Text="{Binding SubChatDeleteMessage}" TextWrapping="Wrap"

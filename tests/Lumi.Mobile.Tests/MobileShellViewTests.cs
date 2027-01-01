@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Styling;
@@ -15,6 +16,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -610,6 +612,8 @@ public sealed class MobileShellViewTests
         {
             var scroll = Transcript().TranscriptScrollViewer!;
             return [.. scroll.GetVisualDescendants().OfType<TranscriptTurnView>()
+                // The rows of the chat that was left stay a moment longer, hidden.
+                .Where(turn => turn.IsEffectivelyVisible)
                 .Select(turn => (((TranscriptTurnViewModel)turn.DataContext!).Items[0].Id, turn.TranslatePoint(default, scroll)!.Value.Y, turn.Bounds.Height))
                 .Where(turn => turn.Y + turn.Height > 0 && turn.Y < scroll.Viewport.Height)
                 .Select(turn => (turn.Id, turn.Y))];
@@ -1159,6 +1163,68 @@ public sealed class MobileShellViewTests
             connect.EnsureInitialized();
             Pump(window);
             Assert.NotNull(connect.Content);
+        });
+    }
+
+    /// <summary>What a sheet is filled with gets its look from beside the sheets, so every page that has one brings it.</summary>
+    [Fact]
+    public async Task EverySheetGivesItsRowsTheirLook()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            var view = (MobileShellView)window.Content!;
+            var library = view.FindControl<LibraryView>("LibraryPage")!;
+            library.EnsureInitialized();
+            view.FindControl<MobileSettingsView>("SettingsPage")!.EnsureInitialized();
+            Assert.True(view.TryFindResource("Mobile.Sheet.RowHeight", out var height));
+
+            var sheets = 0;
+            foreach (var page in new Control[] { view, new LiveBrowserView() })
+            {
+                window.Content = page;
+                foreach (var sheet in page.GetLogicalDescendants().OfType<StrataBottomSheet>().ToArray())
+                {
+                    var row = new Button { Classes = { "sheet-item" } };
+                    sheet.Content = row;
+                    Assert.True(Equals(height, row.MinHeight), $"a row in {sheet.Name ?? sheet.Title} is {row.MinHeight} high");
+                    sheets++;
+                }
+            }
+            Assert.True(sheets > 25, $"only {sheets} sheets");
+
+            window.Content = view;
+            var elsewhere = new Button { Classes = { "sheet-item" } };
+            library.FindControl<StackPanel>("LibraryListContent")!.Children.Add(elsewhere);
+            Assert.NotEqual(height, elsewhere.MinHeight);
+        });
+    }
+
+    [Fact]
+    public async Task ButtonsThatNeverShowTheHoverLineAreBuiltWithoutItsParts()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            shell.SelectPlace(MobilePlace.Settings);
+            Pump(window);
+            var other = new Button { Content = "Other", Classes = { "other-row" } };
+            var settings = (Control)Named(window, "SettingsPage");
+            settings.GetVisualDescendants().OfType<StackPanel>().First(panel => panel.IsEffectivelyVisible).Children.Add(other);
+            foreach (var section in new[] { SettingsSection.None, SettingsSection.Appearance })
+            {
+                shell.SettingsSection = section;
+                Pump(window);
+                foreach (var name in section == SettingsSection.None ? new[] { "list-row", "place" } : ["segment", "bare-choice"])
+                {
+                    var buttons = window.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains(name) && button.IsEffectivelyVisible).ToArray();
+                    Assert.True(buttons.Length > 1, $"only {buttons.Length} of {name}");
+                    Assert.All(buttons, button => Assert.False(HasHoverLine(button)));
+                }
+                if (section == SettingsSection.None) Assert.True(HasHoverLine(other));
+            }
+
+            static bool HasHoverLine(Button button) => button.GetVisualDescendants().Any(part => part.Name == "PART_Aurora");
         });
     }
 
@@ -2218,7 +2284,7 @@ public sealed class MobileShellViewTests
                 .Single(border => border.Name == "PART_SelectedPipe");
 
             // The sections are rows on one rounded card that clips them, as on the desktop's Customize.
-            var card = picker.GetVisualAncestors().OfType<Border>().First(border => border.Classes.Contains("group-card"));
+            var card = picker.GetVisualAncestors().OfType<Border>().First(border => border.CornerRadius != default);
             Assert.Equal(new CornerRadius(14), card.CornerRadius);
             Assert.True(card.ClipToBounds);
             Assert.Equal(default, outer.CornerRadius);
@@ -3865,11 +3931,51 @@ public sealed class MobileShellViewTests
             Assert.True(wake.IsExpanded);
             Assert.False(shell.Chat.HasOpenSheet);
             var output = window.GetVisualDescendants().OfType<SelectableTextBlock>()
-                .Single(text => text.Classes.Contains("job-wake-output"));
+                .Single(text => text.Name == "JobOutput");
             Assert.Equal("{\"status\":\"passed\"}", output.Text);
             Assert.True(output.Bounds.Height > 0 && StrataTextSelection.GetIsLongPressSelectionEnabled(output));
             // What it opens onto grows below it.
             Assert.Equal(center.Y, button.TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y, 1);
+        });
+    }
+
+    [Fact]
+    public async Task AScreenReaderFindsWhatAJobsWakeCardSays()
+    {
+        await RunAsync(async (shell, window) =>
+        {
+            Pair(shell);
+            OpenChat(shell);
+            Layout(window, shell, 412, 892);
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId,
+                Revision = 1,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "job",
+                    Items = [new RemoteTranscriptItem
+                    {
+                        Id = "wake", Kind = RemoteProtocol.ItemKinds.User, Timestamp = DateTimeOffset.Now,
+                        Author = "Lumi Job - Build watcher",
+                        Text = "Background job triggered: Build watcher\n\nJob instructions:\nReport the build.\n\nTrigger context:\nWake script exited with code 0.\nStarted: 2026-10-05 18:00:00 +00:00\nCompleted: 2026-10-05 18:00:12 +00:00\nBuild finished.\n\nRespond as Lumi"
+                    }]
+                }]
+            });
+            Pump(window);
+            await Task.Delay(250);
+            Pump(window);
+
+            var wake = Assert.IsType<JobWakeItemViewModel>(shell.Chat.Turns[0].Items[0]);
+            Assert.True(wake is { HasDuration: true, HasBody: true, HasTimestamp: true });
+            var button = window.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "JobWakeHeader");
+            var peer = ControlAutomationPeer.CreatePeerForElement(button);
+            Assert.Equal((wake.JobName, wake.ReasonText), (peer.GetName(), peer.GetHelpText()));
+            // The button says what woke the chat. The rest are texts of their own.
+            Assert.Equal([wake.DurationText, wake.BodyText, wake.TimestampText], Texts(peer));
+
+            static IEnumerable<string?> Texts(AutomationPeer peer) => peer.GetChildren().SelectMany(child =>
+                child.IsControlElement() && child.GetAutomationControlType() == AutomationControlType.Text ? [child.GetName()] : Texts(child));
         });
     }
 
@@ -4222,7 +4328,8 @@ public sealed class MobileShellViewTests
             });
             Pump(window);
 
-            Assert.Equal("Claude Opus 5 · High", shell.Chat.RunSettingsSummary);
+            Assert.Equal("Claude Opus 5", shell.Chat.ModelDisplayName);
+            Assert.Equal("High", shell.Chat.EffortLabel);
 
             Named(window, "PART_Input").Focus();
             await Task.Delay(280);
@@ -4271,7 +4378,7 @@ public sealed class MobileShellViewTests
                 QualityLevels = []
             });
             Pump(window);
-            Assert.Equal("Auto", shell.Chat.RunSettingsSummary);
+            Assert.Equal("Auto", shell.Chat.ModelDisplayName);
             Assert.False(Named(window, "RunSettingsEffortButton").IsEnabled);
             Assert.False(Named(window, "RunSettingsContextButton").IsEnabled);
             Assert.False(Named(window, "ModelSheetEffort").IsVisible);
@@ -4374,7 +4481,6 @@ public sealed class MobileShellViewTests
             Assert.Equal("Lumi", shell.Chat.ProjectName);
             Assert.True(shell.Chat.CanChooseWorktree);
             Assert.True(shell.Chat.UseWorktree);
-            Assert.Contains("New worktree", shell.Chat.RunSettingsSummary);
             Assert.True(Named(window, "RunSettingsWorkspace").IsEffectivelyVisible);
 
             shell.Chat.SelectLocalWorkspaceCommand.Execute(null);

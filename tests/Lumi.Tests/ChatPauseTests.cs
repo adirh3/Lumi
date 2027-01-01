@@ -480,11 +480,10 @@ public sealed class ChatPauseTests
             {
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
-                var row = window.GetVisualDescendants().OfType<Panel>()
-                    .Single(panel => ReferenceEquals(panel.DataContext, target) && panel.ContextMenu is not null);
-                var menu = row.ContextMenu!;
-                menu.Open(row);
+                window.GetVisualDescendants().OfType<ListBoxItem>()
+                    .Single(item => ReferenceEquals(item.DataContext, target)).RaiseEvent(new ContextRequestedEventArgs());
                 Dispatcher.UIThread.RunJobs();
+                var menu = window.GetVisualDescendants().OfType<ContextMenu>().Single(static menu => menu.IsOpen);
                 var pause = menu.Items.OfType<MenuItem>().Single(item => item.Name == "PauseChatMenuItem");
                 var resume = menu.Items.OfType<MenuItem>().Single(item => item.Name == "ResumeChatMenuItem");
                 Assert.Same(vm.ToggleChatPauseCommand, pause.Command);

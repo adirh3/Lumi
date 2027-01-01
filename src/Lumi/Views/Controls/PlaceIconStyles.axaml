@@ -1,0 +1,159 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The places' icons, with their dots and counts: in the sidebar's bar (MainWindow) and in the rail
+       (RailStyles.axaml). Included after the rules that size and color a place's icon, so the transitions
+       here, which move it as well, replace the ones there. -->
+  <Style Selector="Border.nav-live-dot">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="0,-2,-3,0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <!-- Ringed like the bell's dot, so it never runs into the filled icon under it. -->
+  <Style Selector="Border.unread-nav-badge">
+    <Setter Property="MinWidth" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface0}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style Selector="Border.unread-nav-badge > TextBlock">
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- ── Signs of life ──
+       Hovering a place moves its icon the way the thing itself moves: a message pops up from
+       its tail, the books tip off their spines, the clock's hands sweep round, the knobs slide,
+       the gear turns. Physical motions overshoot slightly (BackEaseOut); mechanical ones glide.
+       The clock and gear end where they began, so a hovered icon still reads at rest. Off when
+       animations are off in Settings. -->
+  <Style Selector="PathIcon.nav-chat">
+    <Setter Property="Data" Value="{DynamicResource Icon.ChatLine}" />
+    <Setter Property="RenderTransformOrigin" Value="15%,95%" />
+    <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="PathIcon.nav-books">
+    <Setter Property="RenderTransformOrigin" Value="50%,88%" />
+    <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="PathIcon.nav-clock">
+    <Setter Property="Data" Value="{DynamicResource Icon.ClockLine}" />
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.7" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="PathIcon.nav-knob-left, PathIcon.nav-knob-right">
+    <Setter Property="RenderTransform" Value="translateX(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.4" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="PathIcon.nav-gear">
+    <Setter Property="Data" Value="{DynamicResource Icon.GearLine}" />
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.45" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.active PathIcon.nav-chat">
+    <Setter Property="Data" Value="{DynamicResource Icon.Chat}" />
+  </Style>
+  <Style Selector="Button.active PathIcon.nav-clock">
+    <Setter Property="Data" Value="{DynamicResource Icon.Clock}" />
+  </Style>
+  <Style Selector="Button.active PathIcon.nav-gear">
+    <Setter Property="Data" Value="{DynamicResource Icon.Gear}" />
+  </Style>
+
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-chat,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-chat,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-chat">
+    <Setter Property="RenderTransform" Value="rotate(-8deg) scale(1.12)" />
+  </Style>
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-books,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-books,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-books">
+    <Setter Property="RenderTransform" Value="rotate(-8deg) scale(1.12)" />
+  </Style>
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-clock,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-clock,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-clock">
+    <Setter Property="RenderTransform" Value="rotate(360deg)" />
+  </Style>
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-left,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-knob-left,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-left">
+    <Setter Property="RenderTransform" Value="translateX(-3.3px)" />
+  </Style>
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-right,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-knob-right,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-knob-right">
+    <Setter Property="RenderTransform" Value="translateX(3.3px)" />
+  </Style>
+  <Style Selector="Border#NavPill:not(.motion-disabled) Button:pointerover PathIcon.nav-gear,
+                   Border#NavPill:not(.motion-disabled) Button.hovered PathIcon.nav-gear,
+                   StackPanel#SidebarRail:not(.motion-disabled) Button:pointerover PathIcon.nav-gear">
+    <Setter Property="RenderTransform" Value="rotate(60deg)" />
+  </Style>
+
+  <!-- The Customize glyph is three layers (tracks and two knobs). In the bar the dimming goes on
+       the group: layers dimmed one by one would show darker where a knob overlaps its track. -->
+  <Style Selector="Button.nav-icon Panel.nav-tune">
+    <Setter Property="Opacity" Value="0.8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.nav-icon:pointerover Panel.nav-tune, Button.nav-icon.hovered Panel.nav-tune">
+    <Setter Property="Opacity" Value="0.95" />
+  </Style>
+  <Style Selector="Button.nav-icon.active Panel.nav-tune">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Panel.nav-tune > PathIcon">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+</Styles>

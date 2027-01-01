@@ -343,18 +343,30 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         var at = Middle(window, Row("Chat 3"));
         Touch(window, [at, at - new Point(0, 8), at - new Point(0, 30), at - new Point(0, 60)]);
         PumpFrame(window);
-        Assert.True(Required<ScrollViewer>(view, "DrawerScroll").Offset.Y > 0);
+        var scroll = Required<ScrollViewer>(view, "DrawerScroll");
+        Assert.True(scroll.Offset.Y > 0);
         Assert.Equal(open, shell.Chat.ChatId);
 
-        var finger = window.TouchBegin(Middle(window, Row("Chat 3")));
+        // The list glides on after the swipe. The next finger aims at a row, so it waits for the list to rest.
+        for (var last = -1d; last != scroll.Offset.Y;)
+        {
+            last = scroll.Offset.Y;
+            await Task.Delay(100);
+            PumpFrame(window);
+        }
+
+        var held = list.GetVisualDescendants().OfType<ListBoxItem>()
+            .Where(row => row.IsEffectivelyVisible && row.DataContext is ChatListItemViewModel)
+            .MinBy(row => Math.Abs(Middle(window, row).Y - window.Height / 2))!;
+        var finger = window.TouchBegin(Middle(window, held));
         await Task.Delay(700);
         PumpFrame(window);
-        Assert.Equal("Chat 3", shell.ActionChat?.Title);
-        window.TouchEnd(finger, Middle(window, Row("Chat 3")));
+        Assert.Equal(((ChatListItemViewModel)held.DataContext!).Title, shell.ActionChat?.Title);
+        window.TouchEnd(finger, Middle(window, held));
         PumpFrame(window);
         Assert.Equal(open, shell.Chat.ChatId);
         shell.IsChatActionsOpen = false;
-        Required<ScrollViewer>(view, "DrawerScroll").Offset = default;
+        scroll.Offset = default;
         await Task.Delay(320);
         PumpFrame(window);
 
@@ -1709,21 +1721,22 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     public Task InteractiveChoicePickerUsesTheSameChromeAndFinishesItsExit() =>
         RunUiAsync(360, async (shell, view, window) =>
         {
-            var root = Required<Panel>(view, "Root");
+            var chat = Required<Panel>(view, "ChatRoot");
+            var sheets = view.GetVisualDescendants().OfType<ChatDetailView>().Single().InteractivePickerHost!;
             var form = new StrataInteractiveBlock
             {
-                TouchMode = true, PickerHost = root,
+                TouchMode = true, PickerHost = sheets,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Margin = new Thickness(20),
                 Definition = InteractiveDefinition.Parse("form",
                     """{"id":"preview","title":"Preferences","fields":[{"id":"pace","label":"Response style","type":"select","value":"Balanced","help":"Choose your preferred style.","options":["Concise","Balanced","Detailed","Step-by-step","Technical","Conversational"]}]}""")
             };
-            root.Children.Add(form);
+            chat.Children.Insert(chat.Children.IndexOf(sheets), form);
             PumpFrame(window);
             Tap(window, Required<Button>(form, "Field_pace"));
             await Task.Delay(260);
             Pump(window);
-            var picker = root.Children.OfType<StrataBottomSheet>()
+            var picker = sheets.Children.OfType<StrataBottomSheet>()
                 .Single(sheet => sheet.Name == "InteractionPicker");
             var surface = Required<Border>(picker, "PART_Sheet");
             Assert.Equal(new CornerRadius(28), surface.CornerRadius);
@@ -1738,6 +1751,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 .Where(button => button.Name?.StartsWith("PickerOption_", StringComparison.Ordinal) == true)
                 .ToArray();
             Assert.All(options, option => Assert.True(option.Bounds.Height >= 48));
+            // They are the app's sheet rows, not Strata's plain buttons.
+            Assert.All(options, option => Assert.Equal((Thickness)view.FindResource("Mobile.Sheet.ItemPadding")!, option.Padding));
             var current = Assert.Single(options, option => option.Classes.Contains("selected"));
             Assert.Equal("Balanced", AutomationProperties.GetName(current));
             Assert.True(current.GetVisualDescendants().OfType<PathIcon>()
@@ -1747,7 +1762,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.False(picker.IsOpen);
             Assert.True(picker.IsPresented);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
-            Assert.DoesNotContain(picker, root.Children);
+            Assert.DoesNotContain(picker, sheets.Children);
             Assert.False(shell.IsModalSheetPresented);
         });
 
@@ -1757,21 +1772,22 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     public Task DatePickerHasReadableTouchRowsAndKeepsAllSevenColumnsReachable(double width) =>
         RunUiAsync(width, async (shell, view, window) =>
         {
-            var root = Required<Panel>(view, "Root");
+            var chat = Required<Panel>(view, "ChatRoot");
+            var sheets = view.GetVisualDescendants().OfType<ChatDetailView>().Single().InteractivePickerHost!;
             var form = new StrataInteractiveBlock
             {
-                TouchMode = true, PickerHost = root,
+                TouchMode = true, PickerHost = sheets,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Margin = new Thickness(20),
                 Definition = InteractiveDefinition.Parse("form",
                     """{"id":"trip","title":"Trip","fields":[{"id":"date","label":"Start date","type":"date","value":"2026-10-13"}]}""")
             };
-            root.Children.Add(form);
+            chat.Children.Insert(chat.Children.IndexOf(sheets), form);
             PumpFrame(window);
             Tap(window, Required<Button>(form, "Field_date"));
             await Task.Delay(260);
             PumpFrame(window);
-            var picker = root.Children.OfType<StrataBottomSheet>()
+            var picker = sheets.Children.OfType<StrataBottomSheet>()
                 .Single(sheet => sheet.Name == "InteractionPicker");
             var surface = Required<Border>(picker, "PART_Sheet");
             var days = picker.GetVisualDescendants()
@@ -1789,7 +1805,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, days.Single(day => (string?)day.Content == "14"));
             Assert.Equal("2026-10-14", InteractiveState.Parse(form.StateJson!).Values["date"]);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
-            Assert.DoesNotContain(picker, root.Children);
+            Assert.DoesNotContain(picker, sheets.Children);
             Assert.False(shell.IsModalSheetPresented);
         });
 
@@ -1947,6 +1963,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             // As the shell opens a chat it has to fetch from the PC.
             shell.Chat.Reset(Guid.NewGuid(), "A slow conversation", isLoading: true);
             Assert.True(shell.Chat.IsInitialLoading);
+            PumpFrame(window);
             await Task.Delay(180);
             Dispatcher.UIThread.RunJobs();
             var overlay = Required<Border>(view, "ChatLoadingOverlay");
@@ -1955,6 +1972,42 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                         || overlay.Background is Avalonia.Media.ISolidColorBrush { Color.A: 0 },
                 $"the loading overlay paints {overlay.Background} over the canvas.");
             Assert.Equal(0, Required<Border>(view, "ChatTranscriptSideInset").Opacity);
+        });
+
+    /// <summary>
+    /// The wait before that outline counts from when the empty page is on screen. Drawing the page for the first time can
+    /// take longer than the wait, and the outline then flashed right before a chat that had already come in.
+    /// </summary>
+    [Fact]
+    public Task ASlowFirstDrawingDoesNotFlashTheOutline() =>
+        RunUiAsync(360, (shell, view, window) =>
+        {
+            shell.Chat.Reset(Guid.NewGuid(), "A conversation that is almost here", isLoading: true);
+            Thread.Sleep(150);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.Chat.IsInitialLoading);
+            Assert.False(Required<Border>(view, "ChatLoadingOverlay").IsVisible);
+            return Task.CompletedTask;
+        });
+
+    /// <summary>
+    /// A chat without messages can show before its page is first drawn, and is then read once more. It is no longer
+    /// opening, so the outline must not come up over it: nothing would take it away again.
+    /// </summary>
+    [Fact]
+    public Task AnEmptyChatThatIsShownNeverGetsTheOutline() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            shell.Chat.Reset(Guid.NewGuid(), "Nothing said yet", isLoading: true);
+            shell.Chat.IsLoading = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Required<Border>(view, "ChatTranscriptSideInset").IsHitTestVisible);
+            shell.Chat.IsLoading = true;
+            Assert.True(shell.Chat.IsInitialLoading);
+            PumpFrame(window);
+            await Task.Delay(180);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Required<Border>(view, "ChatLoadingOverlay").IsVisible);
         });
 
     [Fact]
@@ -4070,7 +4123,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 var original = shell.Chat.ChatId;
                 shell.Chat.PromptText = "Keep my other chat's draft";
                 Assert.False(shell.CanApplyWebAppUpdate);
+                Assert.Equal(0, safetySignals); // No update is waiting for a safe moment yet.
                 shell.WebAppUpdateState = WebAppUpdateState.Ready;
+                Assert.NotEqual(0, safetySignals);
                 Assert.True(shell.ApplyWebAppUpdateCommand.CanExecute(null));
                 shell.Chat.Reset(Guid.NewGuid(), "Another chat");
                 Assert.False(shell.CanApplyWebAppUpdate);
@@ -4163,6 +4218,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
                 var card = view.GetVisualDescendants().OfType<StrataQuestionCard>().Single();
                 var input = Required<TextBox>(card, "PART_FreeTextBox");
+                shell.WebAppUpdateState = WebAppUpdateState.Ready;
                 Assert.True(shell.CanApplyWebAppUpdate);
                 bool? signaledSafety = null;
                 shell.PropertyChanged += (_, e) =>
@@ -5834,7 +5890,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 binder: null, [touch, timestamp, inputRoot, type, point, RawInputModifiers.None, 1L], culture: null)!);
     }
 
-    private static void TouchTap(Window window, Point point, ulong at = 1000, TouchDevice? finger = null) =>
+    internal static void TouchTap(Window window, Point point, ulong at = 1000, TouchDevice? finger = null) =>
         Touch(window, [point], at, finger);
 
     // Strata plays a menu's exit before closing it for good: a rendered frame starts the motion, and

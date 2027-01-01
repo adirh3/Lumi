@@ -171,8 +171,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public bool ShowNewChatWorktree => ChatId == Guid.Empty && UseWorktree;
 
-    public string WorkspaceSummary => Strings.Get(UseWorktree ? "NewWorktree" : "LocalCheckout");
-
     public void ApplyRemoteProtocolVersion(int protocolVersion)
     {
         var supportsWorktrees = RemoteProtocol.IsCompatibleVersion(protocolVersion);
@@ -188,7 +186,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(CanChooseWorktree));
-        OnPropertyChanged(nameof(RunSettingsSummary));
     }
 
     /// <summary>
@@ -913,37 +910,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// </summary>
     public string ModelDisplayName => DisplayModel(Model) ?? Strings.Get("Model");
 
-    public string ModelSummary => Model is { Length: > 0 }
-        ? HasQualityLevels && Quality is { Length: > 0 } quality
-            ? $"{ModelDisplayName} · {(Strings.Language == "en" ? quality : EffortDisplay(quality))}"
-            : ModelDisplayName
-        : Strings.Get("Model");
-
     public bool HasContextWindowTiers => ContextWindowTiers.Count > 1;
 
     public string ContextWindowLabel => string.IsNullOrWhiteSpace(ContextWindowTier)
         ? Strings.Get(SelectedModelDefaults is { ContextWindowTier: null } ? "NotSupported" : "SetByDesktop")
         : ContextDisplay(ContextWindowTier!);
-
-    public string RunSettingsSummary
-    {
-        get
-        {
-            var parts = new List<string> { ModelDisplayName };
-            if (HasQualityLevels)
-                parts.Add(EffortLabel);
-            if (HasContextWindowTiers
-                && !string.IsNullOrWhiteSpace(ContextWindowTier)
-                && !string.Equals(ContextWindowTier, "Default", StringComparison.OrdinalIgnoreCase))
-            {
-                parts.Add(ContextWindowLabel);
-            }
-            if (CanChooseWorktree)
-                parts.Add(WorkspaceSummary);
-
-            return string.Join(" · ", parts);
-        }
-    }
 
     /// <summary>
     /// Model / effort / context selection, as a sheet rather than the composer's anchored popup.
@@ -1624,7 +1595,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ReplaceFilePreview(null);
         OnPropertyChanged(nameof(HasChat));
         OnPropertyChanged(nameof(CanChooseWorktree));
-        OnPropertyChanged(nameof(RunSettingsSummary));
         _revision = -1;
         _revisionEpoch = null;
         _transcriptVersion = null;
@@ -1708,8 +1678,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     partial void OnModelChanged(string? value)
     {
         OnPropertyChanged(nameof(ModelDisplayName));
-        OnPropertyChanged(nameof(ModelSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
 
         // Which efforts a model supports is a property of the model, so derive it from the catalog
         // rather than waiting for a chat status that may never carry them.
@@ -1742,8 +1710,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
         PushConfiguration("quality", value);
-        OnPropertyChanged(nameof(ModelSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
         OnPropertyChanged(nameof(EffortIndex));
         OnPropertyChanged(nameof(EffortLabel));
     }
@@ -1753,7 +1719,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         PushConfiguration("contextWindowTier", value);
         OnPropertyChanged(nameof(ContextWindowLabel));
         RaiseContextChanged();
-        OnPropertyChanged(nameof(RunSettingsSummary));
     }
 
     partial void OnAgentNameChanged(string? value)
@@ -1806,8 +1771,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     partial void OnUseWorktreeChanged(bool value)
     {
         OnPropertyChanged(nameof(IsLocalWorkspaceSelected));
-        OnPropertyChanged(nameof(WorkspaceSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
 
         if (_applyingServerState || _restoringDraftState || !CanChooseWorktree)
             return;
@@ -3196,8 +3159,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // The sheet's rows carry their own selected state, so they have to be re-derived whenever
         // the desktop changes the selection or the catalog underneath us.
         RefreshPickerOptions();
-        OnPropertyChanged(nameof(ModelSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
         OnPropertyChanged(nameof(EffortIndex));
         OnPropertyChanged(nameof(EffortMax));
         OnPropertyChanged(nameof(EffortLabel));
@@ -3387,8 +3348,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         RefreshPickerOptions();
         OnPropertyChanged(nameof(ModelDisplayName));
-        OnPropertyChanged(nameof(ModelSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
         OnPropertyChanged(nameof(CanUseResearch));
     }
 
@@ -3592,8 +3551,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(EffortMax));
         OnPropertyChanged(nameof(EffortIndex));
         OnPropertyChanged(nameof(EffortLabel));
-        OnPropertyChanged(nameof(ModelSummary));
-        OnPropertyChanged(nameof(RunSettingsSummary));
     }
 
     private void RefreshContextWindowTiers(bool refreshPicker = true)
@@ -3613,7 +3570,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         OnPropertyChanged(nameof(ContextWindowLabel));
-        OnPropertyChanged(nameof(RunSettingsSummary));
         if (refreshPicker)
             RefreshPickerOptions();
     }

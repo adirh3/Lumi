@@ -6,14 +6,14 @@
             x:Class="Lumi.Views.Controls.ContextWindowCard"
             x:DataType="ui:IContextWindow">
   <Grid Classes="header-card-heading" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="10,10,6,0">
-    <Border Classes="header-card-tile">
+    <Border Theme="{StaticResource CardTile}">
       <lc:ContextGauge HorizontalAlignment="Center" />
     </Border>
-    <TextBlock Grid.Column="1" Classes="header-card-title"
+    <TextBlock Grid.Column="1" Theme="{StaticResource CardTitle}"
                Text="{ui:Str Chat_ContextWindow_Title}" />
     <Button x:Name="ContextRefreshButton"
             Grid.Column="2"
-            Classes="subtle header-card-icon"
+            Theme="{StaticResource CardIconButton}"
             Command="{Binding RefreshContextDetailsCommand}"
             IsEnabled="{Binding CanRefreshContextDetails}"
             ToolTip.Tip="{ui:Str Chat_ContextWindow_Refresh}"
@@ -24,28 +24,29 @@
     </Button>
   </Grid>
   <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="10,11,10,12">
-    <Border Classes="header-card-chip"
+    <Border Theme="{StaticResource CardChip}"
             IsVisible="{Binding ContextModelDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <StackPanel Orientation="Horizontal" Spacing="6">
         <PathIcon Width="10" Height="10" VerticalAlignment="Center"
                   Foreground="{DynamicResource Brush.AccentDefault}"
                   Data="M8,1 L10,6 L15,8 L10,10 L8,15 L6,10 L1,8 L6,6 Z" />
-        <TextBlock Text="{Binding ContextModelDisplay}" />
+        <TextBlock Theme="{StaticResource CardChipText}" Text="{Binding ContextModelDisplay}" />
       </StackPanel>
     </Border>
-    <Border Classes="header-card-chip"
+    <Border Theme="{StaticResource CardChip}"
             IsVisible="{Binding ContextDetailsTierDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock Text="{Binding ContextDetailsTierDisplay}" />
+      <TextBlock Theme="{StaticResource CardChipText}" Text="{Binding ContextDetailsTierDisplay}" />
     </Border>
-    <Border Classes="header-card-chip health"
+    <Border Theme="{StaticResource CardChip}" Background="{DynamicResource Brush.AccentSubtle}"
             IsVisible="{Binding ContextHealthDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock Text="{Binding ContextHealthDisplay}" />
+      <TextBlock Theme="{StaticResource CardChipText}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.AccentDefault}"
+                 Text="{Binding ContextHealthDisplay}" />
     </Border>
   </WrapPanel>
   <ProgressBar Height="2" MinHeight="2" Margin="10,0,10,8"
                IsIndeterminate="True"
                IsVisible="{Binding IsContextPanelBusy}" />
-  <Border Classes="header-card-well" Margin="4,0,4,6" Padding="12,10,12,12">
+  <Border Theme="{StaticResource CardWell}" Margin="4,0,4,6" Padding="12,10,12,12">
     <StackPanel Spacing="8">
       <Grid ColumnDefinitions="Auto,*">
         <TextBlock Text="{Binding TokenUsageSummary}" FontSize="{DynamicResource Font.SizeCardFigure}" FontWeight="SemiBold"
@@ -73,7 +74,7 @@
     </ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate>
       <DataTemplate x:DataType="ui:IContextShare">
-        <Border Classes="header-card-well" Margin="3,0" Padding="9,8" CornerRadius="9">
+        <Border Theme="{StaticResource CardWell}" Margin="3,0" Padding="9,8" CornerRadius="9">
           <StackPanel Spacing="2">
             <TextBlock Text="{Binding ShareDisplay}" FontSize="{DynamicResource Font.SizeCardShare}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextPrimary}" />
@@ -96,12 +97,12 @@
              IsVisible="{Binding HasContextLastCompactionDisplay}"
              Margin="10,0,10,8" FontSize="{DynamicResource Font.SizeCardLabel}" TextAlignment="Center" TextWrapping="Wrap"
              Foreground="{DynamicResource Brush.TextSecondary}" />
-  <Border x:Name="ChatCopilotUsageCard" Classes="header-card-well" Margin="4,0,4,6"
+  <Border x:Name="ChatCopilotUsageCard" Theme="{StaticResource CardWell}" Margin="4,0,4,6"
           Padding="12,9" IsVisible="{Binding ShowsCopilotCreditUsage}">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
       <StackPanel Spacing="2">
-        <TextBlock Classes="header-card-row-title" Text="{ui:Str Chat_CopilotUsageTitle}" />
-        <TextBlock Classes="header-card-row-detail" Text="{Binding CopilotCreditUsageDetail}"
+        <TextBlock Theme="{StaticResource CardRowTitle}" Text="{ui:Str Chat_CopilotUsageTitle}" />
+        <TextBlock Theme="{StaticResource CardRowDetail}" Text="{Binding CopilotCreditUsageDetail}"
                    TextWrapping="Wrap" />
       </StackPanel>
       <TextBlock x:Name="ChatCopilotCreditsValue" Grid.Column="1" Text="{Binding CopilotCreditsDisplay}"
@@ -109,9 +110,9 @@
                  Foreground="{DynamicResource Brush.AccentDefault}" />
     </Grid>
   </Border>
-  <Border Classes="header-card-divider" />
+  <Border Theme="{StaticResource CardDivider}" />
   <Button x:Name="ContextCompactButton"
-          Classes="header-card-row"
+          Theme="{StaticResource CardRow}"
           Command="{Binding CompactContextCommand}"
           IsEnabled="{Binding CanCompactContext}">
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -119,8 +120,8 @@
                 Foreground="{DynamicResource Brush.TextSecondary}"
                 Data="M4 5h16v2H4V5zm3 6h10v2H7v-2zm-3 6h16v2H4v-2z" />
       <StackPanel Grid.Column="1" Spacing="1" Margin="0,7">
-        <TextBlock Classes="header-card-row-title" Text="{ui:Str Chat_ContextWindow_CompactNow}" />
-        <TextBlock Classes="header-card-row-detail" Text="{ui:Str Chat_ContextWindow_CompactDescription}" />
+        <TextBlock Theme="{StaticResource CardRowTitle}" Text="{ui:Str Chat_ContextWindow_CompactNow}" />
+        <TextBlock Theme="{StaticResource CardRowDetail}" Text="{ui:Str Chat_ContextWindow_CompactDescription}" />
       </StackPanel>
     </Grid>
   </Button>

@@ -5,96 +5,165 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
 
 /// <summary>
-/// Reproduces the per-row context-menu wiring and verifies that dynamic submenus remain cheap
-/// placeholders until the menu opens, when the row's <see cref="Chat"/> is resolved from Tag.
+/// The right-click menus of the sidebar's rows: made when asked for, about the row that asked, with the chat's own
+/// actions, tags and projects.
 /// </summary>
 [Collection("Headless UI")]
 public sealed class ContextMenuMoveTargetWiringTests
 {
     [Fact]
-    public async Task Opening_ResolvesRowChatFromTag_AndLazilyPopulatesSubmenus()
+    public async Task ARowsMenu_IsMadeWhenAskedFor_AndIsAboutThatRow()
     {
         using var session = HeadlessTestSession.Start();
 
-        bool openingFired = false;
-        string dcTypeAtOpening = "(handler never ran)";
-        int tagItemsBeforeOpen = -1;
-        int moveItemsBeforeOpen = -1;
-        int tagItemsAfterOpen = -1;
-        int moveItemsAfterOpen = -1;
-
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
-            var chat = new Chat { Title = "Row chat", ProjectId = null };
-
-            var placeholder = new MenuItem { IsVisible = false, IsEnabled = false };
-            var tagMenu = new MenuItem { Name = "ChatTagMenu", Header = "Tag" };
-            tagMenu.Items.Add(placeholder);
-            var moveMenu = new MenuItem { Name = "MoveToProjectMenu", Header = "Move to Project" };
-            moveMenu.Items.Add(new MenuItem { IsVisible = false, IsEnabled = false });
-            var menu = new ContextMenu();
-            menu.Items.Add(new MenuItem { Header = "Rename" });
-            menu.Items.Add(tagMenu);
-            menu.Items.Add(moveMenu);
-
-            var panel = new Panel { Background = Avalonia.Media.Brushes.Transparent, ContextMenu = menu };
-
-            // Production fix: stash the row's Chat on the menu's Tag when the row's DataContext is set,
-            // because a ContextMenu does not inherit its owner's DataContext until it opens.
-            panel.DataContextChanged += (_, _) => menu.Tag = panel.DataContext as Chat;
-            panel.DataContext = chat;
-
-            tagItemsBeforeOpen = tagMenu.Items.Count;
-            moveItemsBeforeOpen = moveMenu.Items.Count;
-
-            menu.Opening += (_, _) =>
+            Loc.Load("en");
+            var work = new Project { Name = "Work" };
+            var plain = new Chat { Title = "Plain" };
+            var pinned = new Chat { Title = "Pinned", IsPinned = true, ProjectId = work.Id };
+            var skill = new Skill { Name = "Notes" };
+            var job = new BackgroundJob { Name = "Digest", ChatId = plain.Id };
+            var lumi = new LumiAgent { Name = "Planner" };
+            var connector = new McpServer { Name = "Files" };
+            var data = new AppData
             {
-                openingFired = true;
-                var resolved = menu.Tag as Chat ?? menu.DataContext as Chat;
-                dcTypeAtOpening = resolved?.GetType().Name ?? "null";
-
-                if (resolved is not null)
-                {
-                    tagMenu.Items.Clear();
-                    tagMenu.Items.Add(new MenuItem { Header = "Work" });
-                    moveMenu.Items.Clear();
-                    moveMenu.Items.Add(new MenuItem { Header = "All projects" });
-                }
+                Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
+                Chats = [plain, pinned],
+                Projects = [work],
+                Skills = [skill],
+                BackgroundJobs = [job],
+                Agents = [lumi],
+                McpServers = [connector],
             };
-
-            var window = new Window { Width = 300, Height = 200, Content = panel };
+            using var main = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = main, Width = 1100, Height = 800 };
             window.Show();
+            try
+            {
+                Pump();
+                // A menu in every row took ten times as long to make as the row itself.
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<ListBoxItem>()
+                    .SelectMany(static row => row.GetVisualDescendants().OfType<Control>().Prepend(row)),
+                    static part => part.ContextMenu is not null);
 
-            Dispatcher.UIThread.RunJobs();
+                RightClick(Row(plain));
+                AssertIsAbout(plain, Loc.Menu_Pin, Loc.ProjectSwitcher_AllProjects);
 
-            // Drive the same path a real right-click takes: ContextRequested -> framework opens the menu.
-            panel.RaiseEvent(new ContextRequestedEventArgs());
-            Dispatcher.UIThread.RunJobs();
+                // The next row's menu opens even while the first one is still fading, and so does a second one on the same row.
+                RightClick(Row(pinned));
+                AssertIsAbout(pinned, Loc.Menu_Unpin, "Work");
+                var first = Shown();
+                RightClick(Row(pinned));
+                Assert.NotSame(first, Shown());
+                AssertIsAbout(pinned, Loc.Menu_Unpin, "Work");
+                await CloseAsync();
 
-            tagItemsAfterOpen = tagMenu.Items.Count;
-            moveItemsAfterOpen = moveMenu.Items.Count;
+                // Beside the rows there is nothing to offer.
+                RightClick(window.FindControl<ChatGroups>("ChatGroupsHost")!.GetVisualDescendants().OfType<TextBlock>()
+                    .First(static text => text.Classes.Contains("chat-group") && text.IsEffectivelyVisible));
+                Assert.Null(Shown());
 
-            window.Close();
+                // A click leaves the keyboard with whoever is writing. The menu key takes it into the menu, and back to the row.
+                var composer = window.GetVisualDescendants().OfType<TextBox>().First(static box => box.Name == "PART_Input");
+                composer.Focus();
+                RightClick(Row(pinned));
+                Assert.NotNull(Shown());
+                Assert.Same(composer, window.FocusManager!.GetFocusedElement());
+                await CloseAsync();
+                Row(pinned).Focus(NavigationMethod.Tab);
+                window.KeyPressQwerty(PhysicalKey.ContextMenu, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.ContextMenu, RawInputModifiers.None);
+                Pump();
+                AssertIsAbout(pinned, Loc.Menu_Unpin, "Work");
+                window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Assert.Same(Entry("TogglePinChatMenuItem"), window.FocusManager!.GetFocusedElement());
+                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                await CloseAsync();
+                Assert.Same(Row(pinned), window.FocusManager!.GetFocusedElement());
+
+                // The management lists work the same way, each with a menu of its own.
+                foreach (var (page, item) in new (int, object)[] { (1, job), (2, work), (3, skill), (4, lumi), (6, connector) })
+                {
+                    main.SelectedNavIndex = page;
+                    Pump();
+                    RightClick(Row(item));
+                    Assert.True(Shown() is not null, $"{item.GetType().Name} rows have no menu.");
+                    Assert.NotEmpty(Shown()!.Items);
+                    Assert.All(Shown()!.Items.OfType<MenuItem>(), entry =>
+                    {
+                        Assert.NotNull(entry.Command);
+                        Assert.Same(item, entry.CommandParameter);
+                    });
+                    await CloseAsync();
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            // The newest one: a menu that closes stays in place while it fades.
+            ContextMenu? Shown() => window.GetVisualDescendants().OfType<ContextMenu>().LastOrDefault(static menu => menu.IsOpen);
+
+            MenuItem Entry(string name) => Shown()!.Items.OfType<MenuItem>().Single(item => item.Name == name);
+
+            ListBoxItem Row(object item) => window.GetVisualDescendants().OfType<ListBoxItem>()
+                .Single(row => ReferenceEquals(row.DataContext, item) && row.IsEffectivelyVisible);
+
+            void AssertIsAbout(Chat chat, string pin, string home)
+            {
+                Assert.NotNull(Shown());
+                Assert.All(Shown()!.Items.OfType<MenuItem>().Where(static item => item.Command is not null),
+                    item => Assert.Same(chat, item.CommandParameter));
+                Assert.Equal(pin, Entry("TogglePinChatMenuItem").Header);
+                Assert.Contains(Entry("ChatTagMenu").Items.OfType<MenuItem>(), static item => Equals(item.Header, Loc.ChatTags_NoTag));
+                Assert.Equal(home, Entry("MoveToProjectMenu").Items.OfType<MenuItem>().Single(static item => item.IsChecked).Header);
+            }
+
+            void RightClick(Control target)
+            {
+                // Near its left edge, a row isn't under the menu of the one above it.
+                var point = target.TranslatePoint(new Point(8, target.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                Pump();
+            }
+
+            async Task CloseAsync()
+            {
+                Shown()?.Close();
+                for (var wait = 0; Shown() is not null && wait < 200; wait++)
+                {
+                    await Task.Delay(10);
+                    Pump();
+                }
+                Assert.Null(Shown());
+            }
+
+            void Pump()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+            }
         }, CancellationToken.None);
-
-        Assert.True(openingFired, "ContextMenu.Opening should fire when the menu is requested.");
-        Assert.Equal("Chat", dcTypeAtOpening); // Tag carries the row's Chat even though DataContext is null
-        Assert.Equal(1, tagItemsBeforeOpen);
-        Assert.Equal(1, moveItemsBeforeOpen);
-        Assert.True(tagItemsAfterOpen > 0, $"Tag submenu should be populated on open (was {tagItemsAfterOpen}).");
-        Assert.True(moveItemsAfterOpen > 0, $"Move submenu should be populated on open (was {moveItemsAfterOpen}).");
     }
 
     [Fact]

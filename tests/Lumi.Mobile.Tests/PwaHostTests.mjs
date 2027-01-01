@@ -607,7 +607,7 @@ const workerEntry = `render-worker/${'a'.repeat(64)}/index.html`;
 function startup(failedModule, {
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
     canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve(),
-    mainError, mainExitCode = 0, gateway, firstFrame
+    mainError, mainExitCode = 0, gateway, firstFrame, maxTouchPoints = 0, scheduler, onRuntime
 } = {}) {
     const retry = eventTarget({ hidden: true });
     const recoveryHome = eventTarget({ hidden: true });
@@ -668,11 +668,12 @@ function startup(failedModule, {
         create: async () => {
             assert.equal(typeof context.crypto.subtle, 'object');
             lifecycle.push('runtime-created');
+            onRuntime?.();
             return runtime;
         }
     };
     const context = vm.createContext({
-        window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent },
+        window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent, maxTouchPoints }, scheduler,
         lumiGatewayLaunch: gateway,
         history: { replaceState(_, __, href) { location.href = new URL(href, location).href; } },
         crypto: secure ? { subtle: {} } : { getRandomValues() {} },
@@ -882,6 +883,21 @@ test('both renderers keep the splash exclusive until Avalonia presents the first
         assert.equal(app.inputsHidden, false);
         assert.deepEqual(app.errors, []);
     }
+});
+
+test('a touch is answered while the finger is still down: a touch page keeps Avalonia off the scheduler', async () => {
+    for (const [maxTouchPoints, scheduled] of [[5, false], [0, true]]) {
+        const scheduler = { postTask() {} };
+        // Avalonia picks how it posts its work when its script loads, with the runtime.
+        const app = startup(null, { maxTouchPoints, scheduler, onRuntime: () => assert.equal(!!scheduler.postTask, scheduled) });
+        await app.ready;
+        assert.equal(app.started, true);
+        assert.deepEqual(app.errors, []);
+    }
+    const safari = startup(null, { maxTouchPoints: 5 });
+    await safari.ready;
+    assert.equal(safari.started, true);
+    assert.deepEqual(safari.errors, []);
 });
 
 test('the runtime starts in the page language and loads every translated resource assembly', async () => {

@@ -121,12 +121,12 @@
           <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding NeedsYouItems}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="ui:ILaunchpadChat">
-                <Button Classes="subtle header-card-row launchpad-needs-you-row"
+                <Button Theme="{StaticResource CardRow}"
                         Classes.waiting="{Binding IsWaiting}"
                         Command="{Binding OpenCommand}"
                         AutomationProperties.Name="{Binding Title}">
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="0,7">
-                    <Border Classes="header-card-tile launchpad-needs-you-tile" VerticalAlignment="Top">
+                    <Border Theme="{StaticResource CardTile}" Classes="launchpad-needs-you-tile" VerticalAlignment="Top">
                       <Panel>
                         <PathIcon Classes="launchpad-needs-you-icon"
                                   Data="{x:Static vm:WorkspaceIcons.Question}"
@@ -135,11 +135,11 @@
                       </Panel>
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" MinWidth="0">
-                      <TextBlock Classes="header-card-row-title launchpad-needs-you-title" Text="{Binding Title}" />
+                      <TextBlock Theme="{StaticResource CardRowTitle}" Classes="launchpad-needs-you-title" Text="{Binding Title}" />
                       <TextBlock Classes="launchpad-needs-you-state" Text="{Binding StateLabel}" />
                       <TextBlock Classes="launchpad-needs-you-meta" Text="{Binding Meta}" />
                     </StackPanel>
-                    <TextBlock Grid.Column="2" Classes="header-card-shortcut" VerticalAlignment="Top"
+                    <TextBlock Grid.Column="2" Theme="{StaticResource CardShortcut}" VerticalAlignment="Top"
                                Text="{Binding TimeLabel}" />
                   </Grid>
                 </Button>

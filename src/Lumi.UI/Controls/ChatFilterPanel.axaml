@@ -22,6 +22,7 @@
       <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
     <Style Selector="Button.project-switcher-row">
+      <Setter Property="Template" Value="{StaticResource StrataFlatButton}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -37,9 +38,6 @@
                      Button.project-switcher-row.hot /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
-    </Style>
-    <Style Selector="Button.project-switcher-row /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Button.project-switcher-row /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />

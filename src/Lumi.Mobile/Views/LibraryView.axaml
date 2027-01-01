@@ -6,6 +6,7 @@
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:textInput="using:Avalonia.Input.TextInput"
              xmlns:layout="using:Lumi.Mobile.Layout"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
              x:Class="Lumi.Mobile.Views.LibraryView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
@@ -116,8 +117,6 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
-    <!-- Each section's hue on its tile lives in the shared styles (Border.row-tile.agent and the rest). -->
-
     <!-- A switch on the row keeps the row's text clear of it, on one line as a setting reads. -->
     <Style Selector="Button.list-row.with-switch">
       <Setter Property="Padding" Value="14,10,68,10" />
@@ -158,46 +157,66 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="14" />
     </Style>
-
-    <!-- Editor fields sit on the card's surface as quiet wells. -->
-    <Style Selector="Border.group-card TextBox.mobile">
-      <Setter Property="Background" Value="{DynamicResource Brush.QuietField}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.QuietFieldBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="12" />
-    </Style>
   </UserControl.Styles>
 
   <UserControl.Resources>
-    <!-- An item's icon: agents and skills wear their own emoji, the rest their section's line icon. -->
-    <DataTemplate x:Key="LibraryEntryTile" x:DataType="vm:LibraryEntryViewModel">
-      <Border Classes="row-tile"
-              Classes.project="{Binding IsProject}" Classes.memory="{Binding IsMemory}"
-              Classes.connector="{Binding IsConnector}" Classes.source="{Binding IsSource}" Classes.job="{Binding IsJob}">
-        <Panel>
-          <TextBlock Text="{Binding Glyph}" IsVisible="{Binding UsesGlyph}" />
-          <PathIcon IsVisible="{Binding IsProject}" Data="{DynamicResource Mobile.Icon.Folder}" />
-          <PathIcon IsVisible="{Binding IsMemory}" Data="{DynamicResource Mobile.Icon.Memory}" />
-          <PathIcon IsVisible="{Binding IsConnector}" Data="{DynamicResource Mobile.Icon.Plug}" />
-          <PathIcon IsVisible="{Binding IsSource}" Data="{DynamicResource Mobile.Icon.Globe}" />
-          <PathIcon IsVisible="{Binding IsJob}" Data="{DynamicResource Mobile.Icon.Clock}" />
-        </Panel>
-      </Border>
+    <!-- One item's row. What only some rows have is built by the rows that have it. -->
+    <DataTemplate x:Key="LibraryRow" x:DataType="vm:LibraryEntryViewModel">
+      <StackPanel>
+        <lc:OptionalPart IsWanted="{Binding HasGroupLabel}">
+          <TextBlock Classes="section-label" Text="{Binding GroupLabel}" />
+        </lc:OptionalPart>
+        <!-- What is switched on and off (jobs, connectors) sits on a card like settings; what is opened is a plain row. -->
+        <Border x:Name="LibraryRowSegment" Classes="row-segment"
+                Classes.card="{Binding HasSwitch}"
+                Classes.start="{Binding IsGroupStart}"
+                Classes.end="{Binding IsGroupEnd}">
+          <Grid ColumnDefinitions="*,Auto">
+            <!-- Every row opens: the editor for what can be edited here, its page otherwise. -->
+            <Button x:Name="LibraryEntryButton" Grid.ColumnSpan="2" Classes="list-row"
+                    Classes.free="{Binding !HasSwitch}"
+                    Classes.selected="{Binding IsOpen}"
+                    Classes.with-switch="{Binding HasSwitch}"
+                    Holding="OnLibraryRowHolding"
+                    ContextRequested="OnLibraryRowContextRequested"
+                    AutomationProperties.Name="{Binding Name}"
+                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenEntryCommand}"
+                    CommandParameter="{Binding}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <layout:KindTile Section="{Binding Section}" Glyph="{Binding TileGlyph}" />
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock x:Name="LibraryEntryName" Text="{Binding Name}" Classes="row-title" />
+                  <TextBlock Text="{Binding Subtitle, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" Classes="row-meta entry-subtitle"
+                             IsVisible="{Binding HasSubtitle}" />
+                </StackPanel>
+                <lc:OptionalPart Grid.Column="2" IsWanted="{Binding ShowBadge}">
+                  <TextBlock Text="{Binding Badge}" Classes="row-value" MaxWidth="84" />
+                </lc:OptionalPart>
+              </Grid>
+            </Button>
+            <Border x:Name="LibraryRowDivider" Grid.ColumnSpan="2" Theme="{StaticResource RowDivider}"
+                    IsVisible="{Binding ShowRowDivider}" />
+            <!-- The desktop's slim marker beside the open row. -->
+            <lc:OptionalPart HorizontalAlignment="Left" IsHitTestVisible="False" IsWanted="{Binding IsOpen}">
+              <Border x:Name="LibraryRowMarker" Width="3" CornerRadius="2" Margin="3,14"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+            </lc:OptionalPart>
+            <lc:OptionalPart Grid.Column="1" IsWanted="{Binding HasSwitch}">
+              <ToggleSwitch x:Name="LibraryEntrySwitch"
+                            IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                            IsEnabled="{Binding !IsSwitchBusy}"
+                            AutomationProperties.Name="{Binding SwitchLabel}"
+                            Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleEntryCommand}"
+                            CommandParameter="{Binding}"
+                            VerticalAlignment="Center" Margin="0,0,4,0" />
+            </lc:OptionalPart>
+          </Grid>
+        </Border>
+      </StackPanel>
     </DataTemplate>
-
-    <DataTemplate x:Key="LibraryRowContent" x:DataType="vm:LibraryEntryViewModel">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LibraryEntryTile}"
-                        VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-          <TextBlock x:Name="LibraryEntryName" Text="{Binding Name}" Classes="row-title" />
-          <TextBlock Text="{Binding Subtitle, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" Classes="row-meta entry-subtitle"
-                     IsVisible="{Binding HasSubtitle}" />
-        </StackPanel>
-        <TextBlock Grid.Column="2" Text="{Binding Badge}" Classes="row-value" MaxWidth="84"
-                   IsVisible="{Binding ShowBadge}" />
-      </Grid>
-    </DataTemplate>
+    <ItemsPanelTemplate x:Key="LibraryRowsPanel">
+      <VirtualizingStackPanel CacheLength="0.15" />
+    </ItemsPanelTemplate>
   </UserControl.Resources>
 
   <Panel x:Name="LibraryRoot">
@@ -302,7 +321,7 @@
         <!-- The list runs under the floating title and places; ScrollEdgeChrome keeps it clear of both at rest. -->
         <Border x:Name="LibraryListSideInset" Grid.Row="0" Grid.RowSpan="3"
                 Padding="{Binding #LibrarySafeAreaSidesProxy.Padding}">
-          <ScrollViewer x:Name="LibraryListScroll" Classes="mobile-scroll hover-scroll" HorizontalScrollBarVisibility="Disabled"
+          <ScrollViewer x:Name="LibraryListScroll" Classes="mobile-scroll scroll-fade" HorizontalScrollBarVisibility="Disabled"
                         behaviors:ScrollEdgeChrome.Header="{Binding #LibraryHeaderChrome}"
                         behaviors:ScrollEdgeChrome.Footer="{Binding #LibraryFooterChrome}">
             <Border x:Name="LibraryScrollInset">
@@ -312,7 +331,7 @@
                         Margin="16,4,16,16">
 
               <!-- Customize's sections, each with how many it holds, on one card. -->
-              <Border x:Name="LibrarySectionsSideInset" Classes="group-card" Margin="0,4,0,12"
+              <Border x:Name="LibrarySectionsSideInset" Theme="{StaticResource GroupCard}" Margin="0,4,0,12"
                       IsVisible="{Binding ShowSectionChips}">
                 <ListBox x:Name="SectionPicker" SelectedIndex="{Binding ScopeSectionIndex}"
                          ItemsSource="{Binding ScopeSections}"
@@ -320,18 +339,7 @@
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LibrarySectionOption">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="14,9,16,9">
-                        <Border Classes="row-tile"
-                                Classes.agent="{Binding IsAgents}" Classes.skill="{Binding IsSkills}"
-                                Classes.connector="{Binding IsConnectors}" Classes.source="{Binding IsSources}"
-                                Classes.project="{Binding IsProjects}">
-                          <Panel>
-                            <PathIcon IsVisible="{Binding IsAgents}" Data="{DynamicResource Mobile.Icon.Sparkle}" />
-                            <PathIcon IsVisible="{Binding IsSkills}" Data="{DynamicResource Mobile.Icon.Bolt}" />
-                            <PathIcon IsVisible="{Binding IsConnectors}" Data="{DynamicResource Mobile.Icon.Plug}" />
-                            <PathIcon IsVisible="{Binding IsSources}" Data="{DynamicResource Mobile.Icon.Globe}" />
-                            <PathIcon IsVisible="{Binding IsProjects}" Data="{DynamicResource Mobile.Icon.Folder}" />
-                          </Panel>
-                        </Border>
+                        <layout:KindTile Section="{Binding Section}" />
                         <TextBlock Grid.Column="1" Text="{Binding Name}" Classes="row-title" />
                         <TextBlock Grid.Column="2" Text="{Binding Count}" Classes="row-value" />
                       </Grid>
@@ -354,7 +362,7 @@
                 </TextBox>
               </Border>
 
-              <Border Classes="mobile-card" Margin="0,12,0,0" IsVisible="{Binding IsEmpty}">
+              <Border Background="Transparent" Margin="0,12,0,0" IsVisible="{Binding IsEmpty}">
                 <StackPanel x:Name="LibraryEmpty" Spacing="10" Margin="6,0" IsVisible="{Binding IsEmpty}">
                   <TextBlock x:Name="LibraryEmptyTitle" Text="{Binding EmptyTitle}"
                              FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeBody}"
@@ -371,52 +379,13 @@
                          TextWrapping="Wrap" Margin="6,10,6,0"
                          IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-              <ItemsControl x:Name="LibraryEntries" ItemsSource="{Binding Entries}" Margin="0,4,0,0">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <VirtualizingStackPanel CacheLength="0.15" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:LibraryEntryViewModel">
-                    <StackPanel>
-                      <TextBlock Classes="section-label" Text="{Binding GroupLabel}"
-                                 IsVisible="{Binding HasGroupLabel}" />
-                      <!-- What is switched on and off (jobs, connectors) sits on a card like settings; what is opened is a plain row. -->
-                      <Border x:Name="LibraryRowSegment" Classes="row-segment"
-                              Classes.card="{Binding HasSwitch}"
-                              Classes.start="{Binding IsGroupStart}"
-                              Classes.end="{Binding IsGroupEnd}">
-                        <Grid ColumnDefinitions="*,Auto">
-                          <!-- Every row opens: the editor for what can be edited here, its page otherwise. -->
-                          <Button x:Name="LibraryEntryButton" Grid.ColumnSpan="2" Classes="list-row"
-                                  Classes.free="{Binding !HasSwitch}"
-                                  Classes.selected="{Binding IsOpen}"
-                                  Classes.with-switch="{Binding HasSwitch}"
-                                  Holding="OnLibraryRowHolding"
-                                  ContextRequested="OnLibraryRowContextRequested"
-                                  AutomationProperties.Name="{Binding Name}"
-                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenEntryCommand}"
-                                  CommandParameter="{Binding}"
-                                  Content="{Binding}" ContentTemplate="{StaticResource LibraryRowContent}" />
-                          <Border x:Name="LibraryRowDivider" Grid.ColumnSpan="2" Classes="row-divider"
-                                  IsVisible="{Binding ShowRowDivider}" />
-                          <Border x:Name="LibraryRowMarker" Classes="row-marker" Margin="3,14"
-                                  IsVisible="{Binding IsOpen}" />
-                          <ToggleSwitch x:Name="LibraryEntrySwitch" Grid.Column="1"
-                                        IsVisible="{Binding HasSwitch}"
-                                        IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                                        IsEnabled="{Binding !IsSwitchBusy}"
-                                        AutomationProperties.Name="{Binding SwitchLabel}"
-                                        Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleEntryCommand}"
-                                        CommandParameter="{Binding}"
-                                        VerticalAlignment="Center" Margin="0,0,4,0" />
-                        </Grid>
-                      </Border>
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <!-- Jobs has a list of its own, so going to Customize and back rebuilds neither. -->
+              <ItemsControl x:Name="LibraryJobs" ItemsSource="{Binding JobRows}" Margin="0,4,0,0"
+                            IsVisible="{Binding IsJobsPlace}"
+                            ItemTemplate="{StaticResource LibraryRow}" ItemsPanel="{StaticResource LibraryRowsPanel}" />
+              <ItemsControl x:Name="LibraryEntries" ItemsSource="{Binding Rows}" Margin="0,4,0,0"
+                            IsVisible="{Binding !IsJobsPlace}"
+                            ItemTemplate="{StaticResource LibraryRow}" ItemsPanel="{StaticResource LibraryRowsPanel}" />
             </StackPanel>
             </Border>
           </ScrollViewer>
@@ -487,10 +456,23 @@
               <StackPanel Spacing="12" x:Name="LibraryEditor" MaxWidth="720"
                           HorizontalAlignment="Stretch"
                           Margin="{DynamicResource Mobile.Page.FormContentMargin}">
+                <StackPanel.Styles>
+                  <Style Selector="TextBlock.field-label">
+                    <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                  </Style>
+                  <!-- Fields sit on the card's surface as quiet wells. -->
+                  <Style Selector="TextBox.mobile">
+                    <Setter Property="Background" Value="{DynamicResource Brush.QuietField}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.QuietFieldBorder}" />
+                    <Setter Property="BorderThickness" Value="1" />
+                    <Setter Property="CornerRadius" Value="12" />
+                  </Style>
+                </StackPanel.Styles>
                 <Button x:Name="LibraryRetryEditorButton" Classes="touch subtle"
                         IsVisible="{Binding HasEditorLoadFailed}" HorizontalAlignment="Left"
                         Command="{Binding RetryEditorCommand}" Content="{loc:Str TryLoadingAgain}" />
-                <Border Classes="group-card" Padding="16">
+                <Border Theme="{StaticResource GroupCard}" Padding="16">
                   <StackPanel Spacing="16" IsEnabled="{Binding CanEditFields}">
                     <StackPanel Spacing="6">
                       <TextBlock x:Name="EditNameLabel" Text="{loc:Str Name}" Classes="field-label" />
@@ -551,9 +533,8 @@
                       <PathIcon Width="{DynamicResource Touch.IconSize}" Height="{DynamicResource Touch.IconSize}"
                                 Data="{DynamicResource Mobile.Icon.Back}" />
                     </Button>
-                    <ContentControl Grid.Column="1" Content="{Binding}"
-                                    ContentTemplate="{StaticResource LibraryEntryTile}"
-                                    VerticalAlignment="Center" Margin="8,0,12,0" />
+                    <layout:KindTile Grid.Column="1" Section="{Binding Section}" Glyph="{Binding TileGlyph}"
+                                     Margin="8,0,12,0" />
                     <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
                       <TextBlock x:Name="LibraryViewerTitle" Text="{Binding Name}"
                                  FontSize="{DynamicResource Font.SizeSubtitle}" FontWeight="SemiBold"
@@ -589,7 +570,7 @@
                                  IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
                       <!-- On or off, right where the item is described. -->
-                      <Border Classes="group-card" IsVisible="{Binding HasSwitch}">
+                      <Border Theme="{StaticResource GroupCard}" IsVisible="{Binding HasSwitch}">
                         <Grid ColumnDefinitions="*,Auto" Margin="16,8,8,8" MinHeight="44">
                           <StackPanel Spacing="2" VerticalAlignment="Center">
                             <TextBlock Text="{Binding EnabledStateText}" Classes="row-title" />
@@ -604,13 +585,13 @@
                         </Grid>
                       </Border>
 
-                      <Border Classes="group-card" IsVisible="{Binding CanOpenChat}">
+                      <Border Theme="{StaticResource GroupCard}" IsVisible="{Binding CanOpenChat}">
                         <Button x:Name="LibraryViewerOpenChatButton" Classes="list-row"
                                 Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).OpenViewedChatCommand}">
                           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                            <Border Classes="row-tile">
-                              <PathIcon Data="{DynamicResource Mobile.Icon.Chat}" Foreground="{DynamicResource Brush.AccentText}" />
-                            </Border>
+                            <layout:RowTile>
+                              <PathIcon Data="{DynamicResource Mobile.Icon.Chat}" />
+                            </layout:RowTile>
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                               <TextBlock Text="{loc:Str OpenJobChat}" Classes="row-title" />
                               <TextBlock Text="{loc:Str OpenJobChatHelp}" Classes="row-meta" />
@@ -620,12 +601,12 @@
                         </Button>
                       </Border>
 
-                      <Border Classes="group-card" IsVisible="{Binding HasFacts}">
+                      <Border Theme="{StaticResource GroupCard}" IsVisible="{Binding HasFacts}">
                         <ItemsControl x:Name="LibraryViewerFacts" ItemsSource="{Binding Facts}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:LibraryFact">
                               <Panel>
-                                <Border Classes="row-divider" IsVisible="{Binding !IsFirst}" />
+                                <Border Theme="{StaticResource RowDivider}" IsVisible="{Binding !IsFirst}" />
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="16,13">
                                   <TextBlock Text="{Binding Label}" FontSize="{DynamicResource Font.SizeBody}"
                                              Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
@@ -641,7 +622,7 @@
 
                       <TextBlock Text="{Binding BodyLabel}" Classes="section-label" Margin="6,8,6,0"
                                  IsVisible="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).HasViewBody}" />
-                      <Border Classes="group-card" Padding="16,14"
+                      <Border Theme="{StaticResource GroupCard}" Padding="16,14"
                               IsVisible="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).HasViewBody}">
                         <SelectableTextBlock x:Name="LibraryViewerBody" Classes="detail-body"
                                              Text="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ViewBody, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" />
@@ -675,6 +656,10 @@
       </layout:Island>
     </layout:ListDetailPanel>
 
+    <Panel>
+      <Panel.Styles>
+        <StyleInclude Source="avares://Lumi.Mobile/Styles/SheetStyles.axaml" />
+      </Panel.Styles>
     <!-- Row actions cover the whole page so the header/search cannot be used through the scrim. -->
     <sc:StrataBottomSheet x:Name="LibraryActionsSheet"
                           Classes="safe-area"
@@ -742,5 +727,6 @@
         </Grid>
       </Border>
     </sc:StrataBottomSheet>
+    </Panel>
   </Panel>
 </UserControl>

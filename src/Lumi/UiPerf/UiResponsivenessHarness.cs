@@ -43,6 +43,7 @@ internal sealed class UiResponsivenessHarness
     private int _exitCode;
     private bool _reportedModelPickerSurface;
     private TranscriptFrameRun? _frameRun;
+    private StackPanel? _settingsPagesHost;
 
     /// <summary>Describes one measurable UX action.</summary>
     private sealed record UiAction(
@@ -58,7 +59,9 @@ internal sealed class UiResponsivenessHarness
         double PostActionMs,
         IReadOnlyList<double> Latencies,
         long UiAllocatedBytes,
-        int Gen2Collections);
+        int Gen2Collections,
+        double GcPauseMs,
+        double FirstResponseMs);
 
     public UiResponsivenessHarness(
         MainViewModel mainVm,
@@ -88,9 +91,13 @@ internal sealed class UiResponsivenessHarness
             await OnUiAsync(() =>
             {
                 scenarios.Seed();
+                scenarios.SeedCustomize();
                 _mainVm.RefreshProjects();
                 _mainVm.ProjectsVM.RefreshFromStore();
                 _mainVm.SkillsVM.RefreshFromStore();
+                _mainVm.AgentsVM.RefreshFromStore();
+                _mainVm.McpServersVM.RefreshFromStore();
+                _mainVm.MemoriesVM.RefreshFromStore();
                 _mainVm.SelectedProjectFilter = null;
                 _mainVm.SelectedNavIndex = 0;
                 _mainVm.RefreshChatList();
@@ -232,6 +239,116 @@ internal sealed class UiResponsivenessHarness
                 Prepare: () => PrepareNavigationAsync(index),
                 Note: "First realization of the page view — heavy XAML/template inflation happens here.");
         }
+
+        foreach (var (index, name, gallery) in ItemPages)
+        {
+            yield return new UiAction(
+                $"item-cold-{index}", ItemsCategory, $"Open a {name} (first time)",
+                RunAsync: () => OpenItemAsync(index, gallery),
+                Prepare: () => PrepareItemAsync(index, gallery, freshPage: true));
+        }
+
+        foreach (var page in SettingsPages)
+        {
+            yield return new UiAction(
+                $"settings-cold-{page}", SettingsPagesCategory, $"Open Settings page {page} (first time)",
+                RunAsync: () => OnUiAsync(() => _mainVm.SettingsVM.SelectedPageIndex = page),
+                Prepare: PrepareSettingsPageAsync);
+        }
+
+        yield return new UiAction(
+            "settings-search-cold", SettingsPagesCategory, "Type the first letter in Settings search (first time)",
+            RunAsync: () => SearchSettingsAsync("m"),
+            Prepare: PrepareSettingsPageAsync,
+            Note: "Results are the pages' own rows, so the first letter needs every page.");
+    }
+
+    private const string ItemsCategory = "Page items";
+    private const string SettingsPagesCategory = "Settings pages";
+
+    // An item opens in its page's editor, so a page that saves its editor for later has to win that back here.
+    private static readonly (int Index, string Name, string Gallery)[] ItemPages =
+    {
+        (1, "job", "JobsGallery"),
+        (2, "project", "ProjectsGallery"),
+        (3, "skill", "SkillsGallery"),
+        (4, "agent", "LumisGallery"),
+        (MainViewModel.MemoriesNavIndex, "memory", "MemoryGroupsList"),
+        (6, "MCP server", "McpGallery"),
+    };
+
+    // Every page but Profile, which opens with Settings itself, and Memories, which is a page of its own.
+    private static readonly int[] SettingsPages = Enumerable.Range(1, SettingsViewModel.AiFeaturesPageIndex)
+        .Where(static page => page != SettingsViewModel.MemoriesPageIndex).ToArray();
+
+    private async Task PrepareSettingsPageAsync()
+    {
+        await PrepareNavigationAsync(7);
+        await OnUiAsync(() =>
+        {
+            _mainVm.SettingsVM.SelectedPageIndex = 0;
+            _mainVm.SelectedNavIndex = 7;
+        });
+        await WaitForUiAsync(() => (_settingsPagesHost = GetWindow().GetVisualDescendants().OfType<StackPanel>()
+            .FirstOrDefault(static panel => panel.Name == "SettingsPagesHost")) is not null, "Settings to open");
+    }
+
+    /// <summary>Types a query and waits until every page has been searched for it, which ends with the last page's last card.</summary>
+    private async Task SearchSettingsAsync(string query)
+    {
+        await OnUiAsync(() => _mainVm.SettingsVM.SearchQuery = query);
+        await WaitForUiAsync(() => _settingsPagesHost!.Children.Count == SettingsPages.Length + 1
+            && _settingsPagesHost.Children[^1] is Panel { Children: [.., var lastCard] } && lastCard.GetVisualChildren().Any()
+            && _mainVm.SettingsVM.SearchResultSummary.Length > 0, "every Settings page to be searched");
+    }
+
+    private async Task PrepareItemAsync(int index, string gallery, bool freshPage)
+    {
+        if (freshPage)
+            await PrepareNavigationAsync(index);
+        await OnUiAsync(() =>
+        {
+            CloseItem(index);
+            _mainVm.SelectedNavIndex = index;
+        });
+        await WaitForUiAsync(() => FindItem(gallery) is not null, $"{gallery} to show its items");
+    }
+
+    private async Task OpenItemAsync(int index, string gallery)
+    {
+        await ClickButtonAsync(_ => FindItem(gallery));
+        await WaitForUiAsync(() => IsItemOpen(index), $"an item of {gallery} to open");
+    }
+
+    private Button? FindItem(string gallery)
+        => GetWindow().GetVisualDescendants().OfType<ItemsControl>()
+            .FirstOrDefault(list => list.Name == gallery && list.IsEffectivelyVisible)?
+            .GetVisualDescendants().OfType<Button>().FirstOrDefault();
+
+    private bool IsItemOpen(int index) => index switch
+    {
+        1 => _mainVm.JobsVM.IsEditing,
+        2 => _mainVm.ProjectsVM.IsEditing,
+        3 => _mainVm.SkillsVM.IsEditing,
+        4 => _mainVm.AgentsVM.IsEditing,
+        MainViewModel.MemoriesNavIndex => _mainVm.MemoriesVM.IsEditing,
+        6 => _mainVm.McpServersVM.IsEditing,
+        _ => false,
+    };
+
+    private void CloseItem(int index)
+    {
+        if (!IsItemOpen(index))
+            return;
+        (index switch
+        {
+            1 => _mainVm.JobsVM.CloseDetailCommand,
+            2 => _mainVm.ProjectsVM.CloseDetailCommand,
+            3 => _mainVm.SkillsVM.CloseDetailCommand,
+            4 => _mainVm.AgentsVM.CloseDetailCommand,
+            6 => _mainVm.McpServersVM.CloseDetailCommand,
+            _ => _mainVm.MemoriesVM.CloseDetailCommand,
+        }).Execute(null);
     }
 
     /// <summary>Starts from the chat page with the route to <paramref name="index"/> set up, so the measured click lands on it.</summary>
@@ -240,6 +357,8 @@ internal sealed class UiResponsivenessHarness
         await OnUiAsync(() =>
         {
             _mainVm.SelectedNavIndex = 0;
+            _mainVm.SettingsVM.SearchQuery = "";
+            CloseItem(index);
             if (MainViewModel.IsCustomizeIndex(index))
                 _mainVm.LastCustomizeNavIndex = index;
             if (index == MainViewModel.MemoriesNavIndex)
@@ -286,6 +405,46 @@ internal sealed class UiResponsivenessHarness
             "nav-warm-chat", "Navigation", "Return to Chat page (warm)",
             RunAsync: () => ClickNavigationAsync(0, "NavChat"),
             Prepare: () => OnUiAsync(() => _mainVm.SelectedNavIndex = MainViewModel.MemoriesNavIndex));
+        foreach (var (index, name, controlName) in NavPages.Where(static page => page.Index is not (7 or 2 or 1)))
+        {
+            yield return new UiAction(
+                $"nav-warm-{index}", "Navigation", $"Reopen {name} page",
+                RunAsync: () => ClickNavigationAsync(index, controlName),
+                Prepare: () => PrepareNavigationAsync(index));
+        }
+
+        foreach (var (index, name, gallery) in ItemPages)
+        {
+            yield return new UiAction(
+                $"item-warm-{index}", ItemsCategory, $"Open a {name} on a fresh visit",
+                RunAsync: () => OpenItemAsync(index, gallery),
+                Prepare: () => PrepareItemAsync(index, gallery, freshPage: true));
+            yield return new UiAction(
+                $"item-again-{index}", ItemsCategory, $"Open a {name} once more",
+                RunAsync: () => OpenItemAsync(index, gallery),
+                Prepare: () => PrepareItemAsync(index, gallery, freshPage: false));
+        }
+
+        foreach (var page in SettingsPages)
+        {
+            yield return new UiAction(
+                $"settings-warm-{page}", SettingsPagesCategory, $"Reopen Settings page {page}",
+                RunAsync: () => OnUiAsync(() => _mainVm.SettingsVM.SelectedPageIndex = page),
+                Prepare: PrepareSettingsPageAsync);
+        }
+
+        yield return new UiAction(
+            "settings-search-first", SettingsPagesCategory, "Type the first letter in Settings search",
+            RunAsync: () => SearchSettingsAsync("m"),
+            Prepare: PrepareSettingsPageAsync);
+        yield return new UiAction(
+            "settings-search-next", SettingsPagesCategory, "Type another letter in Settings search",
+            RunAsync: () => SearchSettingsAsync("mo"),
+            Prepare: async () =>
+            {
+                await PrepareSettingsPageAsync();
+                await SearchSettingsAsync("m");
+            });
 
         yield return new UiAction(
             "project-switcher-open", "Project selection", "Open the chat project switcher",
@@ -1076,6 +1235,8 @@ internal sealed class UiResponsivenessHarness
                 samples.IterationMaxMs.Add(measurement.Latencies.Count > 0 ? measurement.Latencies.Max() : 0d);
                 samples.UiAllocatedBytes.Add(measurement.UiAllocatedBytes);
                 samples.Gen2CollectionsByIteration.Add(measurement.Gen2Collections);
+                samples.GcPausesMs.Add(measurement.GcPauseMs);
+                samples.FirstResponsesMs.Add(measurement.FirstResponseMs);
                 if (_frameRun is not null) samples.TranscriptFrames.Add(_frameRun);
                 ok++;
             }
@@ -1108,6 +1269,7 @@ internal sealed class UiResponsivenessHarness
 
         var start = _probe.NowMs;
         var gen2Before = GC.CollectionCount(2);
+        var pausedBefore = GC.GetTotalPauseDuration();
         var stopwatch = Stopwatch.StartNew();
         // Arm a probe on the UI thread before starting the action, so even a click shorter than
         // the periodic sampling interval produces a sample of its synchronous/deferred work.
@@ -1125,7 +1287,7 @@ internal sealed class UiResponsivenessHarness
         var postStopwatch = Stopwatch.StartNew();
         await DrainLayoutAsync();
         await DrainAsync(DispatcherPriority.Background);
-        await execution.Probe;
+        var firstResponseMs = await execution.Probe;
         var allocatedAfter = await OnUiAsync(GC.GetAllocatedBytesForCurrentThread);
         var postActionMs = postStopwatch.Elapsed.TotalMilliseconds;
         var end = _probe.NowMs;
@@ -1134,7 +1296,8 @@ internal sealed class UiResponsivenessHarness
         if (latencies.Count == 0)
             throw new InvalidOperationException("No dispatcher samples were captured for the action.");
         return new RawMeasurement(runMs, postActionMs, latencies,
-            allocatedAfter - execution.AllocatedBefore, GC.CollectionCount(2) - gen2Before);
+            allocatedAfter - execution.AllocatedBefore, GC.CollectionCount(2) - gen2Before,
+            (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds, firstResponseMs);
     }
 
     private async Task DrainLayoutAsync()

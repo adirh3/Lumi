@@ -25,7 +25,8 @@ internal sealed class SmoothnessSocketHost : IDisposable
         _ = RunAsync();
     }
 
-    internal void ObserveHostTouch(double x, double y, bool pressed) => _session.ObserveHostTouch(x, y, pressed);
+    internal void ObserveHostTouch(double x, double y, bool pressed, double? hostTimeMs = null) =>
+        _session.ObserveHostTouch(x, y, pressed, hostTimeMs);
     internal void ObserveKeyboardRequest() => _session.ObserveKeyboardRequest();
 
     private async Task RunAsync()

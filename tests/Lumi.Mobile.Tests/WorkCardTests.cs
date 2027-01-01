@@ -417,8 +417,13 @@ public sealed class WorkCardTests
         await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "a", Name = "Reading file" }));
 
         // The line opens around a card the user has open: with that at once, and with the rest once it is read.
+        // The answer below stays where it is: a view builds what moves again, however long it is.
+        var changed = new List<string>();
+        turn.DisplayItems.CollectionChanged += (_, change) =>
+            changed.AddRange((change.OldItems ?? change.NewItems)!.Cast<TranscriptItemViewModel>().Select(item => item.Id));
         chat.ApplyTranscript(pc.Transcript(2, Conversation(fold: "Worked for 2m 14s · 1 failed")));
         Assert.Equal(new[] { "user", "fold", "answer", "files-user" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.DoesNotContain("answer", changed);
         var fold = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
         Assert.Equal(("Worked for 2m 14s · 1 failed", true, true), (fold.Label, fold.HasFailures, fold.IsExpanded));
         Assert.Same(work, Assert.Single(fold.InnerItems));

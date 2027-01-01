@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -137,6 +138,104 @@ public sealed class ChatActivityControlsTests
         {
             await Task.Run(session.Dispose);
         }
+    }
+
+    /// <summary>
+    /// A card that Lumi closes itself leaves its page while it still fades out, and Avalonia styles it once more there.
+    /// Opened again it then had its themes but none of its page's rules, so its look belongs in themes.
+    /// </summary>
+    [Fact]
+    public async Task RunningCard_ThatLumiClosed_LooksTheSameTheNextTime()
+    {
+        var session = HeadlessTestSession.Start();
+        try
+        {
+            await session.Dispatch(async () =>
+            {
+                Loc.Load("en");
+                var chat = new Chat { IsSessionActive = true };
+                var data = new AppData
+                {
+                    Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false },
+                    Chats = [chat]
+                };
+                using var vm = new ChatViewModel(new DataStore(data), TestCopilot.Shared) { CurrentChat = chat };
+                vm.Messages.Add(new ChatMessageViewModel(new ChatMessage { Role = "user", Content = "Review it" }));
+                vm.Messages.Add(new ChatMessageViewModel(new ChatMessage
+                {
+                    Role = "tool", ToolName = "task", ToolCallId = "review-tool", ToolStatus = "InProgress",
+                    Content = "{\"description\":\"Review session cleanup\",\"agent_type\":\"code-review\"}",
+                    Timestamp = DateTimeOffset.Now
+                }));
+                var run = Assert.Single(vm.SubagentRuns);
+                var view = new ChatView { DataContext = vm };
+                var window = new Window { Width = 1000, Height = 700, Content = view };
+                window.Show();
+                try
+                {
+                    vm.ApplyBackgroundActivitySnapshot(
+                    [
+                        new TaskInfoAgent
+                        {
+                            Id = "reviewer", AgentType = "code-review", DisplayName = "Code reviewer",
+                            Description = "Review session cleanup", Prompt = "", ToolCallId = "review-tool",
+                            StartedAt = DateTimeOffset.UtcNow, Status = Microsoft.Copilot.Rpc.TaskStatus.Running
+                        }
+                    ], DateTimeOffset.UtcNow);
+                    await DrawAsync();
+                    var running = view.FindControl<Button>("HeaderRunningButton")!;
+                    var card = Assert.IsType<Flyout>(FlyoutBase.GetAttachedFlyout(running));
+                    var details = Assert.IsAssignableFrom<StackPanel>(card.Content);
+                    new ButtonAutomationPeer(running).Invoke();
+                    await DrawAsync();
+                    var look = LookOf(details);
+
+                    // An agent opens on its own page, and its card fades out.
+                    new ButtonAutomationPeer(details.GetVisualDescendants().OfType<Button>()
+                        .Single(button => button.Classes.Contains("session-task"))).Invoke();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(run, vm.SelectedSubagentRun);
+                    Assert.False(card.IsOpen);
+                    Assert.True(details.IsAttachedToVisualTree());
+                    await DrawAsync();
+                    Assert.False(details.IsAttachedToVisualTree());
+
+                    new ButtonAutomationPeer(running).Invoke();
+                    await DrawAsync();
+                    Assert.True(card.IsOpen);
+                    Assert.Equal(look, LookOf(details));
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(session.Dispose);
+        }
+
+        static async Task DrawAsync()
+        {
+            for (var frame = 0; frame < 25; frame++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Task.Delay(16);
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        // An agent's run counts its time, so it is left out.
+        static string[] LookOf(Visual card) => [.. card.GetVisualDescendants().OfType<Control>()
+            .Where(part => part.IsEffectivelyVisible && part.FindAncestorOfType<StrataAgentRun>() is null)
+            .Select(part => part switch
+            {
+                TextBlock text => $"{text.Text}: {text.Bounds.Size}, {text.FontSize} {text.FontWeight}",
+                Border border => $"Border {border.Name}: {border.Bounds.Size}, {border.CornerRadius}, {border.BorderThickness}",
+                _ => $"{part.GetType().Name} {part.Name}: {part.Bounds.Size}"
+            })];
     }
 
     [Fact]

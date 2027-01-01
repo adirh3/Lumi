@@ -7,9 +7,9 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Lumi.Views;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -38,13 +38,8 @@ public sealed class TranscriptAgentChipTests
                 Initial = "E",
                 Status = StrataAiToolCallStatus.Completed,
             };
-            var row = new Button { Classes = { "agent-row" }, Content = chip };
-            var window = new Window { Width = 640, Height = 240, Content = new StackPanel { Name = "Transcript", Margin = new Thickness(24), Children = { row } } };
-            // The chat view's own styles (a showing chat view needs its view model).
-            var chatView = new ChatView();
-            var styles = chatView.Styles.ToList();
-            chatView.Styles.Clear();
-            window.Styles.AddRange(styles);
+            var row = new Button { Theme = (ControlTheme)Application.Current!.FindResource("AgentRow")!, Content = chip };
+            var window = new Window { Width = 640, Height = 240, Content = new StackPanel { Margin = new Thickness(24), Children = { row } } };
             window.Show();
             try
             {

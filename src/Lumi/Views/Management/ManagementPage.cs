@@ -31,6 +31,11 @@ internal static class ManagementPage
 
     public static string SaveHint => Loc.AdaptKeyboardHint("Ctrl+S");
 
+    /// <summary>A named part of the page. An editor, built when it first opens, keeps its names in a scope of its own.</summary>
+    public static T? Find<T>(Control view, string name) where T : Control
+        => view.FindControl<T>(name)
+           ?? view.GetLogicalDescendants().OfType<T>().FirstOrDefault(control => control.Name == name);
+
     /// <summary>
     /// Escape backs out one step: it dismisses a delete confirmation, or returns to the overview
     /// when there is nothing unsaved to lose.
@@ -66,7 +71,7 @@ internal static class ManagementPage
             if (e.PropertyName != selectionProperty)
                 return;
 
-            if (view.FindControl<ScrollViewer>(scrollViewerName) is { } scroll)
+            if (Find<ScrollViewer>(view, scrollViewerName) is { } scroll)
                 scroll.Offset = new Vector(scroll.Offset.X, 0);
         };
 
@@ -94,7 +99,7 @@ internal static class ManagementPage
 
     public static void AskForName(Control view, string nameInputName)
     {
-        if (view.FindControl<TextBox>(nameInputName) is not { } input)
+        if (Find<TextBox>(view, nameInputName) is not { } input)
             return;
 
         input.Focus();
@@ -128,7 +133,7 @@ internal static class ManagementPage
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (isNew(view.DataContext)
-                        && view.FindControl<TextBox>(nameInputName) is { IsEffectivelyVisible: true } input
+                        && Find<TextBox>(view, nameInputName) is { IsEffectivelyVisible: true } input
                         && string.IsNullOrWhiteSpace(input.Text))
                         input.Focus();
                 }, DispatcherPriority.Loaded);

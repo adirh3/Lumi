@@ -440,11 +440,9 @@ public sealed class UnreadInboxTests
                 window.UpdateLayout();
                 var row = window.GetVisualDescendants().OfType<ListBoxItem>()
                     .Single(item => ReferenceEquals(item.DataContext, chat));
-                var owner = row.GetVisualDescendants().OfType<Panel>()
-                    .Single(panel => panel.ContextMenu is not null);
-                var menu = owner.ContextMenu!;
-                menu.Open(owner);
+                row.RaiseEvent(new ContextRequestedEventArgs());
                 await DrainUiThreadAsync();
+                var menu = window.GetVisualDescendants().OfType<ContextMenu>().Single(static menu => menu.IsOpen);
 
                 var markUnread = menu.Items.OfType<MenuItem>()
                     .Single(item => item.Name == "MarkChatUnreadMenuItem");
