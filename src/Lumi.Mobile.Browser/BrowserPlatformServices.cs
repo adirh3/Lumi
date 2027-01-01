@@ -291,7 +291,16 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
 
         public int BrowserRevision { get; set; }
 
-        public int CaretIndex => _disposed ? 0 : BrowserInterop.GetNativeTextInputCaretIndex(id);
+        public (int Start, int End) Selection
+        {
+            get
+            {
+                if (_disposed)
+                    return default;
+                var range = BrowserInterop.GetNativeTextInputSelection(id);
+                return (range[0], range[1]);
+            }
+        }
 
         public Action<bool>? CompletionEligibilityChanged { get; private set; }
         public Func<MobileChatViewModel.AttachmentTarget?>? ImagePasteTarget { get; private set; }
@@ -789,8 +798,9 @@ internal static partial class BrowserInterop
     [JSImport("destroyNativeTextInput", "./browserHost.js")]
     internal static partial void DestroyNativeTextInput(int id);
 
-    [JSImport("getNativeTextInputCaretIndex", "./browserHost.js")]
-    internal static partial int GetNativeTextInputCaretIndex(int id);
+    [JSImport("getNativeTextInputSelection", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    internal static partial int[] GetNativeTextInputSelection(int id);
 
     [JSImport("canCompleteNativePrompt", "./browserHost.js")]
     internal static partial bool CanCompleteNativePrompt(int id, string draft);

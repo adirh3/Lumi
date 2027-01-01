@@ -326,7 +326,7 @@ internal readonly record struct NativeTextInputOverlayOptions(
 
 internal interface INativeTextInputOverlaySession : IDisposable
 {
-    int CaretIndex { get; }
+    (int Start, int End) Selection { get; }
 
     bool CanCompletePrompt(string draft) => false;
 

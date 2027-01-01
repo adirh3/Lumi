@@ -529,12 +529,24 @@ public sealed class NativeTextInputOverlay
 
         private bool OnNativeKeyPressed(Key key, KeyModifiers modifiers)
         {
-            if (key == Key.Enter
-                && _textBox.AcceptsReturn
-                && (!GetForwardEnterKey(_textBox)
-                    || modifiers.HasFlag(KeyModifiers.Shift)))
+            if (key == Key.Enter && _textBox.AcceptsReturn)
             {
-                return false;
+                if (!GetForwardEnterKey(_textBox) || modifiers.HasFlag(KeyModifiers.Shift) || _session is null)
+                    return false;
+
+                // Tapping or dragging doesn't fire a text edit. Read the range as we handle Enter,
+                // after any earlier Enter queued on the browser's UI worker has moved the caret.
+                var (start, end) = _session.Selection;
+                _isApplyingNativeText = true;
+                try
+                {
+                    _textBox.SelectionStart = start;
+                    _textBox.SelectionEnd = end;
+                }
+                finally
+                {
+                    _isApplyingNativeText = false;
+                }
             }
 
             var args = new KeyEventArgs
@@ -559,7 +571,7 @@ public sealed class NativeTextInputOverlay
             _isApplyingNativeText = true;
             try
             {
-                _textBox.CaretIndex = Math.Clamp(_session.CaretIndex, 0, _textBox.Text?.Length ?? 0);
+                _textBox.CaretIndex = Math.Clamp(_session.Selection.Start, 0, _textBox.Text?.Length ?? 0);
             }
             finally
             {

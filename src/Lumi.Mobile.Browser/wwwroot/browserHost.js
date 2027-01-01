@@ -908,15 +908,21 @@ export function destroyNativeTextInput(id) {
     input.remove();
 }
 
-export function getNativeTextInputCaretIndex(id) {
+export function getNativeTextInputSelection(id) {
     const input = nativeTextInputs.get(id);
-    let index = input?.selectionStart ?? 0;
-    const crlfText = input && nativeEditState.get(input).crlfText;
+    if (!input)
+        return [0, 0];
+    let start = input.selectionStart ?? 0;
+    let end = input.selectionEnd ?? start;
+    const crlfText = nativeEditState.get(input).crlfText;
     if (crlfText) {
-        for (let i = crlfText.indexOf('\r\n'); i >= 0 && i < index; i = crlfText.indexOf('\r\n', i + 2))
-            index++;
+        for (let i = crlfText.indexOf('\r\n'); i >= 0 && i < end; i = crlfText.indexOf('\r\n', i + 2)) {
+            if (i < start)
+                start++;
+            end++;
+        }
     }
-    return index;
+    return [start, end];
 }
 
 export function focusNativeTextInput(id, caretIndex) {

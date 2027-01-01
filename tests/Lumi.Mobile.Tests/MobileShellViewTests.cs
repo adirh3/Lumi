@@ -179,6 +179,8 @@ public sealed class MobileShellViewTests
 
             public int CaretIndex { get; private set; }
 
+            public (int Start, int End) Selection => (CaretIndex, CaretIndex);
+
             public void Show(
                 Rect bounds,
                 Rect clipBounds,
@@ -2797,11 +2799,17 @@ public sealed class MobileShellViewTests
                 var sends = 0;
                 composer.SetCurrentValue(StrataChatComposer.SendCommandProperty,
                     new RelayCommand(() => sends++));
-                native.SimulateText("Draft");
+                var draft = string.Join('\n', Enumerable.Range(1, 80).Select(i => $"Line {i} of the draft"));
+                native.SimulateText(draft);
                 Pump(window);
 
                 Assert.False(composer.SendWithEnter);
-                native.SimulateKey(Key.Enter);
+                var middle = draft.IndexOf("41", StringComparison.Ordinal);
+                native.FocusAt(middle);
+                Assert.Equal(draft.Length, input.CaretIndex);
+                Assert.True(native.SimulateKey(Key.Enter));
+                Assert.Equal(draft.Insert(middle, input.NewLine), shell.Chat.PromptText);
+                Assert.Equal(middle + input.NewLine.Length, native.CaretIndex);
                 Assert.Equal(0, sends);
                 shell.Page = MobilePage.Settings;
                 Pump(window);

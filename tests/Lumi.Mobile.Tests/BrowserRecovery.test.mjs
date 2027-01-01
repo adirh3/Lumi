@@ -266,7 +266,7 @@ test('resizing a multiline edit from Windows preserves selection and does not re
     input.setSelectionRange(11, 24);
     show(80);
     assert.deepEqual([input.selectionStart, input.selectionEnd], [11, 24]);
-    assert.equal(browserHost.getNativeTextInputCaretIndex(1), 12);
+    assert.deepEqual(browserHost.getNativeTextInputSelection(1), [12, 26]);
     input.blur();
     assert.equal(changed.mock.callCount(), 0);
 
@@ -276,7 +276,7 @@ test('resizing a multiline edit from Windows preserves selection and does not re
     input.setSelectionRange(input.value.length, input.value.length);
     input.dispatch('input');
     assert.deepEqual(changed.mock.calls[0].arguments, [1, input.value, input.value.length, 1]);
-    assert.equal(browserHost.getNativeTextInputCaretIndex(1), input.value.length);
+    assert.deepEqual(browserHost.getNativeTextInputSelection(1), [input.value.length, input.value.length]);
 });
 
 test('only the composer takes pasted images, before any read, without replacing the selected draft', async t => {
