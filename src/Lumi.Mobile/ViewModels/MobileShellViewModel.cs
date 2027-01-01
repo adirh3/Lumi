@@ -1196,6 +1196,9 @@ public sealed partial class MobileShellViewModel :
 
     private void NotifyWebAppUpdateSafetyChanged()
     {
+        // Only an update waits for a safe moment, and one chat opening would tell it a dozen times.
+        if (WebAppUpdateState == WebAppUpdateState.Current)
+            return;
         OnPropertyChanged(nameof(CanApplyWebAppUpdate));
         ApplyWebAppUpdateCommand.NotifyCanExecuteChanged();
         ConfirmWebAppUpdateCommand.NotifyCanExecuteChanged();

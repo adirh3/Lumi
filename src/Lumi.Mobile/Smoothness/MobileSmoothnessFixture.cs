@@ -14,7 +14,7 @@ namespace Lumi.Mobile.Smoothness;
 /// <summary>A deterministic, paged PC in memory. No model, pairing, disk profile or real network is used.</summary>
 internal sealed class MobileSmoothnessFixture : HttpMessageHandler
 {
-    internal const string Version = "mobile-smoothness-v12";
+    internal const string Version = "mobile-smoothness-v14";
     internal const int MaxDelayMs = 10_000;
     internal const int ChatCount = 1800;
     internal const int TurnCount = 6000;
@@ -28,16 +28,35 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         RemoteProtocol.Capabilities.WorkCardsV1,
         RemoteProtocol.Capabilities.ConditionalTranscriptV1,
         RemoteProtocol.Capabilities.ModelPinsV1,
-        RemoteProtocol.Capabilities.ChatReferencesV1
+        RemoteProtocol.Capabilities.ChatReferencesV1,
+        RemoteProtocol.Capabilities.ChatDefaultsV1
     ];
 
     internal const string SentUserId = "sent-user";
     internal const string ReplyStart = "The chat stays in place.";
     internal const string ReplyEnd = "\n\nThe latest answer is **ready**.";
+    /// <summary>The PC keeps answering this one, so a chat can be left while its reply is still arriving.</summary>
+    internal const string LongMessage = "Keep answering while I look around.";
+    /// <summary>
+    /// The PC takes steps for this one, and an answer with a list, a table and code arrives in pieces. Its turn ends as an
+    /// agent's does: the steps fold away above it. It leaves the sent bubble on screen, which a run follows to the end.
+    /// </summary>
+    internal const string WorkMessage = "Look into it, fix it and report back.";
+    private static readonly string[] WorkReply =
+    [
+        "\n\n- Preserve the reader's position\n- Keep asynchronous work scoped to the chat",
+        "\n\n| Check | Result |\n|---|---|\n| Layout | Preserved |\n| Paging | Bounded |",
+        "\n\n```csharp\nreturn await BuildAsync();\n```"
+    ];
+    private static string[] ReplyParts(string message) => message == WorkMessage ? WorkReply : [ReplyEnd];
+    internal static string FinalReply(string message) => ReplyStart + string.Concat(ReplyParts(message));
+    private const int LongAnswerLimit = 16_000;
     private enum Phase { Confirm, Start, Append, Finish }
-    private sealed record Reply(Guid ChatId, string RequestId, string Message, Phase Phase);
-    private readonly Channel<Reply> _updates = Channel.CreateBounded<Reply>(4);
+    private sealed record Reply(Guid ChatId, string RequestId, string Message, Phase Phase, int Part);
+    private readonly Channel<Reply> _updates = Channel.CreateBounded<Reply>(16);
     private volatile Reply? _reply;
+    private volatile string? _longAnswer;
+    private Guid? _watchedChat;
 
     internal static Guid ChatId(int index) => new(index + 1, 0, 0, new byte[8]);
     private static Guid ProjectId(int index) => new(index + 1, 1, 0, new byte[8]);
@@ -79,7 +98,11 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             new LumiRemoteClient("smoothness-fixture", "Smoothness fixture", fixture),
             store: new MemorySettings());
         // Each activation starts with the same bounded window, including after a warmup send.
-        shell.Chat.ChatSurfaceReset += () => fixture._reply = null;
+        shell.Chat.ChatSurfaceReset += () =>
+        {
+            fixture._reply = null;
+            fixture._longAnswer = null;
+        };
         return shell;
     }
 
@@ -94,7 +117,9 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             HostName = "Benchmark PC",
             Theme = "Dark",
             Language = "en",
-            NotificationsPromptAnswered = true
+            NotificationsPromptAnswered = true,
+            WebAppInstallPromptAnswered = true,
+            KeepChatsPromptAnswered = true
         };
 
         public void Save(MobileConnectionSettings settings) { }
@@ -136,6 +161,9 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             case RemoteProtocol.Routes.Subscription:
                 if (_subscriptionDelayMs > 0)
                     await Task.Delay(_subscriptionDelayMs, cancellationToken);
+                var scope = JsonSerializer.Deserialize(await request.Content!.ReadAsByteArrayAsync(cancellationToken),
+                    RemoteJsonContext.Default.RemoteEventSubscription);
+                _watchedChat = scope is { IsChatCovered: false } ? scope.ChatId : null;
                 return Json(new RemoteCommandResult { Ok = true }, RemoteJsonContext.Default.RemoteCommandResult);
             case RemoteProtocol.Routes.Chats:
                 return Json(ChatPage(Number("offset", 0), Number("limit", 50),
@@ -158,8 +186,9 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                     if (command.GetGuid("chatId") is not { } id || command.RequestId is not { Length: > 0 } requestId
                         || command.Get("message") is not { Length: > 0 } message)
                         throw new InvalidDataException("A benchmark send needs a chat, request id and message.");
-                    foreach (var phase in Enum.GetValues<Phase>())
-                        await _updates.Writer.WriteAsync(new(id, requestId, message, phase), cancellationToken);
+                    foreach (var phase in message == LongMessage ? [Phase.Confirm, Phase.Start] : Enum.GetValues<Phase>())
+                        for (var part = 0; part < (phase == Phase.Append ? ReplyParts(message).Length : 1); part++)
+                            await _updates.Writer.WriteAsync(new(id, requestId, message, phase, part), cancellationToken);
                 }
                 else if (command.Action is not (RemoteProtocol.Actions.OpenChat
                     or RemoteProtocol.Actions.ConfigureChat or RemoteProtocol.Actions.PinModel))
@@ -180,7 +209,13 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         var page = Transcript(chatId, limit);
         var finished = reply.Phase == Phase.Finish;
         page.Revision = 2 + (int)reply.Phase;
-        page.TranscriptVersion = $"{page.TranscriptVersion}:{reply.RequestId}:{page.Revision}";
+        var answer = reply.Phase switch
+        {
+            Phase.Start => _longAnswer ?? ReplyStart,
+            Phase.Append => ReplyStart + string.Concat(ReplyParts(reply.Message).Take(reply.Part + 1)),
+            _ => FinalReply(reply.Message)
+        };
+        page.TranscriptVersion = $"{page.TranscriptVersion}:{reply.RequestId}:{page.Revision}:{answer.Length}";
         page.Status.IsBusy = !finished;
         page.Status.IsStreaming = !finished && reply.Phase != Phase.Confirm;
         if (known == page.TranscriptVersion)
@@ -202,11 +237,14 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         };
         if (reply.Phase != Phase.Confirm)
         {
-            sent.Items.Add(finished ? Fold("sent-fold", "Worked for 1s") : Work("sent-work", "Checked the viewport", "2/2 done"));
+            sent.Items.AddRange(finished ? [Fold("sent-fold", "Worked for 1s")]
+                : reply.Message == WorkMessage
+                    ? [Work("sent-edit", "Changed the panel", "4/4 done"), Work("sent-check", "Ran the checks", "2/2 done")]
+                    : [Work("sent-work", "Checked the viewport", "2/2 done")]);
             sent.Items.Add(new()
             {
                 Id = "sent-answer", Kind = RemoteProtocol.ItemKinds.Assistant, IsStreaming = !finished,
-                Text = reply.Phase == Phase.Start ? ReplyStart : ReplyStart + ReplyEnd,
+                Text = answer,
                 Author = "Lumi", Timestamp = Date.AddSeconds(TurnCount * 2 + 2)
             });
         }
@@ -229,6 +267,18 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
 
     private async Task<byte[]> NextEventAsync(CancellationToken token)
     {
+        // As on a real PC, an answer goes on while the phone shows something else, and only its text stops travelling.
+        while (_longAnswer is { Length: < LongAnswerLimit } text && _reply is { } open)
+        {
+            await Task.Delay(RemoteProtocol.MobileStreamIntervalMs, token);
+            if (!ReferenceEquals(_longAnswer, text))
+                continue;
+            var part = text.Length % 5 == 0 ? "\n\nAnother **step** follows." : " It keeps going a little further.";
+            _longAnswer = text + part;
+            if (_watchedChat == open.ChatId)
+                return Delta(open.ChatId, text.Length, part);
+        }
+
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
         wait.CancelAfter(TimeSpan.FromSeconds(25));
         Reply reply;
@@ -239,24 +289,33 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         }
 
         // Confirmation and the first answer each trigger a read. Leave room for its simulated
-        // round trip before issuing the next phase so the phone sees the same workload.
-        var delay = reply.Phase == Phase.Confirm ? 400 : RemoteProtocol.MobileStreamIntervalMs;
-        if (reply.Phase is Phase.Start or Phase.Append)
+        // round trip before issuing the next phase so the phone sees the same workload. An agent's turn
+        // rests before it ends, so what its end costs isn't mixed with the last piece of the answer.
+        var delay = reply.Phase == Phase.Confirm || reply is { Phase: Phase.Finish, Message: WorkMessage }
+            ? 400 : RemoteProtocol.MobileStreamIntervalMs;
+        if (reply is { Phase: Phase.Start or Phase.Append, Part: 0 })
             delay += _transcriptDelayMs;
         await Task.Delay(delay, token);
         _reply = reply;
-        var frame = reply.Phase == Phase.Append
-            ? new RemoteEventFrame(RemoteProtocol.Events.StreamDelta, JsonSerializer.Serialize(new RemoteStreamDelta
+        if (reply.Phase == Phase.Append)
+        {
+            var parts = ReplyParts(reply.Message);
+            return Delta(reply.ChatId, ReplyStart.Length + parts.Take(reply.Part).Sum(static part => part.Length), parts[reply.Part]);
+        }
+        if (reply is { Phase: Phase.Start, Message: LongMessage })
+            _longAnswer = ReplyStart;
+        return Encoding.UTF8.GetBytes(new RemoteEventFrame(RemoteProtocol.Events.TranscriptInvalidated,
+            JsonSerializer.Serialize(new RemoteTranscriptInvalidated
             {
-                ChatId = reply.ChatId, ItemId = "sent-answer", Offset = ReplyStart.Length, Text = ReplyEnd
-            }, RemoteJsonContext.Default.RemoteStreamDelta))
-            : new RemoteEventFrame(RemoteProtocol.Events.TranscriptInvalidated,
-                JsonSerializer.Serialize(new RemoteTranscriptInvalidated
-                {
-                    ChatId = reply.ChatId, RevisionEpoch = Version, Revision = 2 + (int)reply.Phase
-                }, RemoteJsonContext.Default.RemoteTranscriptInvalidated));
-        return Encoding.UTF8.GetBytes(frame.ToWire());
+                ChatId = reply.ChatId, RevisionEpoch = Version, Revision = 2 + (int)reply.Phase
+            }, RemoteJsonContext.Default.RemoteTranscriptInvalidated)).ToWire());
     }
+
+    private static byte[] Delta(Guid chatId, int offset, string text) => Encoding.UTF8.GetBytes(
+        new RemoteEventFrame(RemoteProtocol.Events.StreamDelta, JsonSerializer.Serialize(new RemoteStreamDelta
+        {
+            ChatId = chatId, ItemId = "sent-answer", Offset = offset, Text = text
+        }, RemoteJsonContext.Default.RemoteStreamDelta)).ToWire());
 
     private static HttpResponseMessage Json<T>(T value, JsonTypeInfo<T> type)
     {
@@ -313,6 +372,8 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             Settings = new()
             {
                 UserName = "Benchmark", PreferredModel = "gpt-6.1-sol",
+                ResponseDetail = "Balanced", SuggestFollowUps = true,
+                DefaultModelChoices = models.Select(model => model.Model).ToList(),
                 AvailableModels = models.Select(model => model.Model).ToList(),
                 ModelOptions = models,
                 ModelReasoningEfforts = ["gpt-6.1-sol=low,medium,high"],

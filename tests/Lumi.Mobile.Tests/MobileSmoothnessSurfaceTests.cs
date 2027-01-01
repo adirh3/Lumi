@@ -19,9 +19,11 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("")]
-    [InlineData("?subscription-ms=230&transcript-ms=200")]
-    public async Task SendFollowsTheBubbleThroughConfirmationStreamingAndARollingWindow(string query)
+    [InlineData("send-plain", "")]
+    [InlineData("send-plain", "?subscription-ms=230&transcript-ms=200")]
+    [InlineData("send-work", "")]
+    [InlineData("send-work", "?subscription-ms=230&transcript-ms=200")]
+    public async Task SendFollowsTheBubbleThroughConfirmationStreamingAndARollingWindow(string scenario, string query)
     {
         using var session = HeadlessMobileSession.Start();
         await session.Dispatch(async () =>
@@ -34,7 +36,7 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 window.Show();
                 await shell.StartAsync();
                 using var benchmark = new MobileSmoothnessSession(view);
-                var preparation = benchmark.CommandAsync("""{"operation":"prepare","scenario":"send-plain"}""");
+                var preparation = benchmark.CommandAsync($$"""{"operation":"prepare","scenario":"{{scenario}}"}""");
                 while (!preparation.IsCompleted)
                     await Pump();
                 using var prepared = JsonDocument.Parse(await preparation);
@@ -42,7 +44,7 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 var target = prepared.RootElement.GetProperty("target");
                 var point = new Avalonia.Point(target.GetProperty("x").GetDouble(), target.GetProperty("y").GetDouble());
                 var firstIndex = shell.Chat.WindowStartMessageIndex;
-                using var armed = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"arm","scenario":"send-plain"}"""));
+                using var armed = JsonDocument.Parse(await benchmark.CommandAsync($$"""{"operation":"arm","scenario":"{{scenario}}"}"""));
                 Assert.Equal(JsonValueKind.Null, armed.RootElement.GetProperty("error").ValueKind);
                 window.TouchEnd(window.TouchBegin(point), point);
                 Assert.True(shell.Chat.ShowThinking);
@@ -60,7 +62,7 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                     Assert.True(measurement.InputToReadyMs < measurement.InputToConfirmationMs);
                     Assert.True(measurement.InputToConfirmationMs < measurement.InputToStreamMs);
                     Assert.True(measurement.InputToStreamMs < measurement.InputToReplyMs);
-                    Assert.True(shell.Chat.WindowStartMessageIndex > firstIndex + 2);
+                    Assert.True(shell.Chat.WindowStartMessageIndex > firstIndex + (scenario == "send-plain" ? 2 : 0));
                     Assert.Equal(MobileSmoothnessFixture.SentUserId, shell.Chat.Turns[^1].Items[0].Id);
                     Assert.Contains(measurement.Frames, frame => frame.BubbleBottom is not null);
                     Assert.InRange(Math.Abs(measurement.Frames[^1].TailError!.Value), 0, 1);
@@ -461,8 +463,115 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
         failure?.Throw();
     }
 
+    /// <summary>
+    /// What the driver does, with the same taps and keys: every one has to land on what it is named after, and count as
+    /// ready only once that is on screen.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealTapsAndKeysFinishEveryNavigationOnWhatItOpens(bool hostTimesInput)
+    {
+        using var session = HeadlessMobileSession.Start();
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            await using var shell = MobileSmoothnessFixture.CreateShell();
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 390, Height = 844, Content = view };
+            try
+            {
+                window.Show();
+                await shell.StartAsync();
+                Func<double> clock = () => System.Diagnostics.Stopwatch.GetTimestamp() * 1000d
+                    / System.Diagnostics.Stopwatch.Frequency;
+                using var benchmark = new MobileSmoothnessSession(view, hostTimesInput ? clock : null);
+                foreach (var scenario in hostTimesInput ? new[] { "nav-settings", "rapid-return" } : new[]
+                {
+                    "open-rich", "chat-back", "nav-jobs", "nav-customize", "nav-settings", "nav-chats", "settings-appearance",
+                    "settings-defaults", "settings-back", "rapid-return", "stream-back", "stream-settings", "type-plain"
+                })
+                {
+                    var prepare = benchmark.CommandAsync(JsonSerializer.Serialize(
+                        new SmoothnessRequest("prepare", scenario), SmoothnessJsonContext.Default.SmoothnessRequest));
+                    while (!prepare.IsCompleted)
+                        await Pump();
+                    var prepared = State(await prepare);
+                    Assert.True(prepared.Error is null, $"{scenario}: {prepared.Error}");
+                    await benchmark.CommandAsync(JsonSerializer.Serialize(
+                        new SmoothnessRequest("arm", scenario), SmoothnessJsonContext.Default.SmoothnessRequest));
+
+                    foreach (var letter in prepared.TextToType ?? "")
+                    {
+                        benchmark.ObserveHostKey(clock());
+                        window.KeyTextInput(letter.ToString());
+                    }
+                    if (prepared.TextToType is null)
+                    {
+                        Tap(prepared.Target!);
+                        if (prepared.SecondTarget is { } again)
+                        {
+                            await Pump();
+                            Tap(again);
+                        }
+                    }
+                    await benchmark.CommandAsync("""{"operation":"finish-input"}""");
+
+                    var state = prepared;
+                    var deadline = DateTime.UtcNow.AddSeconds(8);
+                    while (state.Measurement is not { Complete: true } && state.Error is null && DateTime.UtcNow < deadline)
+                    {
+                        await Pump();
+                        state = State(await benchmark.CommandAsync("""{"operation":"read"}"""));
+                    }
+                    Assert.True(state is { Error: null, Measurement: { Complete: true, Error: null } },
+                        $"{scenario}: {state.Error ?? state.Measurement?.Error ?? "did not finish"}");
+                    var measured = state.Measurement!;
+                    Assert.True(measured.InputToReadyMs is >= 0, scenario);
+                    Assert.True(measured is { VisualsBefore: > 0, VisualsAfter: > 0 }, scenario);
+                    Assert.Equal(scenario == "rapid-return", measured.SecondInputMs is not null);
+                    // A busy app hears of a tap late: what counts is when the finger landed.
+                    if (hostTimesInput)
+                        Assert.InRange(measured.InputDelayMs ?? -1, 40, 1000);
+                    Assert.Equal(prepared.TextToType?.Length ?? 0, measured.Typing.LastOrDefault()?.Length ?? 0);
+                }
+
+                static SmoothnessState State(string json) =>
+                    JsonSerializer.Deserialize(json, SmoothnessJsonContext.Default.SmoothnessState)!;
+
+                void Tap(SmoothnessTarget target)
+                {
+                    var at = new Point(target.X, target.Y);
+                    var finger = window.TouchBegin(at);
+                    if (hostTimesInput)
+                        benchmark.ObserveHostTouch(at.X, at.Y, pressed: true, clock() - 40);
+                    window.TouchEnd(finger, at);
+                    if (hostTimesInput)
+                        benchmark.ObserveHostTouch(at.X, at.Y, pressed: false, clock());
+                }
+
+                async Task Pump()
+                {
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Task.Delay(16);
+                }
+            }
+            catch (Exception error)
+            {
+                failure = ExceptionDispatchInfo.Capture(error);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
+    }
+
     [Fact]
-    public async Task PlaceSwitchesReuseRealizedRowsAndSectionPicker()
+    public async Task GoingBetweenPlacesRebuildsNeitherPlacesRows()
     {
         using var session = HeadlessMobileSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -487,7 +596,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 Assert.False(view.FindControl<Control>("SettingsPage")!.IsVisible);
 
                 var lib = view.FindControl<LibraryView>("LibraryPage")!;
-                Button[] RealizedEntryButtons() => [.. lib.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "LibraryEntryButton")];
+                Button[] ShownRows() => [.. lib.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "LibraryEntryButton" && b.IsEffectivelyVisible)];
+                int ShownSwitches() => lib.GetVisualDescendants().OfType<ToggleSwitch>().Count(t => t.IsEffectivelyVisible);
                 ListBoxItem[] RealizedSectionItems() => [.. lib.FindControl<ListBox>("SectionPicker")!.GetVisualDescendants().OfType<ListBoxItem>()];
 
                 void SwitchTo(MobilePlace place)
@@ -504,27 +614,25 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 Dispatcher.UIThread.RunJobs();
                 var sectionItems = RealizedSectionItems();
                 Assert.Equal(4, sectionItems.Length);
+                var skills = ShownRows();
+                Assert.InRange(skills.Length, 1, 20);
 
                 SwitchTo(MobilePlace.Jobs);
-                var jobButtons = RealizedEntryButtons();
-                Assert.InRange(jobButtons.Length, 1, 20);
-                Assert.Equal(jobButtons.Length, lib.GetVisualDescendants().OfType<ToggleSwitch>().Count(t => t.IsEffectivelyVisible));
-
-                SwitchTo(MobilePlace.Customize);
-                var skillButtons = RealizedEntryButtons();
-                Assert.Equal(0, lib.GetVisualDescendants().OfType<ToggleSwitch>().Count(t => t.IsEffectivelyVisible));
-                Assert.All(jobButtons.Take(Math.Min(jobButtons.Length, skillButtons.Length)), b => Assert.Contains(b, skillButtons));
+                var jobs = ShownRows();
+                Assert.InRange(jobs.Length, 1, 20);
 
                 for (var iteration = 0; iteration < 3; iteration++)
                 {
+                    SwitchTo(MobilePlace.Customize);
+                    Assert.Equal(sectionItems, RealizedSectionItems());
+                    Assert.Equal(skills, ShownRows());
+                    Assert.Equal(0, ShownSwitches());
                     SwitchTo(MobilePlace.Settings);
                     SwitchTo(MobilePlace.Chats);
                     SwitchTo(MobilePlace.Jobs);
-                    Assert.All(RealizedEntryButtons(), b => Assert.True(((LibraryEntryViewModel)b.DataContext!).IsJob));
-                    SwitchTo(MobilePlace.Customize);
-                    Assert.Equal(sectionItems, RealizedSectionItems());
-                    Assert.All(jobButtons.Take(Math.Min(jobButtons.Length, RealizedEntryButtons().Length)), b => Assert.Contains(b, RealizedEntryButtons()));
-                    Assert.Equal(0, lib.GetVisualDescendants().OfType<ToggleSwitch>().Count(t => t.IsEffectivelyVisible));
+                    Assert.Equal(jobs, ShownRows());
+                    Assert.All(jobs, row => Assert.True(((LibraryEntryViewModel)row.DataContext!).IsJob));
+                    Assert.Equal(jobs.Length, ShownSwitches());
                 }
             }
             catch (Exception error)

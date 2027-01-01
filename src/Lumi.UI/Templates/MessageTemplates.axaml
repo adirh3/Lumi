@@ -8,20 +8,21 @@
 
     <!-- ── Chips: a skill used, a chat linked, how a message asked to be worked on ── -->
     <DataTemplate DataType="ui:ISkillChip">
-      <Button x:Name="SkillChip" Classes="transcript-chip"
+      <Button x:Name="SkillChip" Theme="{StaticResource MessageChip}"
               Command="{Binding OpenCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
               ToolTip.Tip="{Binding Description}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Wand}" />
-          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-          <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}"
+          <sc:StrataLineIcon Theme="{StaticResource MessageChipIcon}" Data="{x:Static sc:StrataIcons.Wand}" />
+          <TextBlock Theme="{StaticResource StrataPlainText}" Text="{Binding Name}" VerticalAlignment="Center" />
+          <sc:StrataLineIcon Theme="{StaticResource OpenChevron}" Margin="6,0,0,0"
+                             Data="{x:Static sc:StrataIcons.ChevronRight}"
                              IsVisible="{Binding OpenCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
       </Button>
     </DataTemplate>
 
     <DataTemplate DataType="ui:IMessageSender">
-      <Button x:Name="MessageSender" Classes="message-sender"
+      <Button x:Name="MessageSender" Theme="{StaticResource MessageSender}"
               Command="{Binding OpenCommand}"
               IsEnabled="{Binding CanOpen}"
               ToolTip.Tip="{ui:Str OpenChat}"
@@ -30,15 +31,28 @@
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <ContentControl Content="{Binding Profile}" VerticalAlignment="Center"
                           IsVisible="{Binding Profile, Converter={x:Static ObjectConverters.IsNotNull}}" />
-          <Border Classes="message-sender-tile" IsVisible="{Binding Profile, Converter={x:Static ObjectConverters.IsNull}}">
-            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chats}" />
+          <Border Width="30" Height="30" CornerRadius="10" VerticalAlignment="Center"
+                  Background="{DynamicResource Brush.AccentSubtle}" BorderThickness="1"
+                  IsVisible="{Binding Profile, Converter={x:Static ObjectConverters.IsNull}}">
+            <Border.BorderBrush>
+              <SolidColorBrush Color="{DynamicResource Color.AccentDefault}" Opacity="0.28" />
+            </Border.BorderBrush>
+            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.8"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.AccentDefault}"
+                               Data="{x:Static sc:StrataIcons.Chats}" />
           </Border>
           <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-            <TextBlock Classes="message-sender-title" Text="{Binding Title}" />
-            <TextBlock Classes="message-sender-caption" Text="{Binding Caption}"
+            <TextBlock Text="{Binding Title}"
+                       FontSize="{DynamicResource Font.SizeMessageSender}" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+            <TextBlock Text="{Binding Caption}"
+                       FontSize="{DynamicResource Font.SizeMessageSenderCaption}"
+                       Foreground="{DynamicResource Brush.TextTertiary}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1"
                        IsVisible="{Binding Caption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
-          <sc:StrataLineIcon Grid.Column="2" Classes="message-sender-chevron"
+          <sc:StrataLineIcon Grid.Column="2" Theme="{StaticResource OpenChevron}" Width="12" Height="12"
                              Data="{x:Static sc:StrataIcons.ChevronRight}"
                              IsVisible="{Binding CanOpen}" />
         </Grid>
@@ -46,25 +60,32 @@
     </DataTemplate>
 
     <DataTemplate DataType="ui:IChatChip">
-      <Button x:Name="LinkedChatChip" Classes="transcript-chip"
+      <Button x:Name="LinkedChatChip" Theme="{StaticResource MessageChip}"
               Command="{Binding OpenCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
               ToolTip.Tip="{ui:Str OpenChat}">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Chat}" />
-          <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
+          <sc:StrataLineIcon Theme="{StaticResource MessageChipIcon}" Data="{x:Static sc:StrataIcons.Chat}" />
+          <TextBlock Theme="{StaticResource StrataPlainText}" Text="{Binding Title}" VerticalAlignment="Center"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="220" />
-          <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}"
+          <sc:StrataLineIcon Theme="{StaticResource OpenChevron}" Margin="6,0,0,0"
+                             Data="{x:Static sc:StrataIcons.ChevronRight}"
                              IsVisible="{Binding OpenCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
       </Button>
     </DataTemplate>
 
     <DataTemplate DataType="ui:IRunOptionChip">
-      <Border x:Name="RunOptionChip" Classes="transcript-chip-static">
+      <Border x:Name="RunOptionChip" Height="28" Padding="9,0,10,0" CornerRadius="16" HorizontalAlignment="Left"
+              Background="{DynamicResource Brush.GlassFill}"
+              BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <sc:StrataLineIcon Classes="chip-icon"
+          <sc:StrataLineIcon Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
+                             Margin="0,0,6,0" VerticalAlignment="Center"
+                             Foreground="{DynamicResource Brush.TextTertiary}"
                              Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
-          <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Label}" VerticalAlignment="Center"
+                     FontSize="{DynamicResource Font.SizeWorkMeta}"
+                     Foreground="{DynamicResource Brush.TextSecondary}" />
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -77,7 +98,7 @@
     <!-- ── A file someone attached or Lumi made. Each app adds what only it can do with one (its menu, dragging
          it out) in a style, and opens it when it is clicked. ── -->
     <DataTemplate DataType="ui:IFileChip">
-      <sc:StrataFileAttachment Classes="transcript-file"
+      <sc:StrataFileAttachment Classes="transcript-file" Theme="{StaticResource MessageFile}"
                                FileName="{Binding FileName}"
                                FileSize="{Binding FileSize}"
                                IconImage="{Binding IconImage}"
@@ -137,7 +158,7 @@
               <lc:OptionalPart IsWanted="{Binding HasAttachments}">
                 <ItemsControl ItemsSource="{Binding DisplayAttachments}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </lc:OptionalPart>
@@ -145,21 +166,21 @@
               <lc:OptionalPart IsWanted="{Binding HasReferencedChats}">
                 <ItemsControl ItemsSource="{Binding DisplayReferencedChats}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </lc:OptionalPart>
               <lc:OptionalPart IsWanted="{Binding HasSkills}">
                 <ItemsControl ItemsSource="{Binding DisplaySkills}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </lc:OptionalPart>
               <lc:OptionalPart IsWanted="{Binding HasRunOptions}">
                 <ItemsControl ItemsSource="{Binding DisplayRunOptions}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </lc:OptionalPart>
@@ -186,21 +207,28 @@
              "Send now" appears only while still steering, to force delivery without waiting for the tool. -->
         <lc:OptionalPart IsWanted="{Binding Source.HasSteerBadge}" HorizontalAlignment="Right">
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <Border x:Name="SteerBadge" Classes="steer-pill" VerticalAlignment="Center"
+            <Border x:Name="SteerBadge" Theme="{StaticResource SteerBadge}" VerticalAlignment="Center"
                     Classes.steering="{Binding Source.IsSteerInProgress}"
                     Classes.delivered="{Binding Source.IsSteerDelivered}"
                     Classes.failed="{Binding Source.IsSteerFailed}">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Ellipse Classes="steer-dot" Width="6" Height="6" VerticalAlignment="Center"
+                <Ellipse Theme="{StaticResource SteerDot}"
+                         Classes.steering="{Binding Source.IsSteerInProgress}"
+                         Classes.failed="{Binding Source.IsSteerFailed}"
                          IsVisible="{Binding Source.ShowSteerDot}" />
-                <Path Classes="steer-check" Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
+                <Path Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
+                      Stroke="{DynamicResource Brush.SuccessDefault}" StrokeThickness="1.7"
+                      StrokeLineCap="Round" StrokeJoin="Round"
                       IsVisible="{Binding Source.IsSteerDelivered}" Data="M1,4.4 L3.6,7 L8.5,1.4" />
-                <TextBlock Text="{Binding Source.SteerBadgeText}" VerticalAlignment="Center" />
+                <TextBlock Theme="{StaticResource StrataPlainText}" Text="{Binding Source.SteerBadgeText}"
+                           VerticalAlignment="Center" />
               </StackPanel>
             </Border>
-            <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
+            <Button x:Name="SteerSendNow" Theme="{StaticResource SteerSendNow}" VerticalAlignment="Center"
                     Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
-                    Content="{ui:Str Steer_SendNow}" ToolTip.Tip="{ui:Str Steer_SendNowTooltip}" />
+                    ToolTip.Tip="{ui:Str Steer_SendNowTooltip}">
+              <TextBlock Theme="{StaticResource StrataPlainText}" Text="{ui:Str Steer_SendNow}" />
+            </Button>
           </StackPanel>
         </lc:OptionalPart>
 
@@ -213,77 +241,74 @@
 
     <!-- What a message replies to. Clicking it jumps back to the answer. -->
     <DataTemplate DataType="ui:IReplyQuote">
-      <Button Name="ReplyQuote" Classes="subtle reply-quote"
+      <Button Name="ReplyQuote" Theme="{StaticResource ReplyQuote}"
               Command="{Binding OpenReplySourceCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
               ToolTip.Tip="{ui:Str Chat_ShowReplySource}"
               AutomationProperties.Name="{ui:Str Chat_ShowReplySource}">
-        <Panel>
-          <Border Classes="reply-quote-tint" />
-          <Grid ColumnDefinitions="3,*">
-            <Border Classes="reply-quote-bar" />
-            <StackPanel Grid.Column="1" Spacing="1" Margin="8,5,10,6">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <PathIcon Width="10" Height="10"
-                          VerticalAlignment="Center"
-                          Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}"
-                          Data="{x:Static sc:StrataChatMessage.ReplyIconGeometry}" />
-                <TextBlock Text="{Binding ReplyAuthor}"
-                           FontSize="{DynamicResource Font.SizeWorkSmall}"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource Brush.ChatUserBubbleText}" />
-              </StackPanel>
-              <TextBlock Text="{Binding ReplyPreview}"
-                         FontSize="{DynamicResource Font.SizeWorkLabel}"
-                         LineHeight="{DynamicResource Font.LineHeightMessageNote}"
-                         MaxLines="2"
-                         TextWrapping="Wrap"
-                         TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
-            </StackPanel>
-          </Grid>
-        </Panel>
+        <StackPanel Spacing="1" Margin="8,5,10,6">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <PathIcon Width="10" Height="10"
+                      VerticalAlignment="Center"
+                      Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}"
+                      Data="{x:Static sc:StrataChatMessage.ReplyIconGeometry}" />
+            <TextBlock Text="{Binding ReplyAuthor}"
+                       FontSize="{DynamicResource Font.SizeWorkSmall}"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.ChatUserBubbleText}" />
+          </StackPanel>
+          <TextBlock Text="{Binding ReplyPreview}"
+                     FontSize="{DynamicResource Font.SizeWorkLabel}"
+                     LineHeight="{DynamicResource Font.LineHeightMessageNote}"
+                     MaxLines="2"
+                     TextWrapping="Wrap"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+        </StackPanel>
       </Button>
     </DataTemplate>
 
     <!-- A comment a message was sent with: its excerpt and what was written about it. Clicking it shows the
          excerpt in the conversation. -->
     <DataTemplate DataType="ui:ISentComment">
-      <Button Name="ReplyQuote" Classes="subtle reply-quote"
+      <Button Name="ReplyQuote" Theme="{StaticResource ReplyQuote}"
               Command="{Binding OpenCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
               ToolTip.Tip="{ui:Str Chat_ShowReplySource}"
               AutomationProperties.Name="{ui:Str Chat_ShowReplySource}">
-        <Panel>
-          <Border Classes="reply-quote-tint" />
-          <Grid ColumnDefinitions="3,*">
-            <Border Classes="reply-quote-bar" />
-            <StackPanel Grid.Column="1" Spacing="2" Margin="8,5,10,6">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-                <sc:StrataLineIcon Classes="sent-comment-icon" Data="{x:Static sc:StrataIcons.ChatMessage}" />
-                <TextBlock Grid.Column="1"
-                           Text="{Binding QuotePreview, StringFormat='“{0}”'}"
-                           FontSize="{DynamicResource Font.SizeWorkMeta}"
-                           LineHeight="{DynamicResource Font.LineHeightMessageExcerpt}"
-                           MaxLines="2"
-                           TextWrapping="Wrap"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
-              </Grid>
-              <TextBlock Text="{Binding Text}"
-                         IsVisible="{Binding HasText}"
-                         FontSize="{DynamicResource Font.SizeWorkCardLabel}"
-                         LineHeight="{DynamicResource Font.LineHeightWork}"
-                         TextWrapping="Wrap"
-                         Foreground="{DynamicResource Brush.ChatUserBubbleText}" />
-            </StackPanel>
+        <StackPanel Spacing="2" Margin="8,5,10,6">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+            <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2"
+                               Margin="0,2,0,0" VerticalAlignment="Top"
+                               Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}"
+                               Data="{x:Static sc:StrataIcons.ChatMessage}" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding QuotePreview, StringFormat='“{0}”'}"
+                       FontSize="{DynamicResource Font.SizeWorkMeta}"
+                       LineHeight="{DynamicResource Font.LineHeightMessageExcerpt}"
+                       MaxLines="2"
+                       TextWrapping="Wrap"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
           </Grid>
-        </Panel>
+          <TextBlock Text="{Binding Text}"
+                     IsVisible="{Binding HasText}"
+                     FontSize="{DynamicResource Font.SizeWorkCardLabel}"
+                     LineHeight="{DynamicResource Font.LineHeightWork}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.ChatUserBubbleText}" />
+        </StackPanel>
       </Button>
     </DataTemplate>
 
-    <!-- ── An error, with a way to try again ── -->
+    <!-- ── An error, with a way to try again: a step's glass, and the danger colour only on its icon ── -->
     <DataTemplate DataType="ui:IErrorMessage">
-      <Border x:Name="TranscriptError" Classes="transcript-error" HorizontalAlignment="Left" MaxWidth="700">
+      <Border x:Name="TranscriptError" HorizontalAlignment="Left" MaxWidth="700" Margin="0,4"
+              MinHeight="{DynamicResource Size.MessageChip}"
+              Padding="{DynamicResource Padding.MessageNote}"
+              CornerRadius="{DynamicResource Radius.WorkChip}"
+              Background="{DynamicResource Brush.GlassFill}"
+              BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1"
+              BoxShadow="{DynamicResource Shadow.GlassChip}">
         <!-- A Grid, not a horizontal StackPanel, so the text's column has a width to wrap in. The icon sits on
              the first line's centre, so it stays with the text however long it wraps. -->
         <Grid ColumnDefinitions="Auto,*,Auto">
@@ -298,13 +323,14 @@
                      Foreground="{DynamicResource Brush.TextSecondary}" />
           <!-- A quiet accent action, like "Show diff": the card stays a single line. -->
           <lc:OptionalPart Grid.Column="2" IsWanted="{Binding ShowRetryButton}">
-            <Button x:Name="TranscriptAction" Classes="transcript-diff error-action"
-                    VerticalAlignment="Center"
+            <Button x:Name="TranscriptAction" Theme="{StaticResource WorkAction}"
+                    Margin="{DynamicResource Margin.MessageRetry}"
                     Command="{Binding RetryCommand}">
               <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                 <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
                                    Data="{x:Static sc:StrataIcons.Retry}" />
-                <TextBlock Text="{ui:Str Common_TryAgain}" VerticalAlignment="Center" />
+                <TextBlock Theme="{StaticResource StrataPlainText}" Text="{ui:Str Common_TryAgain}"
+                           VerticalAlignment="Center" />
               </StackPanel>
             </Button>
           </lc:OptionalPart>
@@ -314,7 +340,8 @@
 
     <!-- ── Where an answer came from: a line naming the sites, opening onto the pages ── -->
     <DataTemplate DataType="ui:AnswerSources">
-      <sc:StrataThink Label="{Binding Label}"
+      <sc:StrataThink Theme="{StaticResource WorkCard}"
+                      Label="{Binding Label}"
                       IsExpanded="{Binding IsExpanded}"
                       Icon="{x:Static sc:StrataIcons.Globe}"
                       Meta="{Binding Domains}">
@@ -324,20 +351,27 @@
       </sc:StrataThink>
     </DataTemplate>
     <DataTemplate DataType="ui:IAnswerSource">
-      <Button Name="TranscriptRow" Classes="transcript-row"
+      <Button Name="TranscriptRow" Theme="{StaticResource WorkRow}"
               Command="{Binding OpenCommand}"
               ToolTip.Tip="{Binding Url}">
         <StackPanel Spacing="3">
           <DockPanel>
-            <Border x:Name="SourceInitial" DockPanel.Dock="Left" Classes="source-initial"
+            <!-- The site's initial, like a favicon. -->
+            <Border x:Name="SourceInitial" DockPanel.Dock="Left"
+                    Width="{DynamicResource Size.MessageMark}" Height="{DynamicResource Size.MessageMark}"
+                    Margin="0,0,9,0" VerticalAlignment="Center" CornerRadius="5"
                     Background="{Binding AccentBrush}">
-              <TextBlock Text="{Binding InitialLetter}" />
+              <TextBlock Text="{Binding InitialLetter}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         FontSize="{DynamicResource Font.SizeMessageMark}" FontWeight="Bold"
+                         Foreground="#FFFFFFFF" />
             </Border>
-            <TextBlock DockPanel.Dock="Right" Classes="row-detail"
+            <TextBlock DockPanel.Dock="Right" Theme="{StaticResource WorkRowDetail}"
                        Margin="12,0,0,0" Text="{Binding Domain}" />
-            <TextBlock Classes="row-title" Text="{Binding Title}" />
+            <TextBlock Theme="{StaticResource StrataPlainText}" Text="{Binding Title}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
           </DockPanel>
-          <TextBlock Classes="row-detail" Text="{Binding Snippet}"
+          <TextBlock Theme="{StaticResource WorkRowDetail}" Text="{Binding Snippet}"
                      IsVisible="{Binding Snippet, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                      TextWrapping="Wrap" MaxLines="2" />
         </StackPanel>
@@ -346,7 +380,8 @@
 
     <!-- ── Something Lumi wants to do, where the work waits for the answer ── -->
     <DataTemplate DataType="ui:IApprovalCard">
-      <sc:StrataApprovalCard x:Name="ApprovalCard" Classes.text-details="{Binding !Request.HasDiff}"
+      <sc:StrataApprovalCard x:Name="ApprovalCard" Theme="{StaticResource ApprovalCard}"
+                             Classes.text-details="{Binding !Request.HasDiff}"
                              Icon="{Binding Request.IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
                              Title="{Binding Request.Title}"
                              StatusText="{Binding Request.StatusText}"
@@ -382,40 +417,52 @@
             <!-- Deny with a note: the agent reads it and changes course. -->
             <Grid Classes="approval-note" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6"
                   IsVisible="{Binding Request.IsFeedbackOpen}">
-              <TextBox x:Name="ApprovalFeedbackBox" Classes="approval-note-field"
+              <TextBox x:Name="ApprovalFeedbackBox" Classes="approval-note-field" Theme="{StaticResource ApprovalNote}"
                        Text="{Binding Request.Feedback}"
                        PlaceholderText="{ui:Str Approval_FeedbackPlaceholder}" />
-              <Button x:Name="ApprovalSendFeedbackButton" Classes="accent approval-answer approval-note-send"
+              <Button x:Name="ApprovalSendFeedbackButton" Grid.Column="1"
+                      Classes="accent approval-answer approval-note-send" Theme="{StaticResource ApprovalAnswer}"
                       Content="{ui:Str Approval_DenyAndSend}" Command="{Binding Request.SendFeedbackCommand}" />
-              <Button Classes="subtle approval-answer approval-note-cancel"
+              <Button Grid.Column="2"
+                      Classes="subtle approval-answer approval-note-cancel" Theme="{StaticResource ApprovalCancel}"
                       Content="{ui:Str Approval_Cancel}" Command="{Binding Request.CancelFeedbackCommand}" />
             </Grid>
+            <!-- What allows it from the start edge, wrapping as it needs, and Deny at the other end. -->
             <lc:AnswersPanel Classes="approval-answers" IsVisible="{Binding !Request.IsFeedbackOpen}">
               <!-- "Allow", or what allowing a sandbox escape does: run outside it, or retry with fewer limits. -->
-              <Button x:Name="ApprovalAllowButton" Classes="accent approval-answer approval-allow"
+              <Button x:Name="ApprovalAllowButton" Margin="0,0,6,4" Padding="{DynamicResource Padding.ApprovalAllow}"
+                      Classes="accent approval-answer" Theme="{StaticResource ApprovalAnswer}"
                       Content="{Binding Request.AllowLabel}" Command="{Binding Request.AllowOnceCommand}"
                       IsVisible="{Binding Request.ShowAllowOnce}" />
               <!-- A folder the sandbox may reach leads, since the request then runs inside it. -->
-              <Button x:Name="ApprovalAllowChatButton" Classes="approval-answer"
+              <Button x:Name="ApprovalAllowChatButton" Margin="0,0,6,4"
+                      Classes="approval-answer" Theme="{StaticResource ApprovalAnswer}"
                       Classes.accent="{Binding Request.IsSandboxGrant}"
                       Classes.subtle="{Binding !Request.IsSandboxGrant}"
                       Content="{ui:Str Approval_AllowChat}" Command="{Binding Request.AllowForChatCommand}"
                       IsVisible="{Binding Request.ShowAllowForChat}" />
-              <Button x:Name="ApprovalAllowProjectButton" Classes="subtle approval-answer"
+              <Button x:Name="ApprovalAllowProjectButton" Margin="0,0,6,4"
+                      Classes="subtle approval-answer" Theme="{StaticResource ApprovalAnswer}"
                       Content="{Binding Request.AllowForProjectShortLabel}" Command="{Binding Request.AllowForProjectCommand}"
                       IsVisible="{Binding Request.ShowAllowForProject}" />
-              <Button x:Name="ApprovalTurnOffSandboxButton" Classes="subtle approval-answer"
+              <Button x:Name="ApprovalTurnOffSandboxButton" Margin="0,0,6,4"
+                      Classes="subtle approval-answer" Theme="{StaticResource ApprovalAnswer}"
                       Content="{ui:Str Approval_SandboxTurnOff}" Command="{Binding Request.TurnOffSandboxCommand}"
                       IsVisible="{Binding Request.CanTurnOffSandbox}" />
               <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
-                <Button x:Name="ApprovalDenyButton" Classes="subtle approval-answer"
+                <Button x:Name="ApprovalDenyButton"
+                        Classes="subtle approval-answer" Theme="{StaticResource ApprovalAnswer}"
                         Content="{ui:Str Approval_Deny}" Command="{Binding Request.DenyCommand}" />
                 <Button x:Name="ApprovalExplainButton" Classes="subtle approval-explain"
+                        Width="{DynamicResource Size.ApprovalExplain}" Height="{DynamicResource Size.ApprovalExplainHeight}"
+                        MinHeight="0" Padding="0" CornerRadius="{DynamicResource Radius.ApprovalAnswer}"
                         Command="{Binding Request.OpenFeedbackCommand}"
                         ToolTip.Tip="{ui:Str Approval_DenyWithNote}"
                         ToolTip.Placement="Top"
                         AutomationProperties.Name="{ui:Str Approval_DenyWithNote}">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" StrokeThickness="1.8"
+                  <sc:StrataLineIcon Width="{DynamicResource Size.ApprovalExplainGlyph}"
+                                     Height="{DynamicResource Size.ApprovalExplainGlyph}"
+                                     Data="{x:Static sc:StrataIcons.Pencil}" StrokeThickness="1.8"
                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Button>
               </StackPanel>
@@ -431,11 +478,12 @@
 
     <!-- ── Lumi made or changed a plan ── -->
     <DataTemplate DataType="ui:IPlanCard">
-      <Button Classes="transcript-chip" Command="{Binding OpenCommand}" Margin="0,2">
+      <Button Theme="{StaticResource MessageChip}" Command="{Binding OpenCommand}" Margin="0,2">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Checklist}" />
-          <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" />
-          <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
+          <sc:StrataLineIcon Theme="{StaticResource MessageChipIcon}" Data="{x:Static sc:StrataIcons.Checklist}" />
+          <TextBlock Theme="{StaticResource StrataPlainText}" Text="{Binding StatusText}" VerticalAlignment="Center" />
+          <sc:StrataLineIcon Theme="{StaticResource OpenChevron}" Margin="6,0,0,0"
+                             Data="{x:Static sc:StrataIcons.ChevronRight}" />
         </StackPanel>
       </Button>
     </DataTemplate>
@@ -446,7 +494,7 @@
          row opens where the app has one. Keeping this to a single row means a fan-out of six agents costs six
          lines instead of six cards. -->
     <DataTemplate DataType="ui:IAgentRun">
-      <Button Classes="agent-row"
+      <Button Classes="agent-row" Theme="{StaticResource AgentRow}"
               Command="{Binding OpenRunCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
               IsHitTestVisible="{Binding OpenRunCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
               ToolTip.Tip="{ui:Str Subagent_OpenTranscriptTip}">
@@ -460,8 +508,15 @@
                            DurationMs="{Binding DurationMs}"
                            RunningSince="{Binding StartedAt}">
           <sc:StrataAgentRun.HeaderAction>
-            <sc:StrataLineIcon x:Name="AgentOpenIcon" Classes="agent-row-open" Data="{x:Static sc:StrataIcons.ChevronRight}"
-                               IsVisible="{Binding OpenRunCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <sc:StrataLineIcon x:Name="AgentOpenIcon" Theme="{StaticResource OpenChevron}"
+                               Data="{x:Static sc:StrataIcons.ChevronRight}"
+                               IsVisible="{Binding OpenRunCommand, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <sc:StrataLineIcon.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                </Transitions>
+              </sc:StrataLineIcon.Transitions>
+            </sc:StrataLineIcon>
           </sc:StrataAgentRun.HeaderAction>
         </sc:StrataAgentRun>
       </Button>
@@ -470,7 +525,7 @@
     <!-- Agents at work together: collapsible, like steps taken together. One header line while the batch is
          finished, opened by itself only while agents are still working so live work stays visible. -->
     <DataTemplate DataType="ui:IAgentGroup">
-      <sc:StrataThink Classes="agent-group"
+      <sc:StrataThink Theme="{StaticResource WorkCard}"
                       Label="{Binding HeaderLabel}"
                       Icon="{x:Static sc:StrataIcons.People}"
                       HasError="{Binding HasFailed}"
@@ -486,17 +541,41 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="ui:IAgentRun">
-                <Border x:Name="AgentClusterAvatar" Classes="agent-cluster-avatar"
+                <Border x:Name="AgentClusterAvatar"
+                        Width="{DynamicResource Size.WorkAgentMark}" Height="{DynamicResource Size.WorkAgentMark}"
+                        CornerRadius="6" BorderThickness="1.5" BorderBrush="{DynamicResource Brush.Surface1}"
                         ToolTip.Tip="{Binding DisplayName}"
                         Background="{Binding AccentIndex, Converter={x:Static conv:ChartBrushConverter.Instance}}">
-                  <TextBlock Text="{Binding Initial}" />
+                  <TextBlock Text="{Binding Initial}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                             FontSize="{DynamicResource Font.SizeWorkAgentMark}" FontWeight="Bold"
+                             Foreground="#FFFFFFFF" />
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </sc:StrataThink.HeaderExtra>
         <sc:StrataThink.Content>
-          <ItemsControl ItemsSource="{Binding Subagents}" />
+          <ItemsControl ItemsSource="{Binding Subagents}">
+            <!-- Rows of the card rather than chips on chips: they tint under the pointer. -->
+            <ItemsControl.Styles>
+              <Style Selector="Button.agent-row">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="MaxWidth" Value="Infinity" />
+                <Setter Property="CornerRadius" Value="9" />
+              </Style>
+              <Style Selector="sc|StrataAgentRun.inline /template/ Border#PART_Root">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BoxShadow" Value="none" />
+                <Setter Property="CornerRadius" Value="9" />
+              </Style>
+              <Style Selector="sc|StrataAgentRun.inline:pointerover /template/ Border#PART_Root">
+                <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+              </Style>
+            </ItemsControl.Styles>
+          </ItemsControl>
         </sc:StrataThink.Content>
       </sc:StrataThink>
     </DataTemplate>
@@ -509,95 +588,14 @@
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" MaxWidth="560" />
         </Grid.ColumnDefinitions>
-        <Border x:Name="JobWakeCard" Classes="job-wake"
-                Classes.scheduled="{Binding IsScheduled}"
-                Classes.script="{Binding IsScript}"
-                Classes.chat-event="{Binding IsChatEvent}"
-                Classes.failed="{Binding IsFailed}"
-                Classes.status-line="{Binding IsStatusLine}"
-                Classes.expanded="{Binding IsExpanded}"
-                AutomationProperties.Name="JobWakeCard">
-          <StackPanel>
-            <Button x:Name="JobWakeHeader"
-                    Classes="job-wake-header"
-                    Command="{Binding ToggleExpandedCommand}"
-                    AutomationProperties.Name="{Binding JobName}"
-                    AutomationProperties.HelpText="{Binding ReasonText}">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Classes="job-wake-tile">
-                  <sc:StrataLineIcon />
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                  <TextBlock Classes="job-wake-title" Text="{Binding JobName}" />
-                  <WrapPanel Classes="job-wake-meta">
-                    <TextBlock Classes="job-wake-reason" Text="{Binding ReasonText}" />
-                    <TextBlock Text="·" IsVisible="{Binding HasDuration}" />
-                    <TextBlock Text="{Binding DurationText}" IsVisible="{Binding HasDuration}" />
-                  </WrapPanel>
-                  <TextBlock Classes="job-wake-body"
-                             Text="{Binding BodyText}"
-                             IsVisible="{Binding HasBody}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
-                            VerticalAlignment="Top" Margin="12,2,0,0">
-                  <TextBlock Classes="job-wake-time" Text="{Binding TimestampText}"
-                             IsVisible="{Binding HasTimestamp}" />
-                  <sc:StrataLineIcon Classes="job-wake-chevron" Data="{x:Static sc:StrataIcons.ChevronDown}" />
-                </StackPanel>
-              </Grid>
-            </Button>
-
-            <!-- Opens and folds with the motion of a "worked for" row. -->
-            <lc:RevealPanel IsOpen="{Binding IsExpanded}"
-                            Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
-              <StackPanel>
-                <Border Classes="job-wake-divider" />
-                <StackPanel Classes="job-wake-details">
-                  <StackPanel Spacing="5" IsVisible="{Binding HasInstructions}">
-                    <TextBlock Classes="job-wake-label" Text="{ui:Str Jobs_FieldPrompt}" />
-                    <SelectableTextBlock Classes="job-wake-instructions" Text="{Binding Instructions}" />
-                  </StackPanel>
-                  <StackPanel Spacing="6" IsVisible="{Binding HasOutput}">
-                    <DockPanel>
-                      <TextBlock DockPanel.Dock="Right" Classes="job-wake-run"
-                                 Text="{Binding RunText}" IsVisible="{Binding HasRunText}" />
-                      <TextBlock Classes="job-wake-label" Text="{ui:Str Jobs_ResultOutput}" />
-                    </DockPanel>
-                    <Border x:Name="JobOutputWell" Classes="transcript-well">
-                      <lc:WorkScroller MaxHeight="{DynamicResource Size.WorkThoughtHeight}">
-                        <SelectableTextBlock Classes="job-wake-output" Text="{Binding DisplayOutput}" />
-                      </lc:WorkScroller>
-                    </Border>
-                  </StackPanel>
-                  <WrapPanel Classes="transcript-chips" IsVisible="{Binding HasActions}">
-                    <Button x:Name="JobWakeSourceChatButton"
-                            Classes="transcript-chip"
-                            Command="{Binding OpenSourceChatCommand}"
-                            IsVisible="{Binding CanOpenSourceChat}"
-                            AutomationProperties.Name="{ui:Str Jobs_OpenChat}">
-                      <StackPanel Orientation="Horizontal">
-                        <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Chat}" />
-                        <TextBlock Text="{Binding SourceChatTitle}" MaxWidth="240"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="JobWakeOpenJobButton"
-                            Classes="transcript-chip"
-                            Command="{Binding OpenJobCommand}"
-                            IsVisible="{Binding CanOpenJob}">
-                      <StackPanel Orientation="Horizontal">
-                        <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Clock}" />
-                        <TextBlock Text="{ui:Str JobWake_OpenJob}" VerticalAlignment="Center" />
-                        <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
-                      </StackPanel>
-                    </Button>
-                  </WrapPanel>
-                </StackPanel>
-              </StackPanel>
-            </lc:RevealPanel>
-          </StackPanel>
-        </Border>
+        <lc:JobWakeCard x:Name="JobWakeCard"
+                        Classes.scheduled="{Binding IsScheduled}"
+                        Classes.script="{Binding IsScript}"
+                        Classes.chat-event="{Binding IsChatEvent}"
+                        Classes.failed="{Binding IsFailed}"
+                        Classes.status-line="{Binding IsStatusLine}"
+                        Classes.expanded="{Binding IsExpanded}"
+                        AutomationProperties.Name="JobWakeCard" />
       </Grid>
     </DataTemplate>
 </DataTemplates>

@@ -28,14 +28,11 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi/Views/Management/ManagementStyles.axaml" />
     <!-- Projects wear their initial, like a workspace avatar. -->
-    <Style Selector="Border.mg-tile TextBlock.mg-initial">
+    <Style Selector="mgmt|Tile TextBlock.mg-initial">
       <Setter Property="FontSize" Value="17" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Mg.Hue}" />
     </Style>
-    <Style Selector="Border.mg-tile.lg TextBlock.mg-initial">
+    <Style Selector="mgmt|Tile.lg TextBlock.mg-initial">
       <Setter Property="FontSize" Value="30" />
     </Style>
     <Style Selector="Border.mg-setting-row">
@@ -59,14 +56,14 @@
     <!-- ══════════════════════════ OVERVIEW ══════════════════════════ -->
     <Panel x:Name="ProjectsOverview" Classes="mg-surface" IsVisible="{Binding !IsEditing}"
            mgmt:ManagementMotion.Entrance="True">
-      <Border Classes="mg-wash" />
+      <Border Theme="{StaticResource Mg.Wash}" />
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="32,30,32,40" Spacing="24">
 
           <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-            <Border Grid.RowSpan="2" Classes="mg-tile" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
-              <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Folder}" Width="22" Height="22" />
-            </Border>
+            <mgmt:Tile Grid.RowSpan="2" Width="48" Height="48" CornerRadius="14" Margin="0,0,16,0" VerticalAlignment="Top">
+              <PathIcon Data="{StaticResource Icon.Folder}" Width="22" Height="22" />
+            </mgmt:Tile>
             <DockPanel Grid.Column="1" MinHeight="48">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
                 <Button x:Name="ProjectsNewButton" Classes="mg-button accent" Command="{Binding NewProjectCommand}">
@@ -82,7 +79,7 @@
           </Grid>
 
           <DockPanel IsVisible="{Binding HasAnyProjects}">
-            <Border DockPanel.Dock="Right" Classes="mg-segmented" VerticalAlignment="Bottom">
+            <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" VerticalAlignment="Bottom">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button Classes="mg-segment" Classes.selected="{Binding IsSortedByName}"
                         Command="{Binding SortByNameCommand}" Content="{loc:Str Mg_SortName}" />
@@ -91,13 +88,13 @@
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding TotalCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Projects_StatTotal}" />
                 </StackPanel>
               </Border>
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding ChatsInProjectsText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Projects_StatChats}" />
@@ -106,7 +103,7 @@
             </StackPanel>
           </DockPanel>
 
-          <Border Classes="mg-chip hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
+          <mgmt:Chip Classes="hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.Search}" />
               <TextBlock Text="{Binding SearchQuery}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
@@ -115,7 +112,7 @@
                 <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
               </Button>
             </StackPanel>
-          </Border>
+          </mgmt:Chip>
 
           <ItemsControl x:Name="ProjectsGallery" ItemsSource="{Binding ProjectCards}" IsVisible="{Binding HasResults}">
             <ItemsControl.ItemsPanel>
@@ -126,10 +123,10 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ProjectCard">
                 <Button Classes="mg-card" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding Name}">
-                  <Border Classes="mg-card-frame">
+                  <Border Theme="{StaticResource Mg.CardFrame}">
                     <DockPanel>
                       <StackPanel DockPanel.Dock="Bottom">
-                        <Border Classes="mg-card-divider" />
+                        <Border Theme="{StaticResource Mg.CardDivider}" />
                         <DockPanel>
                           <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{Binding ActivityLabel}" Margin="10,0,0,0" />
                           <DockPanel>
@@ -146,9 +143,9 @@
                             <TextBlock Text="{loc:Str Projects_NewChat}" FontSize="12" />
                           </StackPanel>
                         </Button>
-                        <Border Classes="mg-tile">
+                        <mgmt:Tile>
                           <TextBlock Classes="mg-initial" Text="{Binding Initial}" />
-                        </Border>
+                        </mgmt:Tile>
                       </DockPanel>
                       <StackPanel Spacing="5" Margin="0,12,0,0">
                         <TextBlock Classes="mg-card-title" Text="{Binding Name}" />
@@ -174,9 +171,9 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding ShowEmptyState}" Spacing="12" Margin="0,48,0,0" HorizontalAlignment="Center">
-            <Border Classes="mg-empty-hero">
+            <mgmt:Tile Classes="hero">
               <PathIcon Data="{StaticResource Icon.Folder}" />
-            </Border>
+            </mgmt:Tile>
             <TextBlock Classes="mg-empty-title" Text="{loc:Str Projects_EmptyTitle}" Margin="0,6,0,0" />
             <TextBlock Classes="mg-empty-text" Text="{loc:Str Projects_EmptyText}" />
             <Button Classes="mg-button accent" HorizontalAlignment="Center" Margin="0,8,0,0" Command="{Binding NewProjectCommand}">
@@ -191,10 +188,11 @@
     </Panel>
 
     <!-- ══════════════════════════ DETAIL ══════════════════════════ -->
-    <Panel x:Name="ProjectDetail" Classes="mg-surface" IsVisible="{Binding IsEditing}"
-           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedProject}">
+    <controls:OptionalPart x:Name="ProjectDetail" Classes="mg-surface" IsWanted="{Binding IsEditing}"
+                           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedProject}">
+    <Panel>
       <DockPanel>
-        <Border DockPanel.Dock="Top" Classes="mg-topbar">
+        <Border DockPanel.Dock="Top" Theme="{StaticResource Mg.Topbar}">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding !IsNewProject}">
               <Button x:Name="ProjectNewChatButton" Classes="mg-button accent" Command="{Binding NewChatInProjectCommand}">
@@ -226,52 +224,52 @@
 
             <!-- Hero -->
             <DockPanel>
-              <Border DockPanel.Dock="Left" Classes="mg-tile lg" Margin="0,0,22,0">
+              <mgmt:Tile DockPanel.Dock="Left" Classes="lg" Margin="0,0,22,0">
                 <TextBlock Classes="mg-initial" Text="{Binding DetailInitial}" />
-              </Border>
+              </mgmt:Tile>
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBox x:Name="ProjectNameInput" Classes="mg-title-input" Classes.needs-name="{Binding !CanSave}" Text="{Binding EditName}"
                          PlaceholderText="{loc:Str Projects_NamePlaceholder}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0">
-                  <Border Name="ProjectCodingIndicator" Classes="mg-chip accent" IsVisible="{Binding IsCodingProject}"
-                          ToolTip.Tip="{loc:Str Project_CodingProjectDetected}">
+                  <mgmt:Chip Name="ProjectCodingIndicator" Classes="accent" IsVisible="{Binding IsCodingProject}"
+                             ToolTip.Tip="{loc:Str Project_CodingProjectDetected}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Terminal}" />
                       <TextBlock Text="{loc:Str Projects_Coding}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip hue" IsVisible="{Binding !IsNewProject}">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue" IsVisible="{Binding !IsNewProject}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Chat}" />
                       <TextBlock Text="{Binding ChatCountLabel}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding HasProjectChats}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding HasProjectChats}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Clock}" />
                       <TextBlock Text="{Binding LastActiveLabel}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding HasProjectMemories}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding HasProjectMemories}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Memory}" />
                       <TextBlock Text="{Binding ProjectMemoryLabel}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !IsNewProject}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !IsNewProject}">
                     <TextBlock Text="{Binding CreatedLabel}" />
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
               </StackPanel>
             </DockPanel>
 
             <!-- Working folder -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{StaticResource Icon.FolderOpen}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_Workspace}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_FolderCaption}" />
@@ -305,7 +303,7 @@
             </Border>
 
             <!-- Git workflow -->
-            <Border Name="ProjectGitWorkflowPanel" Classes="mg-section" IsVisible="{Binding IsGitProject}">
+            <Border Name="ProjectGitWorkflowPanel" Theme="{StaticResource Mg.Section}" IsVisible="{Binding IsGitProject}">
               <StackPanel Spacing="14">
                 <DockPanel>
                   <Border Name="ProjectDefaultBranchPill" DockPanel.Dock="Right" Classes="mg-branch-pill" MaxWidth="260">
@@ -320,16 +318,16 @@
                     </StackPanel>
                   </Border>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Branch}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Project_CodingWorkflow}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_GitCaption}" />
                     </StackPanel>
                   </DockPanel>
                 </DockPanel>
-                <Border Classes="mg-inset" Padding="0">
+                <Border Theme="{StaticResource Mg.Inset}" Padding="0">
                   <StackPanel>
                     <Border Classes="mg-setting-row">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -360,7 +358,7 @@
             </Border>
 
             <!-- Approvals: how much the project's chats may do on their own -->
-            <Border Name="ProjectApprovalsPanel" Classes="mg-section">
+            <Border Name="ProjectApprovalsPanel" Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
                   <Button Name="ProjectAddApprovalRuleButton" DockPanel.Dock="Right" Classes="mg-button" VerticalAlignment="Center"
@@ -371,16 +369,16 @@
                     </StackPanel>
                   </Button>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Shield}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_Approvals}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_ApprovalsCaption}" />
                     </StackPanel>
                   </DockPanel>
                 </DockPanel>
-                <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                   <ItemsControl Name="ProjectApprovalModeChoices" ItemsSource="{Binding ProjectApprovalChoices}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
@@ -405,7 +403,7 @@
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:ApprovalRuleRowViewModel">
-                      <Border Classes="mg-inset" Padding="12,8">
+                      <Border Theme="{StaticResource Mg.Inset}" Padding="12,8">
                         <DockPanel>
                           <Button DockPanel.Dock="Right" Classes="mg-icon-button subtle" Width="26" Height="26"
                                   Command="{Binding $parent[ItemsControl].((vm:ProjectsViewModel)DataContext).RemoveProjectApprovalRuleCommand}"
@@ -413,10 +411,10 @@
                                   AutomationProperties.Name="{loc:Str Permissions_RemoveRule}">
                             <PathIcon Data="{StaticResource Icon.Close}" Width="9" Height="9" />
                           </Button>
-                          <Border DockPanel.Dock="Left" Classes="approval-action" Classes.ask="{Binding IsAsk}"
-                                  Classes.never="{Binding IsNever}" Margin="0,0,10,0">
+                          <mgmt:Chip DockPanel.Dock="Left" Classes="approval-action" Classes.ask="{Binding IsAsk}"
+                                     Classes.never="{Binding IsNever}" Margin="0,0,10,0">
                             <TextBlock Text="{Binding ActionLabel}" />
-                          </Border>
+                          </mgmt:Chip>
                           <TextBlock Text="{Binding Description}" FontSize="13" VerticalAlignment="Center"
                                      Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
@@ -429,21 +427,21 @@
 
             <!-- Sandbox: what the commands the project's chats run can reach. Like approvals, the project
                  follows your default from Settings → Permissions or makes its own choice. -->
-            <Border Name="ProjectSandboxPanel" Classes="mg-section">
+            <Border Name="ProjectSandboxPanel" Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <sc:StrataLineIcon Width="14" Height="14" StrokeThickness="1.8"
                                        Data="{x:Static sc:StrataIcons.Cube}"
                                        Foreground="{DynamicResource Brush.TextSecondary}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_Sandbox}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_SandboxCaption}" TextWrapping="Wrap" />
                   </StackPanel>
                 </DockPanel>
-                <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
                   <ItemsControl Name="ProjectSandboxChoices" ItemsSource="{Binding SandboxChoices}"
                                 ItemTemplate="{StaticResource SandboxChoiceTemplate}"
                                 AutomationProperties.Name="{loc:Str Projects_Sandbox}">
@@ -457,19 +455,19 @@
                 <TextBlock Name="ProjectSandboxHint" Classes="mg-section-caption" Text="{Binding SandboxChoiceHint}" TextWrapping="Wrap" />
                 <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_SandboxNeedsFolder}" TextWrapping="Wrap"
                            IsVisible="{Binding ShowSandboxNeedsFolder}" />
-                <Border Name="ProjectSandboxUnavailable" Classes="mg-chip warning" HorizontalAlignment="Left"
-                        IsVisible="{Binding SandboxHost.HasUnavailableText}">
+                <mgmt:Chip Name="ProjectSandboxUnavailable" Classes="warning" HorizontalAlignment="Left"
+                           IsVisible="{Binding SandboxHost.HasUnavailableText}">
                   <TextBlock Text="{Binding SandboxHost.UnavailableText}" TextWrapping="Wrap" />
-                </Border>
+                </mgmt:Chip>
                 <StackPanel Name="ProjectSandboxDetails" Spacing="14" IsVisible="{Binding IsSandboxOn}">
-                  <Border Classes="mg-inset" Padding="0">
+                  <Border Theme="{StaticResource Mg.Inset}" Padding="0">
                     <Border Classes="mg-setting-row">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="2" VerticalAlignment="Center">
                           <TextBlock Classes="mg-setting-title" Text="{loc:Str Projects_SandboxInternet}" />
                           <TextBlock Classes="mg-section-caption" Text="{Binding SandboxInternetDescription}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <Border Grid.Column="1" Classes="mg-segmented" VerticalAlignment="Center">
+                        <Border Grid.Column="1" Theme="{StaticResource Mg.Segmented}" VerticalAlignment="Center">
                           <ItemsControl Name="ProjectSandboxInternetChoices" ItemsSource="{Binding SandboxInternetChoices}"
                                         ItemTemplate="{StaticResource SandboxChoiceTemplate}"
                                         AutomationProperties.Name="{loc:Str Projects_SandboxInternet}">
@@ -499,11 +497,11 @@
                   </DockPanel>
                   <StackPanel Spacing="6">
                     <!-- The folder a chat works in is always theirs to read and change. -->
-                    <Border Name="ProjectSandboxProjectFolder" Classes="mg-inset" Padding="12,9" IsVisible="{Binding HasWorkingDirectory}">
+                    <Border Name="ProjectSandboxProjectFolder" Theme="{StaticResource Mg.Inset}" Padding="12,9" IsVisible="{Binding HasWorkingDirectory}">
                       <DockPanel>
-                        <Border DockPanel.Dock="Right" Classes="mg-chip" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <mgmt:Chip DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0">
                           <TextBlock Text="{loc:Str Sandbox_ReadWrite}" />
-                        </Border>
+                        </mgmt:Chip>
                         <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.FolderOpen}" Width="14" Height="14"
                                   Foreground="{DynamicResource Brush.TextTertiary}" Margin="0,0,11,0" VerticalAlignment="Center" />
                         <StackPanel Spacing="1" VerticalAlignment="Center">
@@ -530,10 +528,10 @@
             </Border>
 
             <!-- Instructions -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Right" Classes="mg-segmented" Margin="12,0,0,0">
+                  <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" Margin="12,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                       <Button Classes="mg-segment" Classes.selected="{Binding IsPreviewingInstructions}" Command="{Binding ShowPreviewCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -550,9 +548,9 @@
                     </StackPanel>
                   </Border>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Document}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_Instructions}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_InstructionsCaption}" />
@@ -562,10 +560,10 @@
                 <Panel IsVisible="{Binding IsPreviewingInstructions}">
                   <StackPanel Spacing="10" IsVisible="{Binding HasInstructions}">
                     <Panel>
-                      <Border Classes="mg-inset" Padding="20,16" Classes.mg-clipped="{Binding IsPreviewClipped}">
+                      <Border Theme="{StaticResource Mg.Inset}" Padding="20,16" Classes.clipped="{Binding IsPreviewClipped}">
                         <sc:StrataMarkdown Markdown="{Binding PreviewInstructions}" IsInline="True" />
                       </Border>
-                      <Border Classes="mg-fade" IsVisible="{Binding IsPreviewClipped}" />
+                      <Border Theme="{StaticResource Mg.Fade}" IsVisible="{Binding IsPreviewClipped}" />
                     </Panel>
                     <Button Classes="subtle mg-text-button" HorizontalAlignment="Center" IsVisible="{Binding IsPreviewLong}"
                             Command="{Binding TogglePreviewExpandedCommand}">
@@ -577,7 +575,7 @@
                   </StackPanel>
                   <Button Classes="mg-pill-link" HorizontalAlignment="Stretch" IsVisible="{Binding !HasInstructions}"
                           Command="{Binding ShowEditorCommand}">
-                    <Border Classes="mg-empty-note">
+                    <Border Theme="{StaticResource Mg.EmptyNote}">
                       <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                         <PathIcon Data="{StaticResource Icon.Rename}" Width="12" Height="12"
                                   Foreground="{DynamicResource Brush.TextTertiary}" />
@@ -594,19 +592,19 @@
 
             <!-- Brief: what Lumi gathered from the project's chats and new chats start with. It's read and
                  corrected in Memories, so it has one editor. -->
-            <Border x:Name="ProjectBriefSection" Classes="mg-section" IsVisible="{Binding HasProjectBrief}">
+            <Border x:Name="ProjectBriefSection" Theme="{StaticResource Mg.Section}" IsVisible="{Binding HasProjectBrief}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                  <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                     <PathIcon Data="{StaticResource Icon.Memory}" />
-                  </Border>
+                  </mgmt:Tile>
                   <StackPanel Spacing="1">
                     <TextBlock Classes="mg-section-title" Text="{loc:Str Briefs_Chip}" />
                     <TextBlock Classes="mg-section-caption" Text="{loc:Str Projects_BriefCaption}" TextWrapping="Wrap" />
                   </StackPanel>
                 </DockPanel>
                 <Button x:Name="ProjectBriefButton" Classes="mg-row" Command="{Binding OpenBriefCommand}">
-                  <Border Classes="mg-row-frame">
+                  <Border Theme="{StaticResource Mg.RowFrame}">
                     <DockPanel>
                       <PathIcon DockPanel.Dock="Right" Classes="mg-row-chevron" Data="{StaticResource Icon.ChevronRight}" Margin="10,0,0,0" />
                       <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Margin="12,0,0,0" Text="{Binding ProjectBriefUpdatedLabel}" />
@@ -622,7 +620,7 @@
             </Border>
 
             <!-- Context folders -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
                   <Button Name="BrowseAdditionalFoldersButton" DockPanel.Dock="Right" Classes="mg-button" VerticalAlignment="Center"
@@ -633,9 +631,9 @@
                     </StackPanel>
                   </Button>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Layers}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_ContextFolders}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Project_AdditionalContextFoldersHint}" />
@@ -650,7 +648,7 @@
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:ContextFolderItem">
-                      <Border Classes="mg-inset" Padding="12,9">
+                      <Border Theme="{StaticResource Mg.Inset}" Padding="12,9">
                         <DockPanel>
                           <Button DockPanel.Dock="Right" Classes="mg-icon-button subtle" Width="26" Height="26"
                                   Command="{Binding RemoveCommand}" ToolTip.Tip="{loc:Str Projects_RemoveFromList}">
@@ -682,7 +680,7 @@
             </Border>
 
             <!-- Chats -->
-            <Border Classes="mg-section" IsVisible="{Binding !IsNewProject}">
+            <Border Theme="{StaticResource Mg.Section}" IsVisible="{Binding !IsNewProject}">
               <StackPanel Spacing="12">
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Classes="mg-button" VerticalAlignment="Center" Margin="12,0,0,0"
@@ -693,9 +691,9 @@
                     </StackPanel>
                   </Button>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Chat}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Projects_Chats}" />
                       <TextBlock Classes="mg-section-caption" Text="{Binding ChatCountLabel}" />
@@ -708,7 +706,7 @@
                       <Button Classes="mg-row"
                               Command="{Binding $parent[UserControl].((vm:ProjectsViewModel)DataContext).OpenChatCommand}"
                               CommandParameter="{Binding}">
-                        <Border Classes="mg-row-frame">
+                        <Border Theme="{StaticResource Mg.RowFrame}">
                           <DockPanel>
                             <PathIcon DockPanel.Dock="Right" Classes="mg-row-chevron" Data="{StaticResource Icon.ChevronRight}" Margin="10,0,0,0" />
                             <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Margin="12,0,0,0"
@@ -734,7 +732,7 @@
                 </ItemsControl>
                 <Button Classes="subtle mg-button" HorizontalAlignment="Left" IsVisible="{Binding HasMoreChats}"
                         Command="{Binding ToggleShowAllChatsCommand}" Content="{Binding ShowAllChatsText}" />
-                <Border Classes="mg-empty-note" IsVisible="{Binding !HasProjectChats}">
+                <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasProjectChats}">
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Empty_NoProjectChats}" />
                 </Border>
               </StackPanel>
@@ -743,11 +741,11 @@
         </ScrollViewer>
       </DockPanel>
 
-      <Border x:Name="ProjectSaveBar" Classes="mg-floatbar" IsVisible="{Binding ShowSaveBar}">
+      <Border x:Name="ProjectSaveBar" Theme="{StaticResource Mg.Floatbar}" IsVisible="{Binding ShowSaveBar}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <Ellipse DockPanel.Dock="Left" Classes="mg-dot" Fill="{DynamicResource Brush.AccentDefault}" Margin="0,0,9,0" />
-            <TextBlock DockPanel.Dock="Right" x:Name="ProjectSaveHint" Classes="mg-floatbar-hint" Text="Ctrl+S" Margin="9,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Classes="mg-floatbar-hint" Text="{x:Static mgmt:ManagementPage.SaveHint}" Margin="9,0,0,0" />
             <TextBlock Classes="mg-floatbar-text" Text="{Binding SaveBarText}" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -758,7 +756,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-floatbar danger" IsVisible="{Binding IsConfirmingDelete}">
+      <Border Theme="{StaticResource Mg.Floatbar}" Classes="danger" IsVisible="{Binding IsConfirmingDelete}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Trash}" Width="13" Height="13"
@@ -773,7 +771,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-saved-toast" IsVisible="{Binding ShowSavedToast}">
+      <Border Theme="{StaticResource Mg.SavedToast}" IsVisible="{Binding ShowSavedToast}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <PathIcon Data="{StaticResource Icon.Check}" Width="12" Height="12"
                     Foreground="{DynamicResource Brush.SuccessDefault}" />
@@ -782,5 +780,6 @@
         </StackPanel>
       </Border>
     </Panel>
+    </controls:OptionalPart>
   </Panel>
 </UserControl>

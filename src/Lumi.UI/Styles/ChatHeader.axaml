@@ -251,6 +251,22 @@
   <Style Selector="Button.header-seg#HeaderGitChangesButton">
     <Setter Property="Padding" Value="10,0,11,0" />
   </Style>
+  <Style Selector="Button#HeaderGitButton.refreshing sc|StrataLineIcon.git-icon">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.25" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
+    <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <!-- A narrow island keeps the title readable: the git pill keeps its branch and counts, shorter. Child
+       selectors keep these to the pill itself: its card is a logical descendant of the button too. -->
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > TextBlock.git-mode,
+                   Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > PathIcon.header-chevron">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > TextBlock.git-branch">
+    <Setter Property="MaxWidth" Value="96" />
+  </Style>
 
   <!-- Tools pill: the chat's browser, desktop and Workspace toggles on one piece of glass. -->
   <Style Selector="#ChatHeaderLayer Border.header-tools">

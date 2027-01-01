@@ -6,6 +6,7 @@
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:ctrl="using:Lumi.Views.Controls"
              xmlns:loc="using:Lumi.Localization"
+             xmlns:mgmt="using:Lumi.Views.Management"
              x:Class="Lumi.Views.Controls.EasyConnectDialogView"
              x:DataType="vm:EasyConnectViewModel"
              x:CompileBindings="True"
@@ -265,18 +266,18 @@
                   <DataTemplate x:DataType="vm:ProviderCard">
                     <Button x:Name="ProviderCard" Classes="mg-card" Command="{Binding OpenCommand}"
                             AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Billing}">
-                      <Border Classes="mg-card-frame" Padding="13,12">
+                      <Border Theme="{StaticResource Mg.CardFrame}" Padding="13,12">
                         <Grid ColumnDefinitions="Auto,*">
                           <ctrl:ProviderTile DataContext="{Binding Badge}" VerticalAlignment="Top" />
                           <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="3">
                             <DockPanel>
-                              <Border DockPanel.Dock="Right" Classes="mg-chip success" Padding="6,1,7,2" Margin="6,0,0,0"
-                                      IsVisible="{Binding IsConnected}">
+                              <mgmt:Chip DockPanel.Dock="Right" Classes="success" Padding="6,1,7,2" Margin="6,0,0,0"
+                                         IsVisible="{Binding IsConnected}">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                   <PathIcon Data="{StaticResource Ec.Check}" Width="9" Height="9" />
                                   <TextBlock Text="{loc:Str EasyConnect_Connected}" FontSize="10.5" />
                                 </StackPanel>
-                              </Border>
+                              </mgmt:Chip>
                               <TextBlock Classes="mg-card-title" Text="{Binding Name}" />
                             </DockPanel>
                             <TextBlock Classes="mg-card-text" Text="{Binding Description}" FontSize="12" LineHeight="17" />
@@ -315,9 +316,9 @@
           <TextBlock x:Name="ConnectProviderName" Classes="ec-name" Text="{Binding SelectedName}" />
           <TextBlock Classes="mg-section-caption" Text="{Binding SelectedDescription}" />
           <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,4,0,0">
-            <Border Classes="mg-chip" Padding="8,2,9,3">
+            <mgmt:Chip Padding="8,2,9,3">
               <TextBlock Text="{Binding SelectedBilling}" FontSize="11" />
-            </Border>
+            </mgmt:Chip>
             <Button Classes="mg-text-button" Command="{Binding OpenUsageCommand}" IsVisible="{Binding HasUsageLink}">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <TextBlock Text="{Binding UsageLinkText}" />
@@ -398,7 +399,7 @@
         </StackPanel>
 
         <!-- Waiting for the browser -->
-        <Border x:Name="WaitingForBrowser" Classes="mg-inset" Padding="16,14" IsVisible="{Binding IsWaitingForBrowser}">
+        <Border x:Name="WaitingForBrowser" Theme="{StaticResource Mg.Inset}" Padding="16,14" IsVisible="{Binding IsWaitingForBrowser}">
           <Grid ColumnDefinitions="Auto,*">
             <Border Classes="ec-progress-icon active" Margin="0,1,0,0" VerticalAlignment="Top">
               <Border Classes="ec-pulse" />
@@ -437,7 +438,7 @@
           </Grid>
         </StackPanel>
 
-        <Border Classes="mg-inset" Padding="12,10" IsVisible="{Binding IsFoundry}">
+        <Border Theme="{StaticResource Mg.Inset}" Padding="12,10" IsVisible="{Binding IsFoundry}">
           <StackPanel Spacing="8">
             <TextBlock Classes="ec-hint" Text="{Binding FoundryGuide}" />
             <Button Classes="mg-button" HorizontalAlignment="Left" Command="{Binding OpenKeyPageCommand}">
@@ -453,7 +454,7 @@
         <StackPanel Spacing="12" IsVisible="{Binding CanEditEndpoint}" IsEnabled="{Binding !IsWorking}">
           <StackPanel Spacing="6" IsVisible="{Binding IsCustom}">
             <TextBlock Classes="ec-label" Text="{loc:Str EasyConnect_ApiType}" />
-            <Border Classes="mg-segmented" HorizontalAlignment="Left">
+            <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button Classes="mg-segment" Classes.selected="{Binding IsOpenAiType}"
                         Command="{Binding SetProviderTypeCommand}" CommandParameter="openai" Content="{loc:Str EasyConnect_ApiOpenAi}" />
@@ -490,7 +491,7 @@
           </StackPanel>
           <StackPanel Spacing="6" IsVisible="{Binding ShowWireChoice}">
             <TextBlock Classes="ec-label" Text="{loc:Str EasyConnect_WireFormat}" />
-            <Border Classes="mg-segmented" HorizontalAlignment="Left">
+            <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button Classes="mg-segment" Classes.selected="{Binding IsCompletionsWire}"
                         Command="{Binding SetWireApiCommand}" CommandParameter="completions" Content="{loc:Str EasyConnect_WireCompletions}" />
@@ -581,7 +582,7 @@
 
         <StackPanel x:Name="FoundryModelWireFormat" Spacing="6" IsVisible="{Binding IsFoundry}">
           <TextBlock Classes="ec-label" Text="{loc:Str EasyConnect_WireFormat}" />
-          <Border Classes="mg-segmented" HorizontalAlignment="Left">
+          <Border Theme="{StaticResource Mg.Segmented}" HorizontalAlignment="Left">
             <StackPanel Orientation="Horizontal" Spacing="2">
               <Button x:Name="FoundryUseResponses" Classes="mg-segment" Classes.selected="{Binding IsResponsesWire}"
                       Command="{Binding SetWireApiCommand}" CommandParameter="responses" Content="{loc:Str EasyConnect_WireResponses}" />
@@ -613,7 +614,7 @@
                 <ToggleButton Classes="mg-pick" IsChecked="{Binding IsSelected}" Margin="0,0,4,6"
                               AutomationProperties.Name="{Binding Name}">
                   <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Classes="mg-check">
+                    <Border Theme="{StaticResource Mg.Check}">
                       <PathIcon Data="{StaticResource Ec.Check}" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="11,0,8,0" Spacing="1" VerticalAlignment="Center">
@@ -622,12 +623,12 @@
                                  FontFamily="{DynamicResource Font.FamilyMono}" FontSize="11" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                      <Border Classes="mg-chip success" Padding="7,1,8,2" IsVisible="{Binding IsFree}">
+                      <mgmt:Chip Classes="success" Padding="7,1,8,2" IsVisible="{Binding IsFree}">
                         <TextBlock Text="{loc:Str EasyConnect_FreeChip}" FontSize="10.5" />
-                      </Border>
-                      <Border Classes="mg-chip" Padding="7,1,8,2" IsVisible="{Binding HasContext}">
+                      </mgmt:Chip>
+                      <mgmt:Chip Padding="7,1,8,2" IsVisible="{Binding HasContext}">
                         <TextBlock Text="{Binding ContextLabel}" FontSize="10.5" />
-                      </Border>
+                      </mgmt:Chip>
                     </StackPanel>
                   </Grid>
                 </ToggleButton>
@@ -636,7 +637,7 @@
           </ItemsControl>
         </ScrollViewer>
 
-        <Border Classes="mg-empty-note" IsVisible="{Binding ShowNoModels}">
+        <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding ShowNoModels}">
           <StackPanel Spacing="3">
             <TextBlock Classes="ec-strong" Text="{loc:Str EasyConnect_NoModelsTitle}" />
             <TextBlock Classes="ec-hint" Text="{Binding EmptyModelsHint}" />
@@ -660,7 +661,7 @@
 
         <!-- Images: whether chats create images with this account, and with which model (on Foundry, which
              deployment). Opened for images, this is the whole step. -->
-        <Border x:Name="ConnectImages" Classes="mg-inset ec-images" IsVisible="{Binding ShowImageSection}">
+        <Border x:Name="ConnectImages" Theme="{StaticResource Mg.Inset}" Classes="ec-images" IsVisible="{Binding ShowImageSection}">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Border Classes="ec-images-tile">
@@ -685,7 +686,7 @@
                   <ToggleButton Classes="mg-pick" IsChecked="{Binding IsSelected}" Margin="0,0,0,6"
                                 AutomationProperties.Name="{Binding Id}">
                     <Grid ColumnDefinitions="Auto,*">
-                      <Border Classes="mg-check">
+                      <Border Theme="{StaticResource Mg.Check}">
                         <PathIcon Data="{StaticResource Ec.Check}" />
                       </Border>
                       <TextBlock Grid.Column="1" Classes="mg-pick-title" Margin="11,0,8,0" VerticalAlignment="Center"
@@ -713,7 +714,7 @@
         </Border>
 
         <StackPanel Spacing="12" IsVisible="{Binding ShowChatModels}">
-        <Border Classes="mg-card-divider" Margin="0,4" />
+        <Border Theme="{StaticResource Mg.CardDivider}" Margin="0,4" />
 
         <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowDefaultChoice}">
           <StackPanel Spacing="2" VerticalAlignment="Center">

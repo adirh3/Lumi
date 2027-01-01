@@ -10,8 +10,6 @@ public partial class McpServersView : UserControl
     public McpServersView()
     {
         InitializeComponent();
-        if (this.FindControl<TextBlock>("McpSaveHint") is { } hint)
-            hint.Text = ManagementPage.SaveHint;
         ManagementPage.ResetScrollOn(this, "McpDetailScroll", nameof(McpServersViewModel.SelectedServer));
     }
 

@@ -30,15 +30,6 @@
       <Setter Property="MaxContentHeight" Value="Infinity" />
     </Style>
 
-    <!-- A lone step's opened details, recessed like the chat's (the chat's styles are not in scope here). -->
-    <Style Selector="Border#RunDetailsWell.run-well">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="12,10,12,11" />
-    </Style>
-
     <!-- The run transcript is read-only: no copy/edit/retry affordances on any bubble. -->
     <Style Selector="sc|StrataChatMessage /template/ Border#PART_ActionLayer">
       <Setter Property="IsVisible" Value="False" />
@@ -313,19 +304,19 @@
                       IsActive="{Binding IsActive}"
                       HorizontalAlignment="Left">
         <sc:StrataThink.HeaderExtra>
-          <Button x:Name="TranscriptAction" Classes="transcript-diff" Command="{Binding ShowDiffCommand}"
+          <Button x:Name="TranscriptAction" Theme="{StaticResource WorkAction}" Command="{Binding ShowDiffCommand}"
                   IsVisible="{Binding HasDiff}" Margin="4,-3,0,-3">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
                                  Data="{x:Static sc:StrataIcons.Diff}" />
-              <TextBlock Text="{loc:Str ShowDiff}" VerticalAlignment="Center" />
+              <TextBlock Theme="{StaticResource StrataPlainText}" Text="{loc:Str ShowDiff}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
         </sc:StrataThink.HeaderExtra>
         <sc:StrataThink.Content>
           <StackPanel Spacing="8" Margin="7,0,7,4">
             <!-- What the step was given, as fields, and what it reported -->
-            <Border x:Name="RunDetailsWell" Classes="run-well" IsVisible="{Binding HasDetails}">
+            <Border x:Name="RunDetailsWell" Theme="{StaticResource WorkWell}" IsVisible="{Binding HasDetails}">
               <sc:StrataToolDetails Parameters="{Binding InputParameters}"
                                     Result="{Binding ResultText}"
                                     IsFailed="{Binding HasError}" />

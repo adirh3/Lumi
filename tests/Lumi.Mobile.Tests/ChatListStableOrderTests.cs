@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using Xunit;
@@ -74,6 +75,59 @@ public sealed class ChatListStableOrderTests
         page.RemovedChatIds = [a.Id];
         list.ApplyLive(page);
         Assert.Equal(["B", "D", "E"], Rows(list).Select(row => row.Title));
+    }
+
+    /// <summary>
+    /// The list builds a row again when it moves, so a row that leaves may not move the ones below it. The chat list
+    /// shows each section's rows, and the search page the group's chats, so both are watched.
+    /// </summary>
+    [Fact]
+    public void ARowOrAHeadingThatLeavesMovesNothingElse()
+    {
+        var (a, b, c, d, e) = (Row("A", -1), Row("B", -2), Row("C", -3), Row("D", -1440), Row("E", -1441));
+        var (b1, b2, b3) = (Row("B1", -4), Row("B2", -5), Row("B3", -6));
+        b1.ParentChatId = b2.ParentChatId = b3.ParentChatId = b.Id;
+        using var list = new ChatListViewModel(new PageSink());
+        list.Apply(Page(Group("Today", a, b, b1, b2, b3, c), Group("Yesterday", d, e)));
+        var changes = new List<string>();
+        Watch("heading", list.Groups);
+        foreach (var group in list.Groups)
+        {
+            Watch("chat", group.Chats);
+            Watch("section", group.Sections);
+            foreach (var section in group.Sections)
+                Watch("row", section.Rows);
+        }
+
+        list.ApplyLive(Patch(Group("Today", a, c)));
+        Assert.Empty(changes);
+
+        Remove(a.Id);
+        Assert.Equal(["B B1 B2 B3 C", "D E"], Shown());
+        Assert.Equal(["chat Remove", "row Remove"], changes);
+
+        changes.Clear();
+        Remove(b1.Id);
+        Assert.Equal(["B B2 B3 C", "D E"], Shown());
+        Assert.Equal(["chat Remove", "row Remove"], changes);
+
+        changes.Clear();
+        Remove(b.Id, b2.Id, b3.Id, c.Id);
+        Assert.Equal(["Yesterday"], list.Groups.Select(group => group.Label));
+        Assert.Equal(["heading Remove"], changes);
+
+        void Watch(string what, INotifyCollectionChanged collection) =>
+            collection.CollectionChanged += (_, change) => changes.Add($"{what} {change.Action}");
+
+        IEnumerable<string> Shown() => list.Groups.Select(group =>
+            string.Join(' ', group.Sections.SelectMany(section => section.Rows).Select(row => row.Title)));
+
+        void Remove(params Guid[] ids)
+        {
+            var page = Patch();
+            page.RemovedChatIds = [.. ids];
+            list.ApplyLive(page);
+        }
     }
 
     [Fact]

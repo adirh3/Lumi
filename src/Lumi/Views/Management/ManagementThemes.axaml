@@ -1,0 +1,241 @@
+<!--
+  The surfaces of the management pages, as themes: a border wears one with Theme="{StaticResource Mg.Section}" and
+  no other border knows about it. As a class (Border.mg-section) each rule would be tried on every border of the
+  page, also inside its buttons and switches, and be kept by all of them.
+  Chips and tiles are types of their own (ManagementControls.cs), since what they hold is styled too.
+
+  Here is how a surface looks by itself. How it answers to the control around it (a card under the pointer), and the
+  text and icons on it, are in ManagementStyles.axaml, which also has the colors (Mg.*).
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:mgmt="using:Lumi.Views.Management"
+                    xmlns:sa="using:StrataTheme.Animation">
+
+  <!-- ══════════════════════════ Tiles and chips ══════════════════════════ -->
+  <ControlTheme x:Key="{x:Type mgmt:Tile}" TargetType="mgmt:Tile">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Background" Value="{DynamicResource Mg.TileBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.TileBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+
+    <Style Selector="^.sm">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+    <Style Selector="^.lg">
+      <Setter Property="Width" Value="72" />
+      <Setter Property="Height" Value="72" />
+      <Setter Property="CornerRadius" Value="20" />
+    </Style>
+    <Style Selector="^.section">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="^.create">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="^.hero">
+      <Setter Property="Width" Value="76" />
+      <Setter Property="Height" Value="76" />
+      <Setter Property="CornerRadius" Value="22" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type mgmt:Chip}" TargetType="mgmt:Chip">
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="Background" Value="{DynamicResource Mg.TileBackground}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="9,3,10,4" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+
+    <Style Selector="^.accent">
+      <Setter Property="Background" Value="{DynamicResource Mg.SelectedBackground}" />
+    </Style>
+    <Style Selector="^.success">
+      <Setter Property="Background" Value="{DynamicResource Mg.SuccessBackground}" />
+    </Style>
+    <Style Selector="^.warning">
+      <Setter Property="Background" Value="{DynamicResource Mg.WarningBackground}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Overview ══════════════════════════ -->
+  <ControlTheme x:Key="Mg.Wash" TargetType="Border">
+    <Setter Property="Height" Value="200" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Mg.HueWash}" />
+  </ControlTheme>
+  <!-- Quiet figures rather than boxed tiles: a number with its label, side by side. -->
+  <ControlTheme x:Key="Mg.Stat" TargetType="Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0,0,22,0" />
+  </ControlTheme>
+  <ControlTheme x:Key="Mg.Segmented" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.SegmentTrack}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </ControlTheme>
+  <!-- The frame in a card's button (mg-card). -->
+  <ControlTheme x:Key="Mg.CardFrame" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.CardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16,15,16,14" />
+    <Setter Property="RenderTransform" Value="translateY(0)" />
+    <Setter Property="BoxShadow" Value="0 1 2 0 #08000000" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="Mg.CardDivider" TargetType="Border">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource Mg.Divider}" />
+    <Setter Property="Margin" Value="0,12,0,10" />
+  </ControlTheme>
+  <!-- The frame in a list row's button (mg-row). -->
+  <ControlTheme x:Key="Mg.RowFrame" TargetType="Border">
+    <Setter Property="Padding" Value="10,9" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Detail pages ══════════════════════════ -->
+  <ControlTheme x:Key="Mg.Topbar" TargetType="Border">
+    <Setter Property="Padding" Value="20,12,20,12" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.Divider}" />
+  </ControlTheme>
+  <ControlTheme x:Key="Mg.Section" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.SectionBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="20,16,20,20" />
+  </ControlTheme>
+  <!-- Long rendered previews start folded (clipped), with a fade into the inset (Mg.Fade), so the sections below
+       them stay in reach. -->
+  <ControlTheme x:Key="Mg.Inset" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.CodeBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14,12" />
+    <Style Selector="^.clipped">
+      <Setter Property="MaxHeight" Value="340" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+  </ControlTheme>
+  <ControlTheme x:Key="Mg.Fade" TargetType="Border">
+    <Setter Property="Height" Value="96" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="1,0,1,1" />
+    <Setter Property="CornerRadius" Value="0,0,11,11" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Mg.InsetFade}" />
+  </ControlTheme>
+  <ControlTheme x:Key="Mg.EmptyNote" TargetType="Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="16,14" />
+  </ControlTheme>
+  <!-- The round check on a tile to pick (mg-pick), which fills it in when it is on. -->
+  <ControlTheme x:Key="Mg.Check" TargetType="Border">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Floating save / confirm bar ══════════════════════════ -->
+  <ControlTheme x:Key="Mg.Floatbar" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.FloatBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16,8,8,8" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="24,0,24,22" />
+    <Setter Property="BoxShadow" Value="0 18 44 -10 #73000000, 0 2 6 0 #1F000000" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(14px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.3" Easing="0.2,0 0,1" />
+      </Transitions>
+    </Setter>
+    <Style Selector="^[IsVisible=True]">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="translateY(0)" />
+    </Style>
+    <Style Selector="^.danger">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+  </ControlTheme>
+  <!-- "Saved" confirmation that briefly replaces the bar. -->
+  <ControlTheme x:Key="Mg.SavedToast" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Mg.FloatBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="Padding" Value="12,7,14,7" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="24,0,24,26" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="BoxShadow" Value="0 12 30 -10 #59000000" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(10px) scale(0.96)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.2" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.32" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+    <Style Selector="^[IsVisible=True]">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="RenderTransform" Value="translateY(0) scale(1)" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

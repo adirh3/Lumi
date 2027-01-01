@@ -37,9 +37,7 @@
 
   <Style Selector="sc|StrataMermaid /template/ Button,
                    sc|StrataChart /template/ Button,
-                   :is(sc|StrataMarkdown) Button.strata-md-image-expand,
-                   Grid#MarkdownImageViewer Button.strata-md-image-viewer-close,
-                   Grid#MarkdownImageViewer Button.strata-md-image-viewer-action">
+                   :is(sc|StrataMarkdown) Button.strata-md-image-expand">
     <Setter Property="MinWidth" Value="48" />
     <Setter Property="MinHeight" Value="48" />
   </Style>
@@ -60,11 +58,10 @@
   <Style Selector=":is(sc|StrataMarkdown) :is(Border).strata-md-table-tools,
                    Grid#MarkdownTableViewer :is(Border).strata-md-table-tools">
     <Setter Property="Margin" Value="0,8,0,4" />
+    <Setter Property="Padding" Value="3,1" />
   </Style>
   <Style Selector="sc|StrataMermaid /template/ StackPanel.mermaid-row,
-                   sc|StrataChart /template/ StackPanel.chart-row,
-                   :is(sc|StrataMarkdown) StackPanel.strata-md-table-tool-row,
-                   Grid#MarkdownTableViewer StackPanel.strata-md-table-tool-row">
+                   sc|StrataChart /template/ StackPanel.chart-row">
     <Setter Property="Margin" Value="3,1" />
   </Style>
   <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool,
@@ -84,6 +81,10 @@
                    :is(sc|StrataMarkdown) Button.strata-md-table-tool /template/ Border#PART_Surface,
                    Grid#MarkdownTableViewer Button.strata-md-table-tool /template/ Border#PART_Surface">
     <Setter Property="Margin" Value="0,7" />
+  </Style>
+  <!-- The chosen view's capsule lies behind its button, in the height the button takes in the row: 38. -->
+  <Style Selector="sc|StrataChart /template/ Border.chart-capsule">
+    <Setter Property="Margin" Value="0,2" />
   </Style>
   <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool sc|StrataLineIcon,
                    sc|StrataChart /template/ Button.chart-tool sc|StrataLineIcon,

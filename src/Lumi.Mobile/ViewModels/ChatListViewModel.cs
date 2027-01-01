@@ -1092,7 +1092,11 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             _realizedChats.Remove(id);
 
         // Rebuilding in place (rather than clearing) keeps scroll position stable while typing and
-        // preserves row instances across server updates.
+        // preserves row instances across server updates. What left goes first. Otherwise everything below it
+        // moves up one by one, and the list builds each row it moves again.
+        for (var i = Groups.Count - 1; i >= 0; i--)
+            if (!projected.Exists(group => group.Label == Groups[i].Label))
+                Groups.RemoveAt(i);
         for (var i = 0; i < projected.Count; i++)
         {
             var (label, chats) = projected[i];
@@ -1103,7 +1107,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             else if (!ReferenceEquals(Groups[i], existingGroup))
                 Groups.Move(Groups.IndexOf(existingGroup), i);
 
+            // The search page lists these rows. The chat list shows the sections below, which follow in the same way.
             var target = Groups[i].Chats;
+            if (!target.Select(row => row.Id).SequenceEqual(chats.Select(chat => chat.Id)))
+            {
+                var shown = chats.Select(chat => chat.Id).ToHashSet();
+                for (var j = target.Count - 1; j >= 0; j--)
+                    if (!shown.Contains(target[j].Id))
+                        target.RemoveAt(j);
+            }
             for (var j = 0; j < chats.Count; j++)
             {
                 var sourceChat = chats[j];

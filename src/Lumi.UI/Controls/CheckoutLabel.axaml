@@ -5,11 +5,12 @@
       x:Class="Lumi.Views.Controls.CheckoutLabel"
       x:DataType="ui:ICheckout"
       ColumnDefinitions="Auto,*,Auto,Auto">
-  <Border Classes="git-tile">
-    <sc:StrataLineIcon Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
+  <Border Theme="{StaticResource CheckoutTile}">
+    <sc:StrataLineIcon Theme="{StaticResource CheckoutIcon}" Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
   </Border>
-  <TextBlock Grid.Column="1" Classes="git-branch" Margin="8,0,0,0" Text="{Binding GitBranchLabel}" />
-  <TextBlock Grid.Column="2" Classes="git-mode" Margin="5,0,0,0"
+  <TextBlock Grid.Column="1" Theme="{StaticResource CheckoutBranch}" Classes="git-branch" Margin="8,0,0,0"
+             Text="{Binding GitBranchLabel}" />
+  <TextBlock Grid.Column="2" Theme="{StaticResource CheckoutMode}" Classes="git-mode" Margin="5,0,0,0"
              Text="{Binding GitCheckoutModeLabel, StringFormat='· {0}'}" />
   <PathIcon Grid.Column="3" Classes="header-chevron"
             Data="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />

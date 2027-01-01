@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using Lumi.Mobile.Appearance;
 
@@ -46,6 +48,132 @@ public sealed class AccentSwatch : Control
 
         var radius = Math.Min(Bounds.Width, Bounds.Height) / 2;
         context.DrawEllipse(_brush, null, new Rect(Bounds.Size).Center, radius, radius);
+    }
+}
+
+/// <summary>The look a <see cref="ThemePicture"/> shows.</summary>
+public enum ThemePictureLook
+{
+    /// <summary>The light chat, with the dark one cut across it on the diagonal.</summary>
+    System,
+    Light,
+    Dark
+}
+
+/// <summary>
+/// A chat in miniature for a theme's tile: each look in its own colours, whatever look the phone is in now,
+/// with your message and the send button in the accent chosen.
+/// </summary>
+public sealed class ThemePicture : Control
+{
+    public static readonly StyledProperty<ThemePictureLook> LookProperty =
+        AvaloniaProperty.Register<ThemePicture, ThemePictureLook>(nameof(Look));
+
+    public static readonly StyledProperty<IBrush?> MessageBrushProperty =
+        AvaloniaProperty.Register<ThemePicture, IBrush?>(nameof(MessageBrush));
+
+    public static readonly StyledProperty<IBrush?> SendBrushProperty =
+        AvaloniaProperty.Register<ThemePicture, IBrush?>(nameof(SendBrush));
+
+    private static readonly Tones LightTones = new("#F5F5F7", "#FFFFFF", "#E0E0E6", "#C9C9D1", "#DEDEE4");
+    private static readonly Tones DarkTones = new("#18181B", "#242428", "#34343A", "#3A3A42", "#2A2A30");
+
+    private static readonly IBrush LowerHalf = new LinearGradientBrush
+    {
+        StartPoint = RelativePoint.TopLeft,
+        EndPoint = RelativePoint.BottomRight,
+        GradientStops = { new GradientStop(Colors.Transparent, 0.5), new GradientStop(Colors.Black, 0.5) }
+    }.ToImmutable();
+
+    static ThemePicture() => AffectsRender<ThemePicture>(LookProperty, MessageBrushProperty, SendBrushProperty);
+
+    public ThemePictureLook Look
+    {
+        get => GetValue(LookProperty);
+        set => SetValue(LookProperty, value);
+    }
+
+    public IBrush? MessageBrush
+    {
+        get => GetValue(MessageBrushProperty);
+        set => SetValue(MessageBrushProperty, value);
+    }
+
+    public IBrush? SendBrush
+    {
+        get => GetValue(SendBrushProperty);
+        set => SetValue(SendBrushProperty, value);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0)
+            return;
+
+        switch (Look)
+        {
+            case ThemePictureLook.Light:
+                DrawChat(context, LightTones);
+                break;
+            case ThemePictureLook.Dark:
+                DrawChat(context, DarkTones);
+                break;
+            default:
+                DrawChat(context, LightTones);
+                using (context.PushOpacityMask(LowerHalf, new Rect(Bounds.Size)))
+                    DrawChat(context, DarkTones);
+                break;
+        }
+    }
+
+    private void DrawChat(DrawingContext context, Tones tones)
+    {
+        // On whole pixels, as laid-out parts would be: a hairline between two pixels blurs into both.
+        var scale = LayoutHelper.GetLayoutScale(this);
+        double At(double position) => LayoutHelper.RoundLayoutValue(position, scale);
+        double Long(double length) => LayoutHelper.RoundLayoutValueUp(length, scale);
+        var (width, height) = Bounds.Size;
+        var hairline = At(1);
+        var rim = new ImmutablePen(tones.Rim, hairline);
+        void Draw(IBrush? fill, Rect box, double radius) => context.DrawRectangle(fill, null, new RoundedRect(box, radius));
+        void DrawChrome(Rect box, double radius) =>
+            context.DrawRectangle(tones.Chrome, rim, new RoundedRect(box.Deflate(hairline / 2), radius));
+
+        context.FillRectangle(tones.Canvas, new Rect(Bounds.Size));
+        DrawChrome(new Rect(At((width - Long(34)) / 2), At(9), Long(34), Long(9)), 4.5);
+
+        // Your message at the far side, with Lumi's answer beneath it.
+        var side = At(10);
+        var top = At(26);
+        using (context.PushOpacity(0.85))
+            Draw(MessageBrush, new Rect(width - side - Long(38), top, Long(38), Long(11)), 5.5);
+        var line = Long(11) + 6;
+        Draw(tones.Line, new Rect(side, top + At(line), Long(54), Long(5)), 2.5);
+        line += Long(5) + 6;
+        Draw(tones.FaintLine, new Rect(side, top + At(line), Long(36), Long(5)), 2.5);
+
+        // The composer, with its send button.
+        var edge = At(8);
+        var composer = new Rect(edge, height - edge - Long(16), width - 2 * edge, Long(16));
+        DrawChrome(composer, 8);
+        var send = Long(10);
+        Draw(SendBrush, new Rect(
+            composer.Right - hairline - At(2) - send, composer.Y + At((composer.Height - send) / 2), send, send), 5);
+    }
+
+    private sealed class Tones(string canvas, string chrome, string rim, string line, string faintLine)
+    {
+        public IImmutableSolidColorBrush Canvas { get; } = Brush(canvas);
+
+        public IImmutableSolidColorBrush Chrome { get; } = Brush(chrome);
+
+        public IImmutableSolidColorBrush Rim { get; } = Brush(rim);
+
+        public IImmutableSolidColorBrush Line { get; } = Brush(line);
+
+        public IImmutableSolidColorBrush FaintLine { get; } = Brush(faintLine);
+
+        private static ImmutableSolidColorBrush Brush(string color) => new(Color.Parse(color));
     }
 }
 

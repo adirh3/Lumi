@@ -332,6 +332,15 @@ public partial class BackgroundJobsViewModel : ObservableObject
 
     private void ReconcileJobs(BackgroundJob[] items)
     {
+        // What left goes first. Otherwise every job below it moves up one by one, and the list builds each row it
+        // moves again.
+        for (var index = Jobs.Count - 1; index >= 0; index--)
+        {
+            var shown = Jobs[index].Id;
+            if (!items.Any(item => item.Id == shown))
+                Jobs.RemoveAt(index);
+        }
+
         for (var targetIndex = 0; targetIndex < items.Length; targetIndex++)
         {
             var target = items[targetIndex];

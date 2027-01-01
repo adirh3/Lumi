@@ -4,10 +4,11 @@
         xmlns:ui="using:Lumi.UI">
   <!-- A setup's card (LaunchpadStarterCard). -->
 
-  <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons have none. -->
-  <Style Selector="StackPanel#LaunchpadStarterCard Button">
-    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
-  </Style>
+  <Styles.Resources>
+    <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons have
+         none. -->
+    <Thickness x:Key="Stroke.Button">1</Thickness>
+  </Styles.Resources>
 
   <!-- A starter's card: a learned one's place and what to do with it; a kept or new one's icon, name, place, checkout
        and model, and a new one's places -->
@@ -182,10 +183,6 @@
   </Style>
   <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-model">
     <Setter Property="MinHeight" Value="32" />
-  </Style>
-  <!-- The card's rows reach its edge, so what trails them (a hint, a check, a chevron) lines up on the right -->
-  <Style Selector="StackPanel#LaunchpadStarterCard Button.header-card-row">
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
   <Style Selector="StackPanel#LaunchpadStarterCard Border.launchpad-card-radio">
     <Setter Property="Width" Value="14" />

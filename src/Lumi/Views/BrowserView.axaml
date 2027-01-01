@@ -289,7 +289,8 @@
 
           <!-- Title + description -->
           <StackPanel Spacing="6">
-            <TextBlock Text="{loc:Str Browser_ImportTitle}" Classes="subtitle"
+            <TextBlock Text="{loc:Str Browser_ImportTitle}"
+                       FontSize="{DynamicResource Font.SizeSubtitle}" FontWeight="SemiBold" LineHeight="22"
                        HorizontalAlignment="Center" TextAlignment="Center" />
             <TextBlock TextWrapping="Wrap" TextAlignment="Center" Classes="caption"
                        Foreground="{DynamicResource Brush.TextSecondary}"

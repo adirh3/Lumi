@@ -20,10 +20,10 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi/Views/Management/ManagementStyles.axaml" />
     <!-- Lumis are people, so their avatar is round everywhere on this page. -->
-    <Style Selector="Border.mg-tile.avatar">
+    <Style Selector="mgmt|Tile.avatar">
       <Setter Property="CornerRadius" Value="20" />
     </Style>
-    <Style Selector="Border.mg-tile.avatar.lg">
+    <Style Selector="mgmt|Tile.avatar.lg">
       <Setter Property="CornerRadius" Value="36" />
     </Style>
     <Style Selector="TextBlock.mg-group-title">
@@ -47,10 +47,10 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="ToggleButton.mg-pick:pointerover Button.mg-pick-open">
+    <Style Selector="ToggleButton.mg-pick:pointerover > :is(Panel) > Button.mg-pick-open">
       <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Button.mg-pick-open PathIcon">
+    <Style Selector="Button.mg-pick-open > PathIcon">
       <Setter Property="Width" Value="10" />
       <Setter Property="Height" Value="10" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
@@ -62,14 +62,14 @@
     <!-- ══════════════════════════ OVERVIEW ══════════════════════════ -->
     <Panel x:Name="LumisOverview" Classes="mg-surface" IsVisible="{Binding ShowOverview}"
            mgmt:ManagementMotion.Entrance="True">
-      <Border Classes="mg-wash" />
+      <Border Theme="{StaticResource Mg.Wash}" />
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="32,30,32,40" Spacing="24">
 
           <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-            <Border Grid.RowSpan="2" Classes="mg-tile" Width="48" Height="48" CornerRadius="24" Margin="0,0,16,0" VerticalAlignment="Top">
-              <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Sparkle}" Width="22" Height="22" />
-            </Border>
+            <mgmt:Tile Grid.RowSpan="2" Width="48" Height="48" CornerRadius="24" Margin="0,0,16,0" VerticalAlignment="Top">
+              <PathIcon Data="{StaticResource Icon.Sparkle}" Width="22" Height="22" />
+            </mgmt:Tile>
             <DockPanel Grid.Column="1" MinHeight="48">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
                 <Button Classes="mg-button" Command="{Binding ImportCommand}" ToolTip.Tip="{loc:Str Import_Tooltip}">
@@ -91,7 +91,7 @@
           </Grid>
 
           <DockPanel IsVisible="{Binding ShowStats}">
-            <Border DockPanel.Dock="Right" Classes="mg-segmented" VerticalAlignment="Bottom">
+            <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" VerticalAlignment="Bottom">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button Classes="mg-segment" Classes.selected="{Binding IsSortedByName}"
                         Command="{Binding SortByNameCommand}" Content="{loc:Str Mg_SortName}" />
@@ -100,19 +100,19 @@
               </StackPanel>
             </Border>
             <StackPanel Orientation="Horizontal" Spacing="10">
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding TotalCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Lumis_StatTotal}" />
                 </StackPanel>
               </Border>
-              <Border Classes="mg-stat">
+              <Border Theme="{StaticResource Mg.Stat}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding ChatsWithLumisText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str Lumis_StatChats}" />
                 </StackPanel>
               </Border>
-              <Border Classes="mg-stat" IsVisible="{Binding HasExternal}">
+              <Border Theme="{StaticResource Mg.Stat}" IsVisible="{Binding HasExternal}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="mg-stat-value" Text="{Binding ExternalCountText}" />
                   <TextBlock Classes="mg-stat-label" Text="{loc:Str External_SidebarHeading}" />
@@ -121,7 +121,7 @@
             </StackPanel>
           </DockPanel>
 
-          <Border Classes="mg-chip hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
+          <mgmt:Chip Classes="hue" HorizontalAlignment="Left" IsVisible="{Binding IsSearching}" Padding="12,5,6,5">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Data="{StaticResource Icon.Search}" />
               <TextBlock Text="{Binding SearchQuery}" MaxWidth="320" TextTrimming="CharacterEllipsis" />
@@ -130,7 +130,7 @@
                 <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
               </Button>
             </StackPanel>
-          </Border>
+          </mgmt:Chip>
 
           <TextBlock Classes="mg-eyebrow" Text="{loc:Str External_SectionYours}" IsVisible="{Binding ShowYoursHeading}" Margin="0,0,0,-12" />
 
@@ -143,10 +143,10 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:AgentCard">
                 <Button Classes="mg-card" Command="{Binding OpenCommand}" ToolTip.Tip="{Binding Name}">
-                  <Border Classes="mg-card-frame">
+                  <Border Theme="{StaticResource Mg.CardFrame}">
                     <DockPanel>
                       <StackPanel DockPanel.Dock="Bottom">
-                        <Border Classes="mg-card-divider" />
+                        <Border Theme="{StaticResource Mg.CardDivider}" />
                         <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="4">
                           <DockPanel>
                             <PathIcon DockPanel.Dock="Left" Margin="0,0,5,0" Classes="mg-meta-icon" Data="{StaticResource Icon.Bolt}" />
@@ -170,16 +170,16 @@
                             <TextBlock Text="{loc:Str Lumis_StartChat}" FontSize="12" />
                           </StackPanel>
                         </Button>
-                        <Border Classes="mg-tile avatar">
-                          <TextBlock Classes="mg-glyph" Text="{Binding Glyph}" />
-                        </Border>
+                        <mgmt:Tile Classes="avatar">
+                          <TextBlock Text="{Binding Glyph}" />
+                        </mgmt:Tile>
                       </DockPanel>
                       <StackPanel Spacing="5" Margin="0,12,0,0">
                         <DockPanel>
-                          <Border DockPanel.Dock="Right" Classes="mg-chip" Padding="7,1,7,2" Margin="8,0,0,0"
-                                  IsVisible="{Binding IsBuiltIn}">
+                          <mgmt:Chip DockPanel.Dock="Right" Padding="7,1,7,2" Margin="8,0,0,0"
+                                     IsVisible="{Binding IsBuiltIn}">
                             <TextBlock Text="{loc:Str Mg_BuiltIn}" FontSize="10.5" />
-                          </Border>
+                          </mgmt:Chip>
                           <TextBlock Classes="mg-card-title" Text="{Binding Name}" />
                         </DockPanel>
                         <TextBlock Classes="mg-card-text" Text="{Binding Summary}" IsVisible="{Binding HasSummary}" />
@@ -196,13 +196,13 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <Button Classes="mg-card" Command="{Binding NewAgentCommand}" IsVisible="{Binding ShowCompactEmpty}">
-            <Border Classes="mg-card-frame create" Padding="18,14">
+          <Button Classes="mg-card create" Command="{Binding NewAgentCommand}" IsVisible="{Binding ShowCompactEmpty}">
+            <Border Theme="{StaticResource Mg.CardFrame}" Padding="18,14">
               <DockPanel>
                 <PathIcon DockPanel.Dock="Right" Classes="mg-card-arrow" Data="{StaticResource Icon.ChevronRight}" />
-                <Border DockPanel.Dock="Left" Classes="mg-create-plus" Margin="0,0,14,0">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="create" Margin="0,0,14,0">
                   <PathIcon Data="{StaticResource Icon.Plus}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="mg-card-title" Text="{loc:Str Lumis_New}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_EmptyText}" />
@@ -213,13 +213,13 @@
 
           <mgmt:ExternalCapabilitySections x:Name="LumisExternalSections" DataContext="{Binding External}" />
 
-          <Button x:Name="LumisDiscoverCard" AutomationProperties.Name="{loc:Str Customize_FindMoreTitle}" Classes="mg-card" Command="{Binding FindInDiscoverCommand}" IsVisible="{Binding !ShowEmptyState}">
-            <Border Classes="mg-card-frame create" Padding="18,14">
+          <Button x:Name="LumisDiscoverCard" AutomationProperties.Name="{loc:Str Customize_FindMoreTitle}" Classes="mg-card create" Command="{Binding FindInDiscoverCommand}" IsVisible="{Binding !ShowEmptyState}">
+            <Border Theme="{StaticResource Mg.CardFrame}" Padding="18,14">
               <DockPanel>
                 <PathIcon DockPanel.Dock="Right" Classes="mg-card-arrow" Data="{StaticResource Icon.ChevronRight}" />
-                <Border DockPanel.Dock="Left" Classes="mg-create-plus" Margin="0,0,14,0">
+                <mgmt:Tile DockPanel.Dock="Left" Classes="create" Margin="0,0,14,0">
                   <PathIcon Data="{StaticResource Icon.Compass}" />
-                </Border>
+                </mgmt:Tile>
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="mg-card-title" Text="{loc:Str Customize_FindMoreTitle}" />
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Customize_FindMoreLumis}" />
@@ -236,9 +236,9 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding ShowEmptyState}" Spacing="12" Margin="0,48,0,0" HorizontalAlignment="Center">
-            <Border Classes="mg-empty-hero" CornerRadius="38">
+            <mgmt:Tile Classes="hero" CornerRadius="38">
               <PathIcon Data="{StaticResource Icon.Sparkle}" />
-            </Border>
+            </mgmt:Tile>
             <TextBlock Classes="mg-empty-title" Text="{loc:Str Lumis_EmptyTitle}" Margin="0,6,0,0" />
             <TextBlock Classes="mg-empty-text" Text="{loc:Str Lumis_EmptyText}" />
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
@@ -267,16 +267,17 @@
     </Panel>
 
     <!-- ══════════════════════ READ-ONLY (plugins, Copilot) ══════════════════════ -->
-    <Panel x:Name="LumiExternalDetail" IsVisible="{Binding External.IsViewing}"
-           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding External.OpenItem}">
+    <controls:OptionalPart x:Name="LumiExternalDetail" IsWanted="{Binding External.IsViewing}"
+                           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding External.OpenItem}">
       <mgmt:ExternalCapabilityDetail DataContext="{Binding External}" />
-    </Panel>
+    </controls:OptionalPart>
 
     <!-- ══════════════════════════ DETAIL ══════════════════════════ -->
-    <Panel x:Name="LumiDetail" Classes="mg-surface" IsVisible="{Binding IsEditing}"
-           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedAgent}">
+    <controls:OptionalPart x:Name="LumiDetail" Classes="mg-surface" IsWanted="{Binding IsEditing}"
+                           mgmt:ManagementMotion.Entrance="True" mgmt:ManagementMotion.Key="{Binding SelectedAgent}">
+    <Panel>
       <DockPanel>
-        <Border DockPanel.Dock="Top" Classes="mg-topbar">
+        <Border DockPanel.Dock="Top" Theme="{StaticResource Mg.Topbar}">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" IsVisible="{Binding !IsNewAgent}">
               <Button x:Name="StartLumiChatButton" Classes="mg-button accent" Command="{Binding StartChatCommand}">
@@ -335,10 +336,10 @@
                   </Flyout>
                 </Button.Flyout>
                 <Panel>
-                  <Border Classes="mg-tile lg avatar">
-                    <TextBlock Classes="mg-glyph" Text="{Binding EditIconGlyph, FallbackValue=✦}" />
-                  </Border>
-                  <Border Classes="mg-tile-edit" Width="24" Height="24" CornerRadius="12"
+                  <mgmt:Tile Classes="lg avatar">
+                    <TextBlock Text="{Binding EditIconGlyph, FallbackValue=✦}" />
+                  </mgmt:Tile>
+                  <Border Width="24" Height="24" CornerRadius="12"
                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2"
                           Background="{DynamicResource Brush.SurfaceOverlay}"
                           BorderBrush="{DynamicResource Brush.BorderDefault}" BorderThickness="1">
@@ -353,51 +354,51 @@
                 <TextBox Classes="mg-lede-input" Text="{Binding EditDescription}"
                          PlaceholderText="{loc:Str Lumis_DescriptionPlaceholder}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0">
-                  <Border Classes="mg-chip accent" IsVisible="{Binding IsBuiltInAgent}">
+                  <mgmt:Chip Classes="accent" IsVisible="{Binding IsBuiltInAgent}">
                     <TextBlock Text="{loc:Str Mg_BuiltIn}" />
-                  </Border>
-                  <Border Classes="mg-chip accent" IsVisible="{Binding IsLearningAgent}">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="accent" IsVisible="{Binding IsLearningAgent}">
                     <TextBlock Text="{loc:Str Lumis_Learning}" />
-                  </Border>
-                  <Border Classes="mg-chip hue">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Bolt}" />
                       <TextBlock Text="{Binding SkillsChipText}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip hue">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Plug}" />
                       <TextBlock Text="{Binding ServersChipText}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip hue">
+                  </mgmt:Chip>
+                  <mgmt:Chip Classes="hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Wrench}" />
                       <TextBlock Text="{Binding ToolsChipText}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !IsNewAgent}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !IsNewAgent}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Chat}" />
                       <TextBlock Text="{Binding ChatCountLabel}" />
                     </StackPanel>
-                  </Border>
-                  <Border Classes="mg-chip" IsVisible="{Binding !IsNewAgent}">
+                  </mgmt:Chip>
+                  <mgmt:Chip IsVisible="{Binding !IsNewAgent}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <PathIcon Data="{StaticResource Icon.Clock}" />
                       <TextBlock Text="{Binding CreatedLabel}" />
                     </StackPanel>
-                  </Border>
+                  </mgmt:Chip>
                 </WrapPanel>
               </StackPanel>
             </DockPanel>
 
             <!-- Instructions -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Right" Classes="mg-segmented" Margin="12,0,0,0">
+                  <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Segmented}" Margin="12,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                       <Button Classes="mg-segment" Classes.selected="{Binding IsPreviewingPrompt}" Command="{Binding ShowPreviewCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -414,9 +415,9 @@
                     </StackPanel>
                   </Border>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Document}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Lumis_Instructions}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_InstructionsCaption}" />
@@ -426,10 +427,10 @@
                 <Panel IsVisible="{Binding IsPreviewingPrompt}">
                   <StackPanel Spacing="10" IsVisible="{Binding HasPrompt}">
                     <Panel>
-                      <Border Classes="mg-inset" Padding="20,16" Classes.mg-clipped="{Binding IsPreviewClipped}">
+                      <Border Theme="{StaticResource Mg.Inset}" Padding="20,16" Classes.clipped="{Binding IsPreviewClipped}">
                         <sc:StrataMarkdown Markdown="{Binding PreviewPrompt}" IsInline="True" />
                       </Border>
-                      <Border Classes="mg-fade" IsVisible="{Binding IsPreviewClipped}" />
+                      <Border Theme="{StaticResource Mg.Fade}" IsVisible="{Binding IsPreviewClipped}" />
                     </Panel>
                     <Button Classes="subtle mg-text-button" HorizontalAlignment="Center" IsVisible="{Binding IsPreviewLong}"
                             Command="{Binding TogglePreviewExpandedCommand}">
@@ -441,7 +442,7 @@
                   </StackPanel>
                   <Button Classes="mg-pill-link" HorizontalAlignment="Stretch" IsVisible="{Binding !HasPrompt}"
                           Command="{Binding ShowEditorCommand}">
-                    <Border Classes="mg-empty-note">
+                    <Border Theme="{StaticResource Mg.EmptyNote}">
                       <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                         <PathIcon Data="{StaticResource Icon.Rename}" Width="12" Height="12"
                                   Foreground="{DynamicResource Brush.TextTertiary}" />
@@ -457,7 +458,7 @@
             </Border>
 
             <!-- Skills -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <Border.Resources>
                 <ResourceDictionary>
                   <ResourceDictionary.MergedDictionaries>
@@ -469,9 +470,9 @@
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{Binding SkillsCountText}" />
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Bolt}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Lumis_Skills}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_SkillsCaption}" />
@@ -488,7 +489,7 @@
                     <DataTemplate x:DataType="vm:SkillToggle">
                       <ToggleButton Classes="mg-pick" IsChecked="{Binding IsSelected}" ToolTip.Tip="{Binding Description}">
                         <DockPanel>
-                          <Border DockPanel.Dock="Right" Classes="mg-check" Margin="8,0,0,0">
+                          <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Check}" Margin="8,0,0,0">
                             <PathIcon Data="{StaticResource Icon.Check}" />
                           </Border>
                           <Button DockPanel.Dock="Right" Classes="subtle mg-pick-open" Margin="6,0,0,0"
@@ -496,9 +497,9 @@
                                   CommandParameter="{Binding}" ToolTip.Tip="{loc:Str Lumis_OpenSkill}">
                             <PathIcon Data="{StaticResource Icon.ChevronRight}" />
                           </Button>
-                          <Border DockPanel.Dock="Left" Classes="mg-tile sm" Margin="0,0,10,0" VerticalAlignment="Center">
-                            <TextBlock Classes="mg-glyph" Text="{Binding IconGlyph}" />
-                          </Border>
+                          <mgmt:Tile DockPanel.Dock="Left" Classes="sm" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding IconGlyph}" />
+                          </mgmt:Tile>
                           <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock Classes="mg-pick-title" Text="{Binding Name}" />
                             <TextBlock Classes="mg-pick-text" Text="{Binding Description}" IsVisible="{Binding HasDescription}" />
@@ -508,14 +509,14 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Border Classes="mg-empty-note" IsVisible="{Binding !HasAvailableSkills}">
+                <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasAvailableSkills}">
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_NoSkillsYet}" />
                 </Border>
               </StackPanel>
             </Border>
 
             <!-- MCP servers -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <Border.Resources>
                 <ResourceDictionary>
                   <ResourceDictionary.MergedDictionaries>
@@ -527,9 +528,9 @@
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Right" Classes="mg-meta" Text="{Binding ServersCountText}" />
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Plug}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Lumis_Servers}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_ServersCaption}" />
@@ -546,7 +547,7 @@
                     <DataTemplate x:DataType="vm:McpServerToggle">
                       <ToggleButton Classes="mg-pick" IsChecked="{Binding IsSelected}" ToolTip.Tip="{Binding Description}">
                         <DockPanel>
-                          <Border DockPanel.Dock="Right" Classes="mg-check" Margin="8,0,0,0">
+                          <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Check}" Margin="8,0,0,0">
                             <PathIcon Data="{StaticResource Icon.Check}" />
                           </Border>
                           <Button DockPanel.Dock="Right" Classes="subtle mg-pick-open" Margin="6,0,0,0"
@@ -555,9 +556,9 @@
                             <PathIcon Data="{StaticResource Icon.ChevronRight}" />
                           </Button>
                           <Panel DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center">
-                            <Border Classes="mg-tile sm">
-                              <PathIcon Classes="mg-glyph" Data="{StaticResource Icon.Plug}" />
-                            </Border>
+                            <mgmt:Tile Classes="sm">
+                              <PathIcon Data="{StaticResource Icon.Plug}" />
+                            </mgmt:Tile>
                             <Ellipse Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2"
                                      Fill="{DynamicResource Brush.SuccessDefault}" Stroke="{DynamicResource Brush.Background}"
                                      StrokeThickness="1.5" IsVisible="{Binding IsServerEnabled}" />
@@ -571,14 +572,14 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Border Classes="mg-empty-note" IsVisible="{Binding !HasAvailableServers}">
+                <Border Theme="{StaticResource Mg.EmptyNote}" IsVisible="{Binding !HasAvailableServers}">
                   <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_NoServersYet}" />
                 </Border>
               </StackPanel>
             </Border>
 
             <!-- Tools -->
-            <Border Classes="mg-section">
+            <Border Theme="{StaticResource Mg.Section}">
               <StackPanel Spacing="16">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -587,22 +588,23 @@
                             Command="{Binding ToggleAllToolsCommand}" />
                   </StackPanel>
                   <DockPanel>
-                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <mgmt:Tile DockPanel.Dock="Left" Classes="section">
                       <PathIcon Data="{StaticResource Icon.Wrench}" />
-                    </Border>
+                    </mgmt:Tile>
                     <StackPanel Spacing="1">
                       <TextBlock Classes="mg-section-title" Text="{loc:Str Lumis_Tools}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_ToolsCaption}" />
                     </StackPanel>
                   </DockPanel>
                 </DockPanel>
-                <ItemsControl ItemsSource="{Binding ToolGroups}">
-                  <ItemsControl.ItemsPanel>
+                <!-- Built as the page is read: the last section, so nothing below moves when a group arrives. -->
+                <controls:ProgressiveItemsControl x:Name="LumiToolGroups" Source="{Binding ToolGroups}" InitialItemCount="1">
+                  <controls:ProgressiveItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <StackPanel Spacing="16" />
                     </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
+                  </controls:ProgressiveItemsControl.ItemsPanel>
+                  <controls:ProgressiveItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:ToolGroup">
                       <StackPanel Spacing="8">
                         <DockPanel>
@@ -627,7 +629,7 @@
                             <DataTemplate x:DataType="vm:ToolToggle">
                               <ToggleButton Classes="mg-pick" Padding="11,8" IsChecked="{Binding IsSelected}" ToolTip.Tip="{Binding Description}">
                                 <DockPanel>
-                                  <Border DockPanel.Dock="Right" Classes="mg-check" Margin="8,0,0,0">
+                                  <Border DockPanel.Dock="Right" Theme="{StaticResource Mg.Check}" Margin="8,0,0,0">
                                     <PathIcon Data="{StaticResource Icon.Check}" />
                                   </Border>
                                   <StackPanel Spacing="1" VerticalAlignment="Center">
@@ -641,19 +643,19 @@
                         </ItemsControl>
                       </StackPanel>
                     </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                  </controls:ProgressiveItemsControl.ItemTemplate>
+                </controls:ProgressiveItemsControl>
               </StackPanel>
             </Border>
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
 
-      <Border x:Name="LumiSaveBar" Classes="mg-floatbar" IsVisible="{Binding ShowSaveBar}">
+      <Border x:Name="LumiSaveBar" Theme="{StaticResource Mg.Floatbar}" IsVisible="{Binding ShowSaveBar}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <Ellipse DockPanel.Dock="Left" Classes="mg-dot" Fill="{DynamicResource Brush.AccentDefault}" Margin="0,0,9,0" />
-            <TextBlock DockPanel.Dock="Right" x:Name="LumiSaveHint" Classes="mg-floatbar-hint" Text="Ctrl+S" Margin="9,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Classes="mg-floatbar-hint" Text="{x:Static mgmt:ManagementPage.SaveHint}" Margin="9,0,0,0" />
             <TextBlock Classes="mg-floatbar-text" Text="{Binding SaveBarText}" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -664,7 +666,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-floatbar danger" IsVisible="{Binding IsConfirmingDelete}">
+      <Border Theme="{StaticResource Mg.Floatbar}" Classes="danger" IsVisible="{Binding IsConfirmingDelete}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
           <DockPanel VerticalAlignment="Center">
             <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Trash}" Width="13" Height="13"
@@ -679,7 +681,7 @@
         </Grid>
       </Border>
 
-      <Border Classes="mg-saved-toast" IsVisible="{Binding ShowSavedToast}">
+      <Border Theme="{StaticResource Mg.SavedToast}" IsVisible="{Binding ShowSavedToast}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <PathIcon Data="{StaticResource Icon.Check}" Width="12" Height="12"
                     Foreground="{DynamicResource Brush.SuccessDefault}" />
@@ -688,5 +690,6 @@
         </StackPanel>
       </Border>
     </Panel>
+    </controls:OptionalPart>
   </Panel>
 </UserControl>

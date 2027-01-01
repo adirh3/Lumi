@@ -277,10 +277,12 @@
                   </Style>
                 </StackPanel.Styles>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                  <Border Classes="git-tile card">
-                    <sc:StrataLineIcon Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
+                  <Border Theme="{StaticResource CheckoutTile}" Width="28" Height="28" CornerRadius="9">
+                    <sc:StrataLineIcon Theme="{StaticResource CheckoutIcon}" Classes="git-icon"
+                                       Data="{x:Static sc:StrataIcons.Branch}" />
                   </Border>
-                  <TextBlock Grid.Column="1" Classes="git-branch card" Text="{Binding GitBranchLabel}" />
+                  <TextBlock Grid.Column="1" Theme="{StaticResource CheckoutBranch}" FontSize="14" FontWeight="SemiBold"
+                             MaxWidth="Infinity" TextWrapping="Wrap" MaxLines="2" Text="{Binding GitBranchLabel}" />
                 </Grid>
                 <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,11,0,0">
                   <Border Classes="title-menu-chip"
@@ -304,13 +306,14 @@
                 <!-- What changed, once the chat has started: a new chat's checkout choices say it. -->
                 <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,9,0,0"
                             IsVisible="{Binding IsChatVisible}">
-                  <TextBlock Classes="git-card-line" Text="{Binding GitChangesLabel}" />
+                  <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.TextTertiary}"
+                             Text="{Binding GitChangesLabel}" />
                   <StackPanel x:DataType="ui:IChangeTotals" DataContext="{Binding WorkspaceGit}"
                               Orientation="Horizontal" Spacing="6"
                               IsVisible="{Binding HasTotalStats, FallbackValue=False}">
-                    <TextBlock Classes="git-card-line" Text="·" />
-                    <TextBlock Classes="diff-added git-card-stat" Text="{Binding TotalAddedLabel}" />
-                    <TextBlock Classes="diff-removed git-card-stat" Text="{Binding TotalRemovedLabel}" />
+                    <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.TextTertiary}" Text="·" />
+                    <TextBlock Theme="{StaticResource LinesAdded}" FontSize="11.5" Text="{Binding TotalAddedLabel}" />
+                    <TextBlock Theme="{StaticResource LinesRemoved}" FontSize="11.5" Text="{Binding TotalRemovedLabel}" />
                   </StackPanel>
                 </StackPanel>
               </StackPanel>

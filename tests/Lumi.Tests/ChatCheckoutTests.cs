@@ -497,8 +497,8 @@ public sealed class ChatCheckoutTests
 
     private static string[] DiffTexts(Control segment) => segment.GetVisualDescendants()
         .OfType<TextBlock>()
-        .Where(text => text.IsEffectivelyVisible
-                       && (text.Classes.Contains("diff-added") || text.Classes.Contains("diff-removed")))
+        .Where(text => text.IsEffectivelyVisible && text.Theme is { } theme
+                       && (theme == segment.FindResource("LinesAdded") || theme == segment.FindResource("LinesRemoved")))
         .Select(text => text.Text ?? "")
         .ToArray();
 

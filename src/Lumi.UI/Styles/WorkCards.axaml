@@ -1,87 +1,83 @@
-<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sc="using:StrataTheme.Controls"
-        xmlns:sa="using:StrataTheme.Animation">
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sc="using:StrataTheme.Controls"
+                    xmlns:sa="using:StrataTheme.Animation">
 
-    <!-- ── Transcript work on glass ──
-         Everything Lumi did sits on the header pills' glass (Strata's Brush.Glass* tokens): steps and
-         groups are chips that open into cards, their rows tint on hover, and details sit in a recessed
-         well. Line icons say what each step is; only live work takes the accent, and failures the
-         danger colour. Each app includes these rules inside its transcript, named Transcript. -->
-    <Style Selector="sc|StrataThink">
+    <!-- ── Lumi's work on glass ──
+         Everything Lumi did sits on the header pills' glass (Strata's Brush.Glass* tokens): steps and groups are
+         chips that open into cards, their rows tint on hover, and details sit in a recessed well. Line icons say
+         what each step is; only live work takes the accent, and failures the danger colour. Both apps merge these
+         themes, and the templates that show the work set them by key. -->
+
+    <!-- A step, or steps taken together: a chip that opens into a card. -->
+    <ControlTheme x:Key="WorkCard" TargetType="sc:StrataThink" BasedOn="{StaticResource {x:Type sc:StrataThink}}">
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="MaxWidth" Value="760" />
       <Setter Property="MaxContentHeight" Value="Infinity" />
-    </Style>
-    <Style Selector="sc|StrataThink#ToolGroupCard.activity-group">
-      <Setter Property="MaxWidth" Value="560" />
-    </Style>
+    </ControlTheme>
 
-    <!-- The steps at work in a live card: icon, what it is doing, and on what. -->
-    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row">
-      <Setter Property="Margin" Value="7,0" />
-      <Setter Property="MinHeight" Value="{DynamicResource Size.WorkPreviewRow}" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row > sc|StrataLineIcon">
-      <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
-      <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
-      <Setter Property="Margin" Value="0,0,8,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-label">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail">
+    <!-- What a step at work in a live card is on: a file, a page, or a command in its own font. -->
+    <ControlTheme x:Key="WorkStepDetail" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Margin" Value="0,1,0,0" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail.command">
-      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
-    </Style>
-    <!-- How long each step has been running, in the accent, right-aligned like a row's time. -->
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-elapsed">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
-      <Setter Property="Margin" Value="12,0,2,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <!-- A plan at work lists its steps in the card, on the rows' icon column. -->
-    <Style Selector="ItemsControl#PlanGlance.plan-glance">
-      <Setter Property="Margin" Value="0,2,0,3" />
-    </Style>
-    <Style Selector="ItemsControl#PlanGlance.plan-glance DockPanel.plan-step">
-      <Setter Property="Margin" Value="7,0" />
-    </Style>
 
-    <!-- A lone step outside a card wears the chip's glass instead of a row's. -->
-    <Style Selector="#Transcript Panel#SingleStep.single-step">
-      <Setter Property="HorizontalAlignment" Value="Left" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header:pointerover, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header:pointerover">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="{DynamicResource Padding.WorkChip}" />
-    </Style>
-    <Style Selector="#Transcript Border#SingleStepLine.single-step-line">
+      <Style Selector="^.command">
+        <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+        <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      </Style>
+    </ControlTheme>
+
+    <!-- A lone step outside a card wears the chip's glass instead of a row's. The condition, which always holds, lets
+         a rule replace what the row's own template says. -->
+    <ControlTheme x:Key="WorkStepChip" TargetType="sc:StrataAiToolCall" BasedOn="{StaticResource {x:Type sc:StrataAiToolCall}}">
+      <Style Selector="^[IsEnabled=True] /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_Root">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^[IsEnabled=True] /template/ Border#PART_Header">
+        <Setter Property="Padding" Value="{DynamicResource Padding.WorkChip}" />
+      </Style>
+      <Style Selector="^ /template/ Border#PART_Header:pointerover">
+        <Setter Property="Background" Value="Transparent" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="WorkCommandChip" TargetType="sc:StrataTerminalPreview" BasedOn="{StaticResource {x:Type sc:StrataTerminalPreview}}">
+      <Style Selector="^[IsEnabled=True] /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_Root">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^[IsEnabled=True] /template/ Border#PART_Header">
+        <Setter Property="Padding" Value="{DynamicResource Padding.WorkChip}" />
+      </Style>
+      <Style Selector="^ /template/ Border#PART_Header:pointerover">
+        <Setter Property="Background" Value="Transparent" />
+      </Style>
+    </ControlTheme>
+
+    <!-- The Strata line under a lone step while it works. -->
+    <ControlTheme x:Key="WorkStepLine" TargetType="Border">
       <Setter Property="Height" Value="1.5" />
       <Setter Property="Margin" Value="12,0" />
       <Setter Property="CornerRadius" Value="1" />
@@ -101,85 +97,58 @@
       <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
       <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
+    </ControlTheme>
 
     <!-- Details and console output, recessed into the card. -->
-    <Style Selector="#Transcript Border#JobOutputWell.transcript-well,
-                     #Transcript Border#SingleToolDetails.transcript-well,
-                     #Transcript Border#SingleToolConsole.transcript-well">
+    <ControlTheme x:Key="WorkWell" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="12,10,12,11" />
-    </Style>
-    <Style Selector="#Transcript Border#JobOutputWell.transcript-well sc|StrataMarkdown,
-                     #Transcript Border#SingleToolDetails.transcript-well sc|StrataMarkdown,
-                     #Transcript Border#SingleToolConsole.transcript-well sc|StrataMarkdown">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
-    </Style>
-    <Style Selector="#Transcript Border#SingleToolConsole TextBlock.console-text">
+    </ControlTheme>
+
+    <!-- A console's text. Each part of it has a colour of its own. -->
+    <ControlTheme x:Key="WorkConsole" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
       <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
       <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
+    </ControlTheme>
 
-    <!-- Rows inside a card: a source, a changed file. Flat until hovered. -->
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
+    <!-- A row inside a card: a source, a changed file. Flat until hovered; its name is in the row's own colour. -->
+    <ControlTheme x:Key="WorkRow" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="8,6" />
       <Setter Property="MinHeight" Value="{DynamicResource Size.WorkFileRow}" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-title">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextWrapping" Value="NoWrap" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover TextBlock.row-title">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-detail">
+
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+      </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      </Style>
+    </ControlTheme>
+    <!-- What else a row says: where the file is, the page's site and words. -->
+    <ControlTheme x:Key="WorkRowDetail" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextWrapping" Value="NoWrap" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row sc|StrataLineIcon.row-icon">
-      <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
-      <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
-      <Setter Property="Margin" Value="0,0,9,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
+    </ControlTheme>
 
     <!-- Lines gained and lost, in a card and in the desktop's checkout pills and git menu. -->
-    <Style Selector="TextBlock.diff-added">
+    <ControlTheme x:Key="LinesAdded" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
       <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="TextBlock.diff-removed">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
+    </ControlTheme>
+    <ControlTheme x:Key="LinesRemoved" TargetType="TextBlock" BasedOn="{StaticResource LinesAdded}">
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-</Styles>
+    </ControlTheme>
+</ResourceDictionary>

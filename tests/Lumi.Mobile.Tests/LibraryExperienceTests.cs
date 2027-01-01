@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -22,16 +23,16 @@ public sealed class LibraryExperienceTests
     {
         var library = new LibraryViewModel(new LibrarySink());
         library.RequestScope(LibraryScope.Customize);
-        Assert.DoesNotContain(library.ScopeSections, option => option.IsSources);
+        Assert.DoesNotContain(library.ScopeSections, option => option.Section == LibrarySection.Sources);
         library.Apply(new RemoteLibrary
         {
             Sources = [new("gmail", "Gmail", "mail.google.com", 2, false), new("tickets", "Tickets", "support.example.com", 0, false), new("news", "News", "news.example.com", null, false)]
         });
-        library.Section = Assert.Single(library.ScopeSections, option => option.IsSources).Section;
+        library.Section = Assert.Single(library.ScopeSections, option => option.Section == LibrarySection.Sources).Section;
         Assert.Equal(["Connected: 2 · mail.google.com", "Finish on your PC · support.example.com", "news.example.com"], library.Entries.Select(entry => entry.Subtitle));
         Assert.DoesNotContain(library.Entries, entry => entry.CanEdit || entry.HasSwitch);
         library.Apply(new RemoteLibrary());
-        Assert.DoesNotContain(library.ScopeSections, option => option.IsSources);
+        Assert.DoesNotContain(library.ScopeSections, option => option.Section == LibrarySection.Sources);
         Assert.Equal(LibrarySection.Lumis, library.Section);
     }
 
@@ -779,6 +780,91 @@ public sealed class LibraryExperienceTests
             Assert.True(plain.Background is null, "a row that opens is not framed");
             Assert.False(DividerShown(plain));
             Assert.Contains("free", Required<Button>(plain, "LibraryEntryButton").Classes);
+        });
+    }
+
+    [Fact]
+    public async Task AJobsSwitchWorksFromTheFirstVisit()
+    {
+        var sink = new LibrarySink();
+        var library = new LibraryViewModel(sink) { Section = LibrarySection.Jobs };
+        library.Apply(new RemoteLibrary
+        {
+            Jobs = [new RemoteJob { Id = Guid.NewGuid(), Name = "Morning briefing", IsEnabled = true }]
+        });
+        await RunView(390, 700, library, async (view, window, _) =>
+        {
+            await Task.Delay(320);
+            Pump(window);
+            Tap(window, Required<ToggleSwitch>(view, "LibraryEntrySwitch"));
+            Assert.Equal("False", Assert.Single(sink.Commands).Arguments["isEnabled"]);
+        });
+    }
+
+    /// <summary>Jobs and Customize each keep their rows, with what changed on the PC meanwhile. Another PC starts empty.</summary>
+    [Fact]
+    public void GoingBetweenPlacesKeepsEachPlacesRows()
+    {
+        var library = new LibraryViewModel(new LibrarySink());
+        Guid jobId = Guid.NewGuid(), agentId = Guid.NewGuid();
+        RemoteLibrary Catalog(string job) => new()
+        {
+            Jobs = [new RemoteJob { Id = jobId, Name = job, IsEnabled = true }],
+            Lumis = [new RemoteLumi { Id = agentId, Name = "Release manager" }]
+        };
+        library.Apply(Catalog("Morning briefing"));
+        library.RequestScope(LibraryScope.Jobs);
+        var job = Assert.Single(library.Entries);
+        library.RequestScope(LibraryScope.Customize);
+        var agent = Assert.Single(library.Entries);
+        Assert.Equal("Release manager", agent.Name);
+
+        library.Apply(Catalog("Evening digest"));
+        library.RequestScope(LibraryScope.Jobs);
+        Assert.Same(job, Assert.Single(library.Entries));
+        Assert.Equal("Evening digest", job.Name);
+        library.RequestScope(LibraryScope.Customize);
+        Assert.Same(agent, Assert.Single(library.Entries));
+
+        library.ResetHostState();
+        Assert.Empty(library.JobRows);
+        Assert.Empty(library.Rows);
+    }
+
+    /// <summary>A row builds the one icon it shows, in its kind's hue, also once another section reuses the row.</summary>
+    [Fact]
+    public async Task EachRowsTileHoldsOnlyItsOwnIconOrEmoji()
+    {
+        var library = new LibraryViewModel(new LibrarySink());
+        library.Apply(new RemoteLibrary
+        {
+            Lumis = [new RemoteLumi { Id = Guid.NewGuid(), Name = "Release manager", IconGlyph = "🚀" }],
+            Projects = [new RemoteProject { Id = Guid.NewGuid(), Name = "Lumi" }],
+            McpServers = [new RemoteMcpServer { Id = Guid.NewGuid(), Name = "Tools", ServerType = "local" }],
+            Memories = [new RemoteMemory { Id = Guid.NewGuid(), Key = "City", Content = "Paris" }],
+            Jobs = [new RemoteJob { Id = Guid.NewGuid(), Name = "Morning briefing", IsEnabled = true }]
+        });
+        await RunView(390, 700, library, (view, window, _) =>
+        {
+            foreach (var (section, icon, hue) in new[]
+                     {
+                         (LibrarySection.Projects, "Folder", "Project"), (LibrarySection.McpServers, "Plug", "Connector"),
+                         (LibrarySection.Memories, "Memory", "Memory"), (LibrarySection.Jobs, "Clock", "Job")
+                     })
+            {
+                library.Section = LibrarySection.Lumis;
+                Pump(window);
+                Assert.Equal("🚀", Assert.IsType<TextBlock>(Tile().Child).Text);
+
+                library.Section = section;
+                Pump(window);
+                var shown = Assert.IsType<PathIcon>(Tile().Child);
+                Assert.Same(view.FindResource(view.ActualThemeVariant, "Mobile.Icon." + icon), shown.Data);
+                Assert.Same(view.FindResource(view.ActualThemeVariant, "Brush.Hue." + hue), shown.Foreground);
+                Assert.Equal(20, shown.Bounds.Width);
+            }
+
+            KindTile Tile() => Assert.Single(Required<Button>(view, "LibraryEntryButton").GetVisualDescendants().OfType<KindTile>());
         });
     }
 

@@ -779,8 +779,9 @@ public sealed class ChatWorkspaceViewTests
         Assert.Contains("Command=\"{Binding OpenAgentsCommand}\"", overviewXaml);
         Assert.Contains("Command=\"{Binding OpenGitCommand}\"", overviewXaml);
         var chatViewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatView.axaml"));
-        Assert.Contains("StrataChatShell.flat-window /template/ Border#PART_Root", chatViewXaml);
-        Assert.Contains("StrataChatShell.flat-window /template/ Border#PART_HeaderChrome", chatViewXaml);
+        var chatThemesXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatThemes.axaml"));
+        Assert.Contains("^.flat-window /template/ Border#PART_Root", chatThemesXaml);
+        Assert.Contains("^.flat-window /template/ Border#PART_HeaderChrome", chatThemesXaml);
         // Agents live in the Workspace: the header's agents pill opens its Agents page, beside one Workspace toggle.
         Assert.DoesNotContain("SubagentToggleButton", chatViewXaml);
         Assert.Contains("x:Name=\"WorkspaceToggleButton\"", chatViewXaml);

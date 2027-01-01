@@ -1,9 +1,13 @@
+import asyncio
+import base64
 import io
 import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from PIL import Image, ImageDraw
 
@@ -201,10 +205,11 @@ class MeasurementTests(unittest.TestCase):
                 value["rows"][0][field] = "different"
             with self.subTest(field=field), self.assertRaises(ValueError):
                 benchmark.compare_reports(reference, candidate)
-        candidate = copy.deepcopy(reference)
-        candidate["warmup"] = 0
-        with self.assertRaises(ValueError):
-            benchmark.compare_reports(reference, candidate)
+        for field, value in (("warmup", 0), ("holdMs", 80), ("renderer", "threaded"), ("firstUse", True)):
+            candidate = copy.deepcopy(reference)
+            candidate[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                benchmark.compare_reports(reference, candidate)
         candidate = copy.deepcopy(reference)
         candidate["trials"][1]["viewport"]["width"] = 412
         with self.assertRaises(ValueError):
@@ -341,6 +346,123 @@ class MeasurementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.validate_measurement(state, "scroll-reveal-retained")
         self.assertEqual(12, benchmark.stroke_count("scroll-reveal-cold"))
+
+    def test_a_wait_for_the_first_frame_is_a_stall_like_any_other(self):
+        self.assertEqual({"worstMs": 300, "over50Ms": 2, "blockedMs": 260}, benchmark.ui_stalls(100, [400, 410, 470]))
+        self.assertEqual({"worstMs": 10, "over50Ms": 0, "blockedMs": 0}, benchmark.ui_stalls(100, [90, 110, 120]))
+        with self.assertRaises(ValueError):
+            benchmark.ui_stalls(100, [90])
+
+    def test_the_filmstrip_tells_a_first_change_from_content_that_is_really_shown(self):
+        def frame(lit):
+            image = Image.new("RGB", (100, 100), (20, 20, 24))
+            ImageDraw.Draw(image).rectangle((0, 0, 99, lit - 1), fill=(220, 220, 230)) if lit else None
+            return image
+
+        progress = benchmark.visual_progress(
+            [(0, frame(0)), (90, frame(0)), (120, frame(2)), (180, frame(60)), (260, frame(100))], touched=100, end=300)
+        self.assertEqual({"frames": 3, "firstChangeMs": 20, "halfShownMs": 80, "mostlyShownMs": 160, "longestStillMs": 80},
+                         progress)
+        # A tap that comes straight back changes the screen without travelling anywhere.
+        back = benchmark.visual_progress([(0, frame(0)), (30, frame(40)), (60, frame(0))], touched=10, end=100)
+        self.assertEqual((20, None), (back["firstChangeMs"], back["mostlyShownMs"]))
+        for shots in ([(0, frame(0))], [(50, frame(0))]):
+            with self.assertRaisesRegex(ValueError, "no frame around"):
+                benchmark.visual_progress(shots, touched=10, end=100)
+
+    def test_the_filmstrip_reads_only_the_app_out_of_the_compositors_frames(self):
+        image = Image.new("RGB", (640, 480), "white")
+        ImageDraw.Draw(image).rectangle((0, 0, 194, 421), fill="black")
+        png = io.BytesIO()
+        image.save(png, "PNG")
+        event = {"name": "Screenshot", "ts": 5000, "args": {"snapshot": base64.b64encode(png.getvalue()).decode()}}
+        (at, shown), = benchmark.filmstrip([event, {"name": "Screenshot", "ts": 1}, {"name": "Other", "ts": 2}],
+                                           viewport=(1280, 960), app=(390, 844))
+        self.assertEqual((5, (195, 422)), (at, shown.size))
+        self.assertEqual([(0, 0)], [band for band in {shown.convert("L").getextrema()}])
+
+    def test_typing_waits_for_the_text_of_each_key_not_for_any_update(self):
+        updates = [{"timeMs": 10, "length": 1}, {"timeMs": 90, "length": 3}]
+        self.assertEqual([10, 60, 20], benchmark.typing_delays([100, 130, 170], updates, offset=100))
+        with self.assertRaisesRegex(ValueError, "every keystroke"):
+            benchmark.typing_delays([100, 130, 170, 200], updates, offset=100)
+
+    def test_a_held_finger_lifts_on_time_even_if_the_page_has_not_answered(self):
+        class Page:
+            def __init__(self):
+                self.log = []
+
+            async def send(self, _, params):
+                self.log.append(params["type"])
+                if params["type"] == "touchStart":
+                    await asyncio.sleep(.2)
+                    self.log.append("answered")
+
+        for hold_ms, order in ((0, ["touchStart", "answered", "touchEnd"]), (40, ["touchStart", "touchEnd", "answered"])):
+            with self.subTest(hold_ms=hold_ms):
+                page = Page()
+                asyncio.run(benchmark.browser_input(page, "nav-jobs", {"target": {"x": 1, "y": 1}}, hold_ms))
+                self.assertEqual(order, page.log)
+
+    def test_a_second_tap_must_be_answered_before_the_return_can_count(self):
+        measurement = {"scenario": "rapid-return", "complete": True, "inputToReadyMs": 400, "startMs": 1,
+                       "activeEndMs": 500, "secondInputMs": 150, "frames": [{"timeMs": i} for i in (40, 100)]}
+        benchmark.validate_measurement({"loadedTurns": 0, "measurement": measurement}, "rapid-return")
+        for missing in (None, 401):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "second tap"):
+                benchmark.validate_measurement(
+                    {"loadedTurns": 0, "measurement": dict(measurement, secondInputMs=missing)}, "rapid-return")
+
+    def test_the_page_must_prove_which_renderer_it_ran(self):
+        ordinary = {"threads": False, "isolated": False, "workerCanvas": None, "workerAssets": False, "worker": "normal"}
+        threaded = {"threads": True, "isolated": True, "workerCanvas": "webgl2", "workerAssets": True, "worker": "normal"}
+
+        def identify(identity, expected):
+            async def evaluate(*_):
+                return identity
+            return asyncio.run(benchmark.page_identity(SimpleNamespace(evaluate=evaluate), expected))
+
+        self.assertIs(ordinary, identify(ordinary, False))
+        self.assertIs(threaded, identify(threaded, True))
+        for identity, expected in ((ordinary, True), (threaded, False), (dict(threaded, workerCanvas="webgl"), True),
+                                   (dict(threaded, threads=False), True), (dict(threaded, isolated=False), True),
+                                   (dict(threaded, workerAssets=False), True), (dict(threaded, worker="clock"), True)):
+            with self.subTest(identity=identity, expected=expected), self.assertRaisesRegex(ValueError, "did not run"):
+                identify(identity, expected)
+
+    def test_two_builds_take_turns_and_an_unstable_pair_is_reported_but_never_certified(self):
+        order = []
+        ready = {"before": [100, 102, 104], "after": [40, 90, 41]}
+
+        async def browser_trial(args, root, output, trial, slowdown=False, scenarios=None):
+            order.append((str(root), trial))
+            value = 100 if slowdown else ready[str(root)][int(trial.split("-")[0])]
+            frames = [{"timeMs": 0}, {"timeMs": 130}]
+            return {"refreshMs": 16, "rows": [{
+                "scenario": "scroll-rich" if slowdown else scenario, "fixture": "f", "configuration": "Release",
+                "measurement": {"inputToReadyMs": value, "injectedStallAtMs": 5, "injectedStallMs": 120, "frames": frames},
+                "uiStalls": {"worstMs": value, "over50Ms": 1, "blockedMs": 9}, "visible": {"firstChangeMs": value / 2},
+                "contentFrameGaps": {"gapP95Ms": 16, "gapMaxMs": 16}, "renderOutputGaps": None, "sendMotion": None,
+                "blankP95": 0} for scenario in scenarios or ["scroll-rich"]]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            args = SimpleNamespace(
+                platform="pwa", renderer="ordinary", first_use=True, warmup=0, hold_ms=0, repeats=3, subscription_ms=0, transcript_ms=0,
+                scenarios=["nav-settings", "nav-jobs"], output=Path(directory) / "run",
+                web_root=Path("before"), candidate_root=Path("after"))
+            with mock.patch.multiple(benchmark, browser_trial=browser_trial, web_build_fingerprint=str), \
+                    mock.patch("builtins.print"):
+                self.assertEqual(3, asyncio.run(benchmark.run_pair(args)))
+            changes = json.loads((args.output / "comparison.json").read_text(encoding="utf-8"))
+            self.assertTrue((args.output / "reference" / "report.html").is_file())
+            self.assertTrue((args.output / "candidate" / "report.html").is_file())
+        self.assertEqual(["before", "before", "after", "after", "after", "after", "before", "before",
+                          "before", "before", "after", "after", "before", "after"], [root for root, _ in order])
+        self.assertEqual("0-nav-settings", order[0][1])
+        self.assertEqual((102, 41, 51, 20.5), tuple(changes[0][key] for key in (
+            "readyBeforeMs", "readyAfterMs", "firstChangeBeforeMs", "firstChangeAfterMs")))
+        self.assertFalse(changes[0]["repeatable"])
+        self.assertTrue(changes[0]["readySeparated"])
 
     def test_partial_report_is_readable_and_explicitly_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:

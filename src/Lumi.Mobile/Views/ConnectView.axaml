@@ -114,7 +114,7 @@
               <StackPanel x:Name="SetupLanguage" Spacing="8"
                           x:DataType="vm:MobileShellViewModel"
                           DataContext="{Binding $parent[views:MobileShellView].DataContext}">
-                <TextBlock Text="{loc:Str Language}" Classes="field-label" />
+                <TextBlock Text="{loc:Str Language}" FontSize="{DynamicResource Font.SizeMeta}" FontWeight="SemiBold" />
                 <sc:StrataComboBox x:Name="SetupLanguagePicker" FlowDirection="LeftToRight"
                                    ItemsSource="{Binding LanguageOptions}"
                                    SelectedItem="{Binding SelectedLanguageName, Mode=TwoWay}"
@@ -156,7 +156,7 @@
                              TextWrapping="Wrap" />
                 </StackPanel>
 
-                <Border Classes="mobile-card">
+                <Border Background="Transparent">
                   <StackPanel Spacing="6">
                     <TextBlock Text="{loc:Str ConnectFirstOpen}"
                                FontWeight="SemiBold" />
@@ -187,7 +187,7 @@
                              FlowDirection="LeftToRight"
                              Text="{Binding ManualAddress}"
                              KeyDown="OnManualAddressKeyDown" />
-                    <Border x:Name="ConnectError" Classes="mobile-card"
+                    <Border x:Name="ConnectError" CornerRadius="16"
                             Padding="14"
                             BorderBrush="{DynamicResource Brush.BorderError}"
                             Background="{DynamicResource Brush.DangerSubtle}"
@@ -314,7 +314,7 @@
                              TextAlignment="Center"
                              MaxLength="6"
                              KeyDown="OnPairingCodeKeyDown" />
-                    <Border x:Name="PairingError" Classes="mobile-card"
+                    <Border x:Name="PairingError" CornerRadius="16"
                             Padding="14"
                             BorderBrush="{DynamicResource Brush.BorderError}"
                             Background="{DynamicResource Brush.DangerSubtle}"

@@ -829,8 +829,9 @@ public sealed class RemoteEndToEndTests
             window.UpdateLayout();
             var settings = remote.GetVisualDescendants().OfType<Lumi.Mobile.Views.MobileSettingsView>().Single();
             Assert.True(settings.IsEffectivelyVisible);
-            Assert.True(settings.FindControl<StackPanel>("ChatDefaultsSettings")!.IsEffectivelyVisible);
-            Assert.Contains(shell.HostName, settings.FindControl<TextBlock>("ChatDefaultsHost")!.Text);
+            var page = settings.FindControl<StackPanel>("SettingsDetailContent")!.GetVisualDescendants().OfType<Control>().ToArray();
+            Assert.True(page.Single(control => control.Name == "ChatDefaultsSettings").IsEffectivelyVisible);
+            Assert.Contains(shell.HostName, page.OfType<TextBlock>().Single(text => text.Name == "ChatDefaultsHost").Text);
             Assert.False(settings.FindControl<Button>("SettingsAppearanceRow")!.IsEffectivelyVisible);
             Assert.False(settings.FindControl<ToggleSwitch>("SendWithEnterSwitch")!.IsEffectivelyVisible);
             Assert.True(settings.FindControl<TextBlock>("HubLocalSettingsHint")!.IsEffectivelyVisible);

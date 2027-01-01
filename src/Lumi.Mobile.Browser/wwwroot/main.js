@@ -16,6 +16,12 @@ window.dispatchEvent(new Event('lumi-pwa-main'));
 if (document.documentElement?.dataset)
     document.documentElement.dataset.lumiBootActive = 'true';
 
+// Chrome puts off whatever a page posts through its scheduler for 100 ms after a finger lands, in case a scroll follows.
+// Avalonia posts every step of its UI that way, so a touch showed nothing until the finger lifted again. A page without
+// postTask gets messages from it instead, and those are not put off.
+if (navigator.maxTouchPoints > 0 && globalThis.scheduler)
+    globalThis.scheduler.postTask = undefined;
+
 const workerEntry = /^render-worker\/[0-9a-f]{64}\/index\.html$/;
 const hostAssets = new URL('./', import.meta.url);
 const legacyWorkerPage = workerEntry.test(location.pathname.slice('/app/'.length))
@@ -304,9 +310,14 @@ async function start() {
             window.addEventListener(name, event => {
                 if (event.isTrusted && event.pointerType === 'touch') {
                     const box = document.getElementById('out').getBoundingClientRect();
-                    void notify(benchmark.ObserveTouch)(event.clientX - box.left, event.clientY - box.top, name === 'pointerdown');
+                    void notify(benchmark.ObserveTouch)(event.clientX - box.left, event.clientY - box.top,
+                        name === 'pointerdown', event.timeStamp);
                 }
             }, { capture: true, passive: true });
+        window.addEventListener('keydown', event => {
+            if (event.isTrusted)
+                void notify(benchmark.ObserveKey)(event.timeStamp);
+        }, { capture: true, passive: true });
     }
 
     configureAppLifecycle(notify(interop.SetApplicationActive));

@@ -144,7 +144,7 @@ public sealed class SearchOverlayLayoutTests
             await PumpAsync();
 
             pointerOver = row.IsPointerOver;
-            auroraVisible = FindTemplateBorder(row, "PART_Aurora")!.IsVisible;
+            auroraVisible = FindTemplateBorder(row, "PART_Aurora") is { IsVisible: true };
 
             var surface = FindTemplateBorder(row, "PART_Surface")!;
             surfaceShadowCount = surface.BoxShadow.Count;

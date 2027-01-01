@@ -50,7 +50,7 @@
     <Panel x:Name="RenameOverlay" IsVisible="{Binding IsRenaming}">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="400">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="400">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_RenameChat}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBox x:Name="RenameTextBox" Text="{Binding RenamingTitle, Mode=TwoWay}"
@@ -68,7 +68,7 @@
     <Panel x:Name="WorktreeDeleteOverlay" IsVisible="{Binding IsWorktreeDeleteDialogOpen}">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteWorktreeTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBlock Text="{Binding WorktreeDeleteMessage}" TextWrapping="Wrap"
@@ -91,7 +91,7 @@
     <Panel x:Name="SubChatDeleteOverlay" IsVisible="{Binding IsSubChatDeleteDialogOpen}">
       <Border Background="#40000000" />
       <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+              Theme="{StaticResource StrataDialogSurface}" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteSubChatsTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
           <TextBlock Text="{Binding SubChatDeleteMessage}" TextWrapping="Wrap"

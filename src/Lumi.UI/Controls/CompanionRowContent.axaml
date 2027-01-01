@@ -1,8 +1,30 @@
 <Grid xmlns="https://github.com/avaloniaui"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:lc="using:Lumi.Views.Controls"
+      xmlns:ui="using:Lumi.UI"
       x:Class="Lumi.Views.Controls.CompanionRowContent"
       ColumnDefinitions="Auto,*" ColumnSpacing="12">
+  <Grid.Styles>
+    <Style Selector="TextBlock#MyLumiRowPreview">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="lc|CompanionRow:unread TextBlock#MyLumiRowPreview">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="lc|CompanionRow[(ui|UIMotion.IsOff)=False] ContentPresenter#MyLumiRowFace">
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="lc|CompanionRow[(ui|UIMotion.IsOff)=False]:pointerover ContentPresenter#MyLumiRowFace">
+      <Setter Property="RenderTransform" Value="scale(1.045)" />
+    </Style>
+  </Grid.Styles>
   <ContentPresenter x:Name="MyLumiRowFace" VerticalAlignment="Center" Content="{Binding $parent[lc:CompanionRow].Face}" />
   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">

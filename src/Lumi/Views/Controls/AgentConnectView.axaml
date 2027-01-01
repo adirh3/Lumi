@@ -74,7 +74,7 @@
     </StackPanel>
 
     <!-- ── At work ── -->
-    <Border x:Name="AgentProgress" Classes="mg-inset" Padding="16,14" IsVisible="{Binding IsWorkingStage}">
+    <Border x:Name="AgentProgress" Theme="{StaticResource Mg.Inset}" Padding="16,14" IsVisible="{Binding IsWorkingStage}">
       <Grid ColumnDefinitions="Auto,*">
         <Border Classes="ec-progress-icon active" VerticalAlignment="Top">
           <Border Classes="ec-pulse" />
@@ -104,7 +104,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Classes="ec-hint" Text="{loc:Str AgentConnect_StepSignIn}" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding ShowsMethods}" />
-      <Border Classes="mg-inset" Padding="16,14" IsVisible="{Binding IsWaiting}">
+      <Border Theme="{StaticResource Mg.Inset}" Padding="16,14" IsVisible="{Binding IsWaiting}">
         <Grid ColumnDefinitions="Auto,*">
           <Border Classes="ec-progress-icon active" Margin="0,1,0,0" VerticalAlignment="Top">
             <Border Classes="ec-pulse" />
@@ -128,7 +128,7 @@
         <TextBlock Classes="mg-empty-title" Text="{Binding ReadyTitle}" Margin="0,4,0,0" />
       </StackPanel>
       <TextBlock Classes="ec-hint" Text="{Binding ModelsText}" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding IsNew}" Margin="0,-10,0,0" />
-      <Border Classes="mg-inset" Padding="16,12">
+      <Border Theme="{StaticResource Mg.Inset}" Padding="16,12">
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -147,7 +147,7 @@
             <Button x:Name="AgentUpdateButton" Grid.Column="1" Classes="mg-button" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding ConnectCommand}"
                     IsEnabled="{Binding IsIdle}" IsVisible="{Binding Update, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Update}" />
           </Grid>
-          <Border Classes="mg-card-divider" />
+          <Border Theme="{StaticResource Mg.CardDivider}" />
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2" VerticalAlignment="Center">
               <TextBlock Classes="ec-strong" Text="{Binding DefaultText}" />

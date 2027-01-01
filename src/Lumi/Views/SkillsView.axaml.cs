@@ -13,8 +13,6 @@ public partial class SkillsView : UserControl
     public SkillsView()
     {
         InitializeComponent();
-        if (this.FindControl<TextBlock>("SkillSaveHint") is { } hint)
-            hint.Text = ManagementPage.SaveHint;
         ManagementPage.ResetScrollOn(this, "SkillDetailScroll", nameof(SkillsViewModel.SelectedSkill));
         ManagementPage.FocusNameWhenNew(this, "SkillNameInput", nameof(SkillsViewModel.IsNewSkill),
             static dc => dc is SkillsViewModel { IsNewSkill: true });
@@ -55,6 +53,6 @@ public partial class SkillsView : UserControl
         if (sender is StrataIconPicker picker && DataContext is SkillsViewModel vm)
             vm.EditIconGlyph = picker.SelectedIcon ?? "⚡";
 
-        this.FindControl<Button>("SkillIconPickerButton")?.Flyout?.Hide();
+        ManagementPage.Find<Button>(this, "SkillIconPickerButton")?.Flyout?.Hide();
     }
 }

@@ -39,7 +39,7 @@ public sealed class ChatPauseControlsTests
         Assert.Equal("{Binding PauseChatCommand}", Attribute(button, "Command"));
         Assert.Equal("{Binding CanPauseChat}", Attribute(button, "IsVisible"));
         // A quiet tool like the microphone, so Stop stays the one disc beside it.
-        Assert.Contains("composer-tool", Attribute(button, "Classes")!.Split(' '));
+        Assert.Equal("{StaticResource StrataComposerTool}", Attribute(button, "Theme"));
         Assert.DoesNotContain(view.Descendants(),
             element => (string?)element.Attribute(Xaml + "Name") == "CodingStrip");
         Assert.DoesNotContain(header.Descendants(),

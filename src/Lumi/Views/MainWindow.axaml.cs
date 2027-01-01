@@ -12,6 +12,7 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -94,6 +95,7 @@ public partial class MainWindow : DpiAwareWindow
     private readonly Dictionary<int, PageScrollState> _sidebarScrollStates = [];
     private sealed record PageScrollState(object? Key, ManagementPage.ScrollState Scroll);
     private Border? _sidebarBorder;
+    private ContextMenu? _sidebarRowMenu;
     private Border? _contentArea;
     private Thumb? _sidebarResizeThumb;
     private Border? _navPill;
@@ -368,6 +370,8 @@ public partial class MainWindow : DpiAwareWindow
         UnreadRevealHost.Dismissed += CloseUnreadPanel;
         _mainPanel!.SizeChanged += OnInboxAnchorChanged;
         _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
+        // A finger that holds a row and then moves on is scrolling.
+        _sidebarBorder.AddHandler(ContextCanceledEvent, (_, _) => _sidebarRowMenu?.Close());
 
 
         _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller")!;
@@ -2211,42 +2215,47 @@ public partial class MainWindow : DpiAwareWindow
     }
 
     /// <summary>
-    /// Keeps the chat's context menu associated with its row's <see cref="Chat"/> and prepares its
-    /// lightweight chat-specific actions. Dynamic submenus are populated only when the context menu
-    /// opens so startup does not materialize every tag and project target for every realized chat row.
+    /// Opens the right-click menu of a sidebar row, made for the occasion from its list's "Sidebar.RowMenu".
+    /// A menu kept in every row took ten times as long to make as the row itself, and few are ever opened.
     /// </summary>
-    private void OnChatRowDataContextChanged(object? sender, EventArgs e)
+    private void OnSidebarRowMenuRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (sender is not Control row || row.ContextMenu is not ContextMenu menu) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } row
+            || row.FindResource("Sidebar.RowMenu") is not IDataTemplate template
+            || template.Build(row.DataContext) is not ContextMenu menu)
+            return;
 
-        var chat = row.DataContext as Chat;
-        menu.Tag = chat;
-        if (chat is not null)
-            UpdateChatPinMenuItem(menu, chat);
+        DismissChatHoverPreview();
+        if (row.DataContext is Chat chat)
+            PrepareChatMenu(menu, chat);
+        // Asked from the keyboard, it opens under the row and the arrows go on in it. A click leaves the keyboard alone.
+        if (!e.TryGetPosition(null, out _))
+            (menu.Placement, menu.Focusable) = (PlacementMode.Bottom, true);
+
+        _sidebarRowMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_sidebarRowMenu, menu))
+                _sidebarRowMenu = null;
+        };
+        menu.Open(row);
+        e.Handled = true;
     }
 
     /// <summary>
-    /// Rebuilds a chat's "Move to Project" submenu when its context menu opens so it always reflects the
-    /// live project list and marks the chat's current location. Includes an "All projects" target that
+    /// What depends on the chat: its archive, pin and job actions, its tags, and a "Move to Project" submenu that
+    /// reflects the live project list and marks the chat's current location, with an "All projects" target that
     /// moves the chat out of any project.
     /// </summary>
-    private void OnChatContextMenuOpening(object? sender, CancelEventArgs e)
+    private void PrepareChatMenu(ContextMenu menu, Chat chat)
     {
-        DismissChatHoverPreview();
-        if (sender is not ContextMenu menu) return;
-
-        // The menu's own DataContext is not yet inherited when Opening fires, so resolve the row's
-        // Chat from the Tag we stashed on DataContextChanged (falling back to DataContext if present).
-        if ((menu.Tag as Chat ?? menu.DataContext as Chat) is Chat chat)
-        {
-            if (DataContext is MainViewModel vm && menu.Items.OfType<MenuItem>()
-                .FirstOrDefault(item => item.Name == "ToggleArchiveChatMenuItem") is { } archiveItem)
-                ChatMenuBuilder.UpdateArchiveItem(archiveItem, vm, chat);
-            UpdateChatPinMenuItem(menu, chat);
-            UpdateChatJobMenuItems(menu, chat);
-            TryPopulateChatTagSubmenu(menu, chat);
-            TryPopulateMoveToProjectSubmenu(menu, chat);
-        }
+        if (DataContext is MainViewModel vm && menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(item => item.Name == "ToggleArchiveChatMenuItem") is { } archiveItem)
+            ChatMenuBuilder.UpdateArchiveItem(archiveItem, vm, chat);
+        UpdateChatPinMenuItem(menu, chat);
+        UpdateChatJobMenuItems(menu, chat);
+        TryPopulateChatTagSubmenu(menu, chat);
+        TryPopulateMoveToProjectSubmenu(menu, chat);
     }
 
     private void OnMyLumiContextMenuOpening(object? sender, CancelEventArgs e)

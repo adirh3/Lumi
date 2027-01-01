@@ -638,7 +638,7 @@
         </ItemsControl>
       </ScrollViewer>
 
-      <ScrollViewer x:Name="WsScroller" Classes="hover-scroll mobile-scroll">
+      <ScrollViewer x:Name="WsScroller" Classes="scroll-fade mobile-scroll">
         <StackPanel x:Name="WsContent" Margin="10,0,10,16" Spacing="{DynamicResource Space.Overview}">
 
           <!-- No search matches -->

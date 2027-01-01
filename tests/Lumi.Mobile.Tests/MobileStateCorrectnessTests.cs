@@ -226,7 +226,7 @@ public sealed class MobileStateCorrectnessTests
         Assert.Equal("Copilot Fusion", Assert.Single(chat.ModelOptions).Label);
         Assert.True(chat.ModelOptions[0].IsSelected);
         Assert.Equal("Max", chat.Quality);
-        Assert.Equal("Copilot Fusion · Max", chat.ModelSummary);
+        Assert.Equal("Copilot Fusion", chat.ModelDisplayName);
 
         chat.PickModelCommand.Execute(variants[0]);
         Assert.Equal(variants[2], chat.Model);
@@ -3014,7 +3014,6 @@ public sealed class MobileStateCorrectnessTests
 
         Assert.True(chat.CanChooseWorktree);
         Assert.True(chat.UseWorktree);
-        Assert.Equal("New worktree", chat.WorkspaceSummary);
     }
 
     [Fact]

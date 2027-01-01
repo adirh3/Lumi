@@ -1,11 +1,14 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Views.Controls;
 using Xunit;
 
@@ -70,20 +73,60 @@ public sealed class RevealPanelTests
         {
             object? Files() => new Func<IServiceProvider?, object?>(_ => new TemplateResult<Control>(new Border(), new NameScope()));
             var part = new OptionalPart { Part = Files() };
-            Assert.Null(part.Child);
-            Assert.False(part.IsVisible);
+            var fromTheStart = new OptionalPart { IsWanted = true, Part = Files() };
+            var window = new Window { Content = new StackPanel { Children = { part, fromTheStart } } };
+            try
+            {
+                Assert.Null(part.Child);
+                Assert.False(part.IsVisible);
 
-            part.IsWanted = true;
-            var files = part.Child;
-            Assert.NotNull(files);
-            Assert.True(part.IsVisible);
+                part.IsWanted = true;
+                var files = part.Child;
+                Assert.NotNull(files);
+                Assert.True(part.IsVisible);
 
-            part.IsWanted = false;
-            Assert.False(part.IsVisible);
-            part.IsWanted = true;
-            Assert.Same(files, part.Child);
+                part.IsWanted = false;
+                Assert.False(part.IsVisible);
+                part.IsWanted = true;
+                Assert.Same(files, part.Child);
 
-            Assert.NotNull(new OptionalPart { IsWanted = true, Part = Files() }.Child);
+                Assert.NotNull(fromTheStart.Child);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>A row gets its data just before it joins the page. A part built in between would never find that page.</summary>
+    [Fact]
+    public async Task APartARowHasFromTheStartFindsThePageAroundIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            object? PageName() => new Func<IServiceProvider?, object?>(_ => new TemplateResult<Control>(new TextBlock
+            {
+                [!TextBlock.TextProperty] = new Binding(nameof(Control.Tag))
+                {
+                    // What $parent[UserControl] is in XAML.
+                    RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor) { AncestorType = typeof(UserControl), Tree = TreeType.Logical }
+                }
+            }, new NameScope()));
+            var rows = new ItemsControl
+            {
+                ItemsSource = new[] { true },
+                ItemTemplate = new FuncDataTemplate<bool>((_, _) => new Border
+                {
+                    Child = new OptionalPart { [!OptionalPart.IsWantedProperty] = new Binding(), Part = PageName() }
+                })
+            };
+            var window = new Window { Content = new UserControl { Tag = "Jobs", Content = rows } };
+            window.Show();
+            try
+            {
+                Pump(window);
+                Assert.Equal("Jobs", Assert.Single(rows.GetVisualDescendants().OfType<TextBlock>()).Text);
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

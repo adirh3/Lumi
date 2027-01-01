@@ -1,11 +1,11 @@
-<Border xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sc="using:StrataTheme.Controls"
-        xmlns:ui="using:Lumi.UI"
-        x:Class="Lumi.Views.Controls.CheckoutChip"
-        x:DataType="ui:INewChatCheckout"
-        Classes="composer-chip checkout-chip"
-        IsVisible="{Binding ShowComposerCheckout}">
+<sc:ComposerChip xmlns="https://github.com/avaloniaui"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:sc="using:StrataTheme.Controls"
+                 xmlns:ui="using:Lumi.UI"
+                 x:Class="Lumi.Views.Controls.CheckoutChip"
+                 x:DataType="ui:INewChatCheckout"
+                 Classes="checkout-chip"
+                 IsVisible="{Binding ShowComposerCheckout}">
   <StackPanel Orientation="Horizontal">
     <Button x:Name="ComposerGitButton"
             Classes="subtle chip-seg"
@@ -20,13 +20,14 @@
         <!-- A new worktree is made from the branch when the chat starts, and starts clean. -->
         <TextBlock Classes="chip-name" Text="{ui:Str Git_NewWorktree}"
                    IsVisible="{Binding IsWorktreePending}" />
-        <TextBlock Classes="git-mode" Margin="-2,0,0,0" Text="{ui:Str Git_FromBranch}"
+        <TextBlock Theme="{StaticResource CheckoutMode}" Margin="-2,0,0,0" Text="{ui:Str Git_FromBranch}"
                    IsVisible="{Binding IsWorktreePending}" />
-        <TextBlock Classes="git-branch" Text="{Binding GitBranchLabel}" />
-        <TextBlock Classes="git-mode" Margin="-2,0,0,0"
+        <TextBlock Theme="{StaticResource CheckoutBranch}" Text="{Binding GitBranchLabel}" />
+        <TextBlock Theme="{StaticResource CheckoutMode}" Margin="-2,0,0,0"
                    Text="{Binding GitCheckoutModeLabel, StringFormat='· {0}'}"
                    IsVisible="{Binding !IsWorktreePending}" />
-        <sc:StrataLineIcon Classes="git-chevron" Data="{x:Static sc:StrataIcons.ChevronDown}" />
+        <sc:StrataLineIcon Classes="git-chevron" Width="11" Height="11" StrokeThickness="2" VerticalAlignment="Center"
+                           Data="{x:Static sc:StrataIcons.ChevronDown}" />
       </StackPanel>
     </Button>
     <Border Classes="chip-divider" IsVisible="{Binding ShowCheckoutChanges}" />
@@ -39,11 +40,11 @@
             AutomationProperties.HelpText="{ui:Str Git_ShowChanges}">
       <Panel x:DataType="ui:IChangeTotals" DataContext="{Binding WorkspaceGit}">
         <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasTotalStats}">
-          <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
-          <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
+          <TextBlock Theme="{StaticResource LinesAdded}" Text="{Binding TotalAddedLabel}" />
+          <TextBlock Theme="{StaticResource LinesRemoved}" Text="{Binding TotalRemovedLabel}" />
         </StackPanel>
-        <TextBlock Classes="git-mode" Text="{Binding TotalFilesLabel}" IsVisible="{Binding !HasTotalStats}" />
+        <TextBlock Theme="{StaticResource CheckoutMode}" Text="{Binding TotalFilesLabel}" IsVisible="{Binding !HasTotalStats}" />
       </Panel>
     </Button>
   </StackPanel>
-</Border>
+</sc:ComposerChip>

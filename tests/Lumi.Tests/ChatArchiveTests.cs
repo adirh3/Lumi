@@ -325,13 +325,11 @@ public sealed class ChatArchiveTests
 
                 var row = archivedHost.GetVisualDescendants().OfType<ListBoxItem>()
                     .Single(item => ReferenceEquals(item.DataContext, archived));
-                var target = row.GetVisualDescendants().OfType<Panel>().Single(panel => panel.ContextMenu is not null);
-                var menu = target.ContextMenu!;
-                var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+                var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
                 window.MouseDown(point, MouseButton.Right);
                 window.MouseUp(point, MouseButton.Right);
                 Dispatcher.UIThread.RunJobs();
-                Assert.True(menu.IsOpen);
+                var menu = window.GetVisualDescendants().OfType<ContextMenu>().Single(static menu => menu.IsOpen);
                 var archive = menu.Items.OfType<MenuItem>()
                     .Single(item => item.Name == "ToggleArchiveChatMenuItem");
                 Assert.Equal(unarchiveLabel, archive.Header);
@@ -345,12 +343,12 @@ public sealed class ChatArchiveTests
                 window.UpdateLayout();
                 var activeRow = window.GetVisualDescendants().OfType<ListBoxItem>()
                     .Single(item => ReferenceEquals(item.DataContext, active));
-                var activeTarget = activeRow.GetVisualDescendants().OfType<Panel>().Single(panel => panel.ContextMenu is not null);
-                var activeMenu = activeTarget.ContextMenu!;
-                activeMenu.Open(activeTarget);
+                activeRow.RaiseEvent(new ContextRequestedEventArgs());
+                var activeMenu = window.GetVisualDescendants().OfType<ContextMenu>().Last(static menu => menu.IsOpen);
                 var activeArchive = activeMenu.Items.OfType<MenuItem>()
                     .Single(item => item.Name == "ToggleArchiveChatMenuItem");
                 Assert.Equal(archiveLabel, activeArchive.Header);
+                Assert.Same(active, activeArchive.CommandParameter);
                 activeMenu.Close();
                 await main.RevealChatAsync(active);
                 window.UpdateLayout();

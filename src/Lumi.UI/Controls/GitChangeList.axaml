@@ -424,7 +424,7 @@
     <Panel x:Name="GitChangesBody">
       <!-- ── Source › folder › file, as one virtualized list of rows ── -->
       <ScrollViewer x:Name="GitChangesScroller"
-                    Classes="hover-scroll mobile-scroll"
+                    Classes="scroll-fade mobile-scroll"
                     HorizontalScrollBarVisibility="Disabled"
                     Padding="0,0,2,10">
         <StackPanel x:Name="GitChangesFlow">

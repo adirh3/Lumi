@@ -1233,6 +1233,65 @@ public sealed class MobilePlacesNavigationTests
     }
 
     /// <summary>
+    /// A page takes touches once it has been drawn, and each has its own places at the same spot. Someone who taps
+    /// another place before that still gets there, also right beside the first, where Avalonia sees a double tap.
+    /// A tap elsewhere wasn't meant for a page nobody has seen yet.
+    /// </summary>
+    [Theory]
+    [InlineData("Settings Chats", MobilePlace.Chats)]
+    [InlineData("Settings Chats Jobs", MobilePlace.Jobs)]
+    [InlineData("Settings Chats elsewhere", MobilePlace.Chats)]
+    [InlineData("Settings elsewhere", MobilePlace.Settings)]
+    [InlineData("Jobs Customize", MobilePlace.Customize, true)]
+    [InlineData("Jobs Customize", MobilePlace.Customize, true, FlowDirection.RightToLeft)]
+    public async Task PlacesTappedBeforeTheFirstIsDrawnStillOpen(
+        string taps, MobilePlace expected, bool beside = false, FlowDirection direction = FlowDirection.LeftToRight)
+    {
+        using var session = HeadlessMobileSession.Start();
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            await using var shell = new MobileShellViewModel(store: session.NewStore(), post: action => action());
+            shell.IsPaired = shell.IsConnected = shell.IsHostReady = true;
+            var view = new MobileShellView { DataContext = shell, FlowDirection = direction };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            using var finger = (TouchDevice)Activator.CreateInstance(typeof(TouchDevice), nonPublic: true)!;
+            try
+            {
+                window.Show();
+                shell.ShowLaunchHome();
+                await Frames(window, 500);
+                var places = view.GetVisualDescendants().OfType<PlacesBarView>().Single(bar => bar.Name == "DrawerPlaces")
+                    .GetVisualDescendants().OfType<Button>().ToDictionary(button => button.Name!);
+                var closed = places["PlacesJobsButton"].Bounds.Width;
+                // On its icon, which stays put while the open place's name folds away beside it.
+                var points = taps.Split(' ').Select((name, order) => !places.TryGetValue($"Places{name}Button", out var place)
+                    ? new Point(206, 300)
+                    : place.TranslatePoint(new Point(!beside ? closed / 2 : order == 0 ? closed - 2 : 2, place.Bounds.Height / 2), window)!.Value).ToList();
+
+                for (var order = 0; order < points.Count; order++)
+                {
+                    MobileExperiencePolishTests.TouchTap(window, points[order], at: 1000 + 150 * (ulong)order, finger);
+                    Assert.NotEqual(MobilePlace.Chats, shell.Place);
+                }
+                await Frames(window, 300);
+
+                Assert.Equal(expected, shell.Place);
+                Assert.Equal(SettingsSection.None, shell.SettingsSection);
+            }
+            catch (Exception error)
+            {
+                failure = ExceptionDispatchInfo.Capture(error);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
+    }
+
+    /// <summary>
     /// The places pill is the desktop's nav pill in the desktop's ink, in the floating glass every floating
     /// surface wears (the composer's tint, rim and quiet elevation) over one frost of its own and nothing else
     /// (no sheen); the places you are not in are quiet glyphs, the open one takes the accent and its name the

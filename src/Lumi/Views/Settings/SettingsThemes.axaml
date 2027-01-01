@@ -1,0 +1,149 @@
+<!--
+  Settings' own surfaces, as themes, so that only the borders that wear one pay for it (Management/ManagementThemes.axaml
+  has the ones it shares with the management pages, and the reason). How they answer to the button around them, and the
+  kinds of tile and chip only Settings has, are in SettingsStyles.axaml.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sa="using:StrataTheme.Animation">
+
+  <!-- The accent washes the top of every page, so a new accent shows at once. -->
+  <ControlTheme x:Key="St.Wash" TargetType="Border">
+    <Setter Property="Height" Value="240" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="Opacity" Value="0.07" />
+    <Setter Property="OpacityMask">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF000000" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </LinearGradientBrush>
+    </Setter>
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Cards and rows ══════════════════════════ -->
+  <ControlTheme x:Key="St.Card" TargetType="Border" BasedOn="{StaticResource Mg.Section}">
+    <Setter Property="Padding" Value="18,16,18,18" />
+  </ControlTheme>
+  <!-- The inset a card's rows are in. -->
+  <ControlTheme x:Key="St.Rows" TargetType="Border" BasedOn="{StaticResource Mg.Inset}">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </ControlTheme>
+  <ControlTheme x:Key="St.Row" TargetType="Border">
+    <Setter Property="Padding" Value="16,12" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="St.RowDivider" TargetType="Border">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="16,0" />
+    <Setter Property="Background" Value="{DynamicResource Mg.Divider}" />
+  </ControlTheme>
+  <!-- The search mark sits in the row's padding, so labels never move. -->
+  <ControlTheme x:Key="St.RowHighlight" TargetType="Border">
+    <Setter Property="Width" Value="3" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Margin" Value="-10,2,7,2" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Choices ══════════════════════════ -->
+  <!-- A theme's picture: the frame clips it to its rounded corners; the outline is drawn over the picture, so the
+       picture's square corners never paint over it. -->
+  <ControlTheme x:Key="St.ThemeFrame" TargetType="Border">
+    <Setter Property="Height" Value="84" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="RenderTransform" Value="translateY(0)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="St.ThemeOutline" TargetType="Border">
+    <Setter Property="Margin" Value="-2" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="St.SwatchRing" TargetType="Border">
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="St.OptionFrame" TargetType="Border">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="Padding" Value="13,11" />
+    <Setter Property="Background" Value="{DynamicResource Mg.CardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Live preview ══════════════════════════ -->
+  <ControlTheme x:Key="St.Preview" TargetType="Border">
+    <Setter Property="Height" Value="196" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Background}" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="BoxShadow" Value="0 10 30 -18 #66000000" />
+  </ControlTheme>
+  <ControlTheme x:Key="St.PreviewLine" TargetType="Border">
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="Opacity" Value="0.1" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </ControlTheme>
+
+  <!-- ══════════════════════════ Heroes (Profile, AI Features, About) ══════════════════════════ -->
+  <ControlTheme x:Key="St.Hero" TargetType="Border">
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+    <Setter Property="Background" Value="{DynamicResource Mg.SectionBackground}" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </ControlTheme>
+  <ControlTheme x:Key="St.HeroGlow" TargetType="Border">
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    <Setter Property="Opacity" Value="0.12" />
+    <Setter Property="OpacityMask">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+        <GradientStop Offset="0" Color="#FF000000" />
+        <GradientStop Offset="0.7" Color="#00000000" />
+      </LinearGradientBrush>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

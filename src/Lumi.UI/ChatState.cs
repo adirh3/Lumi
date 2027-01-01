@@ -107,6 +107,9 @@ public sealed class ChatListSection
             for (var i = start; i < end; i++)
             {
                 var position = i - start;
+                // What left goes first. Otherwise every row below it moves up by itself, and the list builds each one again.
+                while (position < rows.Count && !IsShown(rows[position], i, end))
+                    rows.RemoveAt(position);
                 if (position < rows.Count && ReferenceEquals(rows[position], chats[i]))
                     continue;
                 var previous = position < rows.Count ? rows.IndexOf(chats[i]) : -1;
@@ -123,6 +126,15 @@ public sealed class ChatListSection
             sections.RemoveAt(sections.Count - 1);
 
         static Guid? ParentOf(IChatRow row) => row.IsSubChat ? row.ParentChatId : null;
+
+        // A row that keeps its place matches on the first compare, so a list that didn't change stays cheap.
+        bool IsShown(IChatRow row, int from, int to)
+        {
+            for (var i = from; i < to; i++)
+                if (ReferenceEquals(chats[i], row))
+                    return true;
+            return false;
+        }
     }
 }
 

@@ -5,8 +5,8 @@
        x:DataType="ui:IChangeTotals">
   <Viewbox StretchDirection="DownOnly" IsVisible="{Binding HasTotalStats}">
     <StackPanel Orientation="Horizontal" Spacing="5">
-      <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
-      <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
+      <TextBlock Theme="{StaticResource LinesAdded}" Text="{Binding TotalAddedLabel}" />
+      <TextBlock Theme="{StaticResource LinesRemoved}" Text="{Binding TotalRemovedLabel}" />
     </StackPanel>
   </Viewbox>
   <TextBlock Classes="header-pill-text" Text="{Binding TotalFilesLabel}"

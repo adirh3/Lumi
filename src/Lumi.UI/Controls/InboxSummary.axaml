@@ -4,6 +4,20 @@
       xmlns:lc="using:Lumi.Views.Controls"
       x:Class="Lumi.Views.Controls.InboxSummary"
       ColumnDefinitions="Auto,Auto,*">
+  <Grid.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Button:pointerover TextBlock, Button.open TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border.inbox-dot">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border.inbox-dot.pending">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+  </Grid.Styles>
   <StackPanel x:Name="NotificationActivity" Orientation="Horizontal" Spacing="3" Margin="0,0,11,0"
               IsVisible="{Binding !!$parent[lc:InboxSummary].ActivityCount}" VerticalAlignment="Center">
     <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Wave}" IsVisible="{Binding $parent[lc:InboxSummary].IsWorking}"

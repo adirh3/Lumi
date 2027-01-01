@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using StrataTheme.Controls;
 
 namespace Lumi.UI;
 
@@ -40,7 +41,7 @@ public sealed record ChatMark(string Glyph, Color Hue)
 
     public static string InitialOf(string name) =>
         name.Trim() is { Length: > 0 } trimmed
-            ? StringInfo.GetNextTextElement(trimmed).ToUpper(CultureInfo.CurrentCulture)
+            ? TextCasing.ToUpper(StringInfo.GetNextTextElement(trimmed))
             : "•";
 
     /// <summary>Null when the chat has neither a project nor an agent: its title stands on its own.</summary>

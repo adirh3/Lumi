@@ -13,8 +13,6 @@ public partial class AgentsView : UserControl
     public AgentsView()
     {
         InitializeComponent();
-        if (this.FindControl<TextBlock>("LumiSaveHint") is { } hint)
-            hint.Text = ManagementPage.SaveHint;
         ManagementPage.ResetScrollOn(this, "LumiDetailScroll", nameof(AgentsViewModel.SelectedAgent));
         ManagementPage.FocusNameWhenNew(this, "LumiNameInput", nameof(AgentsViewModel.IsNewAgent),
             static dc => dc is AgentsViewModel { IsNewAgent: true });
@@ -55,6 +53,6 @@ public partial class AgentsView : UserControl
         if (sender is StrataIconPicker picker && DataContext is AgentsViewModel vm)
             vm.EditIconGlyph = picker.SelectedIcon ?? "✦";
 
-        this.FindControl<Button>("AgentIconPickerButton")?.Flyout?.Hide();
+        ManagementPage.Find<Button>(this, "AgentIconPickerButton")?.Flyout?.Hide();
     }
 }

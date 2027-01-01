@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -118,6 +119,27 @@ public sealed class BackgroundJobsViewModelTests
         Assert.Equal(1, harness.ViewModel.EnabledFacet.Count);
         Assert.Equal(0, harness.ViewModel.PausedFacet.Count);
         Assert.False(harness.ViewModel.PausedFacet.HasItems);
+    }
+
+    [Fact]
+    public void Facets_HideAJobWithoutMovingTheOthers()
+    {
+        var chat = CreateChat("Monitoring");
+        var enabled = CreateJob(chat.Id, "Morning digest");
+        enabled.IsEnabled = true;
+        var flights = CreateJob(chat.Id, "Flight prices");
+        var hotels = CreateJob(chat.Id, "Hotel prices");
+        var data = new AppData { Chats = [chat], BackgroundJobs = [enabled, flights, hotels] };
+        using var harness = CreateHarness(data);
+        Assert.Equal([enabled, flights, hotels], harness.ViewModel.Jobs);
+        var changes = new List<NotifyCollectionChangedAction>();
+        harness.ViewModel.Jobs.CollectionChanged += (_, change) => changes.Add(change.Action);
+
+        harness.ViewModel.PausedFacet.SelectCommand.Execute(null);
+
+        Assert.Equal([flights, hotels], harness.ViewModel.Jobs);
+        // The list builds each row it moves again.
+        Assert.Equal([NotifyCollectionChangedAction.Remove], changes);
     }
 
     [Fact]

@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Views.Controls;
+using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -710,7 +711,7 @@ public sealed class PopulatedTemplateRenderTests
                 var lone = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataAiToolCall>(), row => row.IsEffectivelyVisible);
                 AssertChatCardSurface(lone, "PART_Root");
                 Assert.True(window.GetVisualDescendants().OfType<Border>()
-                    .Single(border => border.Classes.Contains("single-step-line") && border.DataContext is WorkGroupViewModel { Id: "w3" }).IsVisible);
+                    .Single(border => border.Name == "SingleStepLine" && border.DataContext is WorkGroupViewModel { Id: "w3" }).IsVisible);
 
                 // The files a turn changed follow its answer, with the lines they gained and lost.
                 var changed = Card("files");
@@ -888,7 +889,7 @@ public sealed class PopulatedTemplateRenderTests
                     .Single(card => card.DataContext is Lumi.UI.AnswerSources);
                 sources.IsExpanded = true;
                 Dispatcher.UIThread.RunJobs();
-                Assert.Single(sources.GetVisualDescendants().OfType<Button>(), row => row.Classes.Contains("transcript-row"));
+                Assert.Single(sources.GetVisualDescendants().OfType<Button>(), row => row.Name == "TranscriptRow");
                 Assert.True(Assert.IsType<Lumi.UI.AnswerSources>(sources.DataContext).IsExpanded);
                 Assert.Contains(sources.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "Verified source");
 
@@ -938,17 +939,13 @@ public sealed class PopulatedTemplateRenderTests
             shell =>
             {
                 var view = new ChatDetailView { DataContext = shell };
-                // Put decoys for ChatDetailView-internal styles inside ChatDetailView itself (outside
-                // the transcript) so the assertions prove the tighter scope.
-                var chatRoot = view.FindControl<Panel>("ChatRoot")!;
-                chatRoot.Children.Add(new Border { Name = "ForeignWell", Classes = { "transcript-well" } });
-                chatRoot.Children.Add(new Button { Name = "ForeignTranscriptChip", Classes = { "transcript-chip" }, Content = "Other" });
                 return new StackPanel
                 {
                     Children =
                     {
                         view,
-                        new Border { Name = "ForeignGroupCard", Classes = { "group-card" } },
+                        new RowTile { Name = "AgentTile", Classes = { "agent" }, Child = new PathIcon() },
+                        new Border { Name = "ForeignTile", Classes = { "agent" }, Child = new PathIcon() },
                         new Button { Name = "ForeignComposerModel", Classes = { "composer-model" }, Content = "Other" }
                     }
                 };
@@ -956,17 +953,18 @@ public sealed class PopulatedTemplateRenderTests
             (window, _) =>
             {
                 var view = window.GetVisualDescendants().OfType<ChatDetailView>().Single();
-                var foreignCard = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ForeignGroupCard");
-                var foreignWell = view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ForeignWell");
+                var foreignTile = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ForeignTile");
                 var foreignModel = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ForeignComposerModel");
-                var foreignChip = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ForeignTranscriptChip");
 
                 // Unrelated controls outside their owning view/sheet keep default styling.
-                Assert.Equal(default, foreignCard.CornerRadius);
-                Assert.Equal(default, foreignWell.CornerRadius);
-                Assert.Equal(default, foreignWell.Padding);
+                Assert.Equal(default, foreignTile.CornerRadius);
+                Assert.True(window.TryFindResource("Brush.Hue.Agent", window.ActualThemeVariant, out var agentHue));
+                Assert.NotSame(agentHue, Assert.IsType<PathIcon>(foreignTile.Child).Foreground);
                 Assert.NotEqual(new Thickness(10, 0, 8, 0), foreignModel.Padding);
-                Assert.NotEqual(new CornerRadius(19), foreignChip.CornerRadius);
+
+                var agentTile = window.GetVisualDescendants().OfType<RowTile>().Single(b => b.Name == "AgentTile");
+                Assert.Equal(new CornerRadius(10), agentTile.CornerRadius);
+                Assert.Same(agentHue, Assert.IsType<PathIcon>(agentTile.Child).Foreground);
 
                 // Intended controls inside ChatDetailView and its transcript keep their styling.
                 var modelBtn = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ComposerModelButton");

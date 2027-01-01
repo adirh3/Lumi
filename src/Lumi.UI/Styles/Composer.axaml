@@ -5,9 +5,17 @@
         xmlns:lc="using:Lumi.Views.Controls">
   <!-- What a chat adds to Strata's composer, and the follow-ups over it. -->
 
+  <!-- ── Glass ──
+       The card frosts only while history is behind it, as the pane of glass beneath it does (ComposerGlass); at rest it
+       lets the presence glow through without spending GPU on a blur of nothing. The frost adds no tint, and over the empty
+       canvas it looks like the canvas, so turning it on changes only the history that has slid beneath. -->
+  <Style Selector="sc|StrataChatComposer#Composer.glass:not(.frosted) /template/ sc|StrataBackdropBlur#PART_Backdrop">
+    <Setter Property="BlurRadius" Value="0" />
+  </Style>
+
   <!-- ── Pause ──
        Pause holds a run where it stands and keeps everything it has done. While Lumi works it sits on the
-       composer beside Stop, a quiet tool like the microphone (Strata's composer-tool: no fill at rest, a
+       composer beside Stop, a quiet tool like the microphone (Strata's StrataComposerTool: no fill at rest, a
        catch of light under the pointer), so Stop stays the one disc there. -->
   <Style Selector="Button#PauseChatButton.composer-pause">
     <Setter Property="Width" Value="{DynamicResource Size.ComposerPause}" />
@@ -24,7 +32,7 @@
 
   <!-- On a new chat's composer the checkout is a split chip in the composer's chip language: 28px, the
        project's tile, then what changed. Each half lights on hover, as in the header's pills. -->
-  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip">
+  <Style Selector="sc|ComposerChip#ComposerGitChip.checkout-chip">
     <Setter Property="Padding" Value="1" />
   </Style>
   <Style Selector="#ComposerGitChip Button.chip-seg">
@@ -45,13 +53,28 @@
   <Style Selector="#ComposerGitChip Button.chip-seg /template/ Border#PART_Surface">
     <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
   </Style>
-  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip Border.chip-tile">
+  <Style Selector="sc|ComposerChip#ComposerGitChip.checkout-chip Border.chip-tile">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerProjectTile}" />
   </Style>
-  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip sc|StrataLineIcon.chip-icon">
+  <Style Selector="sc|ComposerChip#ComposerGitChip.checkout-chip sc|StrataLineIcon.chip-icon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerProjectHue}" />
   </Style>
-  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip Border.chip-divider">
+  <!-- The branch breathes while git refreshes, on the chip and on its card. -->
+  <Style Selector="Button#ComposerGitButton.refreshing sc|StrataLineIcon.chip-icon,
+                   Button#ComposerGitButton.refreshing sc|StrataLineIcon.git-icon">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.25" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
+    <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Button#ComposerGitButton sc|StrataLineIcon.git-chevron">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Button#ComposerGitButton:pointerover sc|StrataLineIcon.git-chevron">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="sc|ComposerChip#ComposerGitChip.checkout-chip Border.chip-divider">
     <Setter Property="Width" Value="1" />
     <Setter Property="Height" Value="14" />
     <Setter Property="Margin" Value="1,0" />
@@ -242,6 +265,7 @@
        rises in on the render thread (FollowUpRow), which owns the button's own opacity, transform and
        transitions, so the surface and its content carry the transitions here. -->
   <Style Selector="#SuggestionChipsRow Button.follow-up-chip">
+    <Setter Property="Template" Value="{StaticResource StrataFlatButton}" />
     <Setter Property="Height" Value="32" />
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="MinWidth" Value="0" />
@@ -277,9 +301,6 @@
     <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillPressed}" />
     <Setter Property="BoxShadow" Value="0 2 8 -4 #29000000" />
     <Setter Property="RenderTransform" Value="scale(0.97)" />
-  </Style>
-  <Style Selector="#SuggestionChipsRow Button.follow-up-chip /template/ Border#PART_Aurora">
-    <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="#SuggestionChipsRow Path.follow-up-glyph">
     <Setter Property="Width" Value="14" />

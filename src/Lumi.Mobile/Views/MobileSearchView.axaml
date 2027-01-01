@@ -101,7 +101,7 @@
           <views:WebAppUpdateBannerView x:Name="SearchUpdateBanner"
                                         Grid.Row="1" Grid.ColumnSpan="3" />
           <Border x:Name="SearchIncomingShareBanner" Grid.Row="2" Grid.ColumnSpan="3"
-                  Classes="floating-banner" Padding="14,10" Margin="0,8,0,0"
+                  Theme="{StaticResource FloatingBanner}" Padding="14,10" Margin="0,8,0,0"
                   IsVisible="{Binding HasPendingShare}">
             <StackPanel Spacing="6">
               <TextBlock Text="{loc:Str ChooseShareConversation}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -126,7 +126,7 @@
                       HorizontalAlignment="Stretch"
                       Margin="{DynamicResource Mobile.Page.ContentMargin}">
 
-            <Border IsVisible="{Binding HasChatScope}" Classes="mobile-card" Padding="12,4" Margin="0,0,0,12">
+            <Border IsVisible="{Binding HasChatScope}" Background="Transparent" Padding="12,4" Margin="0,0,0,12">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBlock Text="{Binding ChatScopeDescription}" Classes="supporting"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
@@ -139,7 +139,7 @@
                        Classes="muted" Margin="12,4,12,8" />
             <ProgressBar IsIndeterminate="True" Height="3" Margin="4,0,4,12"
                          IsVisible="{Binding SearchChatList.IsRefreshing}" />
-            <Border x:Name="SearchLoadError" Classes="mobile-card" Margin="0,4,0,12"
+            <Border x:Name="SearchLoadError" Background="Transparent" Margin="0,4,0,12"
                     IsVisible="{Binding SearchChatList.LoadErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="12">
                 <TextBlock Text="{Binding SearchChatList.LoadErrorText}" Classes="supporting" />
@@ -172,7 +172,9 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.DataTemplates>
                 <DataTemplate x:DataType="vm:ChatGroupViewModel">
-                  <TextBlock Text="{Binding Label}" Classes="group-label" Margin="12,14,12,4" />
+                  <TextBlock Text="{Binding Label}" Margin="12,14,12,4"
+                             FontSize="{DynamicResource Font.SizeCaption}" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.TextTertiary}" />
                 </DataTemplate>
                 <DataTemplate x:DataType="vm:ChatListItemViewModel">
                   <Button Classes="search-result" Classes.unread="{Binding HasUnreadMessages}"

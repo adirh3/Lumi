@@ -429,7 +429,7 @@
     <Style Selector="Button.mg-card.ob-candidate:disabled">
       <Setter Property="Opacity" Value="0.62" />
     </Style>
-    <Style Selector="Button.mg-card.ob-candidate.selected Border.mg-card-frame">
+    <Style Selector="Button.mg-card.ob-candidate.selected > Border">
       <Setter Property="Background" Value="{DynamicResource Ob.SelectedBackground}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Ob.SelectedBorder}" />
     </Style>
@@ -481,11 +481,11 @@
     </Style>
 
     <!-- Ready: starters and places. -->
-    <Style Selector="Button.mg-card.ob-starter Border.mg-card-frame">
+    <Style Selector="Button.mg-card.ob-starter > Border">
       <Setter Property="Padding" Value="15,14" />
       <Setter Property="CornerRadius" Value="16" />
     </Style>
-    <Style Selector="Button.mg-card.ob-starter:pointerover Border.mg-card-frame">
+    <Style Selector="Button.mg-card.ob-starter:pointerover > Border">
       <Setter Property="BorderBrush" Value="{DynamicResource Ob.SelectedBorder}" />
     </Style>
     <Style Selector="Button.ob-forget">
@@ -728,7 +728,7 @@
                     <Button Classes="mg-card ob-candidate" Classes.selected="{Binding IsSelected}"
                             Command="{Binding SelectCommand}"
                             AutomationProperties.Name="{Binding Option.Title}">
-                      <Border Classes="mg-card-frame">
+                      <Border Theme="{StaticResource Mg.CardFrame}">
                         <Grid ColumnDefinitions="Auto,Auto,*">
                           <Border Classes="ob-checkbox radio" Margin="0,0,14,0" VerticalAlignment="Top">
                             <PathIcon Data="{StaticResource Ob.Check}" />
@@ -930,7 +930,7 @@
                           IsEnabled="{Binding CanToggle}"
                           Command="{Binding ToggleCommand}"
                           AutomationProperties.Name="{Binding Name}">
-                    <Border Classes="mg-card-frame">
+                    <Border Theme="{StaticResource Mg.CardFrame}">
                       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                         <Border Classes="ob-checkbox" Margin="0,0,14,0">
                           <PathIcon Data="{StaticResource Ob.Check}" />
@@ -1127,7 +1127,7 @@
                   <DataTemplate x:DataType="vm:OnboardingStarterItem">
                     <Button Classes="mg-card ob-starter" Command="{Binding StartCommand}"
                             AutomationProperties.Name="{Binding Title}">
-                      <Border Classes="mg-card-frame">
+                      <Border Theme="{StaticResource Mg.CardFrame}">
                         <StackPanel Spacing="6">
                           <TextBlock Text="{Binding Icon}" FontSize="20" />
                           <TextBlock Classes="ob-row-title" FontSize="13.5" TextWrapping="Wrap" MaxLines="2"
