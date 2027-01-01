@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 
@@ -108,6 +109,8 @@ internal interface IAgentSession : IAsyncDisposable
     bool IsConnected { get; }
     AgentCapabilities Capabilities { get; }
     AgentModelOptions? ModelOptions { get; }
+    /// <summary>Read with SessionUsageInfoEvent. Null when the agent didn't report a cost with that snapshot.</summary>
+    SessionCost? SessionCost => null;
     Task ValidateAsync(CancellationToken ct);
     Task SetModelAsync(string? model, SetModelOptions options, CancellationToken cancellationToken = default);
     IDisposable On<T>(Action<T> handler) where T : SessionEvent;

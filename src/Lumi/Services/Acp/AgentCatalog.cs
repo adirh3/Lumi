@@ -24,12 +24,12 @@ internal sealed record AgentPackage(
 }
 
 /// <summary>
-/// The agents people can connect: those in the public registry of the Agent Client Protocol, where their makers keep the
-/// version, download and checksum of each. Lumi keeps what it downloads among its own data.
+/// The agents people can connect, from the public ACP registry or their maker's release feed.
+/// Lumi keeps what it downloads among its own data.
 /// </summary>
 internal sealed class AgentCatalog(HttpClient? http = null)
 {
-    public const string Claude = "claude", Gemini = "antigravity";
+    public const string Claude = "claude", Gemini = "antigravity", Grok = "grok";
     private const string Registry = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
     private static readonly HttpClient SharedHttp = CreateHttp();
     private readonly HttpClient _http = http ?? SharedHttp;
@@ -48,10 +48,10 @@ internal sealed class AgentCatalog(HttpClient? http = null)
     }
 
     /// <summary>What an agent is called in Lumi. Its maker's name for the program says less to most people.</summary>
-    public static string NameOf(string id) => id switch { Claude => "Claude", Gemini => "Gemini", _ => id };
+    public static string NameOf(string id) => id switch { Claude => "Claude", Gemini => "Gemini", Grok => "Grok Build (Cursor)", _ => id };
 
     /// <summary>The program that is downloaded for it, or null when that has the agent's name.</summary>
-    public static string? ProgramOf(string id) => id switch { Claude => "Claude Code", Gemini => "Google Antigravity", _ => null };
+    public static string? ProgramOf(string id) => id switch { Claude => "Claude Code", Gemini => "Google Antigravity", Grok => "Grok Build", _ => null };
 
     public async Task<IReadOnlyList<AgentOffer>> ReadAsync(CancellationToken ct)
     {
@@ -60,7 +60,33 @@ internal sealed class AgentCatalog(HttpClient? http = null)
         var registry = JsonNode.Parse(await _http.GetStringAsync(Registry, limit.Token).ConfigureAwait(false));
         // Copilot is what Lumi runs on already.
         return [.. (registry?["agents"] as JsonArray ?? []).Where(static agent => (string?)agent?["id"] is { Length: > 0 } id
-            && !id.Contains(':') && id != "github-copilot-cli").Select(static agent => Read(agent!))];
+            && !id.Contains(':') && id is not ("github-copilot-cli" or Grok)).Select(static agent => Read(agent!))];
+    }
+
+    // The registry's grok-build and cursor are the two legacy CLIs. The unified release has its own
+    // version pointer (Windows waits for signing) and publishes the digest of the executable itself.
+    public async Task<AgentOffer> ReadGrokAsync(CancellationToken ct)
+    {
+        const string feed = "https://x.ai/cli/unified/";
+        const string terms = "https://x.ai/legal/terms-of-service";
+        var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : null;
+        var arch = RuntimeInformation.OSArchitecture switch { Architecture.Arm64 => "aarch64", Architecture.X64 => "x86_64", _ => null };
+        if (platform is null || arch is null)
+            return new(Grok, NameOf(Grok), "", null, null, terms, null);
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var version = (await _http.GetStringAsync(feed + (OperatingSystem.IsWindows() ? "latest-windows" : "latest"), limit.Token)
+            .ConfigureAwait(false)).Trim();
+        if (!Version.TryParse(version, out var release) || release is not { Major: >= 2, Build: >= 0, Revision: -1 } || release.ToString() != version)
+            throw new InvalidDataException(Loc.Get("AgentConnect_BadDownload", NameOf(Grok)));
+        var suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        var url = $"{feed}agent-host-{version}-{platform}-{arch}{suffix}";
+        var checksum = (await _http.GetStringAsync(url + ".sha256", limit.Token).ConfigureAwait(false)).Trim().Split((char[]?)null, 2)[0];
+        if (checksum.Length != 64 || !checksum.All(char.IsAsciiHexDigit))
+            throw new InvalidDataException(Loc.Get("AgentConnect_BadDownload", NameOf(Grok)));
+        return new(Grok, NameOf(Grok), "", version, "https://docs.grok.com/build/whats-new", terms,
+            new("grok" + suffix, GrokBuild.Arguments, null, new(url), checksum));
     }
 
     internal static AgentOffer Read(JsonNode agent)

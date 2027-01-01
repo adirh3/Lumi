@@ -1102,6 +1102,7 @@ public sealed class RemoteEndToEndTests
     public Task AnotherComputersMyLumiChangesInTheDesktopsDialog() => RunAsync(async viewer =>
     {
         var companion = new Chat { Title = "Nova", IsCompanion = true, MessageCount = 1, Messages = [new ChatMessage { Role = "assistant", Content = "Hi!" }] };
+        companion.SessionCost = new(17, "credits");
         await using var host = CreateRig(data =>
         {
             data.Settings.PreferredModel = "gpt-6-luna";
@@ -1122,7 +1123,7 @@ public sealed class RemoteEndToEndTests
                 "the other computer's My Lumi");
             var session = hub.Session!;
             session.OpenListedChatCommand.Execute(session.ChatList.CompanionChat);
-            await WaitAsync(() => session.Chat is { IsCompanion: true, IsEmpty: false }, "its chat");
+            await WaitAsync(() => session.Chat is { IsCompanion: true, IsLoading: false, Turns.Count: > 0 }, "its chat");
             window.UpdateLayout();
             var dialog = window.FindControl<StrataDialog>("RemoteMyLumiSetupDialog")!;
             var remote = window.GetVisualDescendants().OfType<RemoteChatHost>().Single();
@@ -1134,6 +1135,8 @@ public sealed class RemoteEndToEndTests
             await OpenAsync();
             Assert.False(remote.GetVisualDescendants().OfType<StrataBottomSheet>().Single(sheet => sheet.Name == "MyLumiSheet").IsOpen);
             Assert.False(viewer.Main.MyLumi.IsSetupOpen);
+            Assert.True(Part<SessionCostRow>("MyLumiSessionCost").IsEffectivelyVisible);
+            Assert.Equal("17 credits", Part<TextBlock>("SessionCostValue").Text);
             Part<TextBox>("MyLumiNameBox").Text = "Never mind";
             Part<TextBox>("MyLumiNameBox").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await WaitAsync(() => !session.IsMyLumiSetupOpen && !dialog.IsVisible, "the dialog to close");

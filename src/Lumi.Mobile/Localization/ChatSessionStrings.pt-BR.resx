@@ -1000,6 +1000,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>Padrão</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>Custo da sessão</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Créditos de IA do Copilot</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>Opções da conversa</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Ir para o que o Lumi está fazendo agora</value></data>

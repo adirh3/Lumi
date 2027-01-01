@@ -36,7 +36,7 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
     public Verdict Check(PermissionRequest request, AcpToolCall? call = null)
     {
         bool MatchesRestriction(PermissionRule rule) =>
-            Covers(rule, request, anywhere: true, search: call?.Name is "grep" or "glob");
+            Covers(rule, request, anywhere: true, search: call?.MayReadFolder == true);
 
         if (_rules.Denied.Any(MatchesRestriction))
             return Verdict.Deny;

@@ -2194,6 +2194,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>افتراضي</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>تكلفة الجلسة</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>أرصدة Copilot للذكاء الاصطناعي</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>خيارات المحادثة</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>الانتقال إلى ما يفعله Lumi الآن</value></data>

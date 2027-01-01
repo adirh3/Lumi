@@ -2842,11 +2842,26 @@ public partial class ChatViewModel
                     });
                     break;
 
-                // An agent has a context of its own, which says nothing of how full the chat's is.
-                case SessionUsageInfoEvent sessionUsage when IsRootAgentEvent(evt):
+                // A session not yet established by a prompt can be replaced inside the same handle.
+                case SessionContextClearedEvent when IsRootAgentEvent(evt) && !agent.Capabilities.PersistsOnCreate:
                     Dispatcher.UIThread.Post(() =>
                     {
-                        var currentTokens = NormalizeTokenCount(sessionUsage.Data.CurrentTokens);
+                        if (!IsAuthoritativeSession())
+                            return;
+                        ResetContextForSessionInvalidation(chat);
+                        if (!runtime.IsBusy)
+                            QueueSaveChatIndex(chat);
+                    });
+                    break;
+
+                // An agent has a context of its own, which says nothing of how full the chat's is.
+                case SessionUsageInfoEvent sessionUsage when IsRootAgentEvent(evt):
+                    var cost = agent.SessionCost;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!IsAuthoritativeSession())
+                            return;
+                        var currentTokens = sessionUsage.Data.CurrentTokens;
                         var eventTokenLimit = NormalizeTokenCount(sessionUsage.Data.TokenLimit);
                         var requestedModel = ResolveSelectedModelForChat(chat);
                         var (fallbackModelId, fallbackTier) = ResolveCatalogFallbackContextWindowSelection(
@@ -2857,16 +2872,21 @@ public partial class ChatViewModel
                         var (tokenLimit, tokenLimitSource) = ResolveContextTokenLimitFromSessionUsage(
                             eventTokenLimit,
                             knownTokenLimit);
+                        var previous = (chat.ContextCurrentTokens, chat.ContextTokenLimit, chat.HasExactContextUsage, chat.SessionCost);
                         ApplyContextUsage(
                             chat,
                             runtime,
-                            currentTokens > 0 ? currentTokens : null,
+                            currentTokens > 0 || eventTokenLimit > 0 ? currentTokens : null,
                             tokenLimit > 0 ? tokenLimit : null,
                             tokenLimitSource,
                             IsDisplayedSession(),
                             currentTokensAreExact: true,
                             tokenLimitModelId: fallbackModelId,
                             tokenLimitTier: fallbackTier);
+                        chat.SessionCost = cost;
+                        // A turn saves its context at idle. Between turns there won't be another save.
+                        if (!runtime.IsBusy && previous != (chat.ContextCurrentTokens, chat.ContextTokenLimit, chat.HasExactContextUsage, chat.SessionCost))
+                            QueueSaveChatIndex(chat);
                     });
                     break;
 

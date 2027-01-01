@@ -1374,20 +1374,61 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task ContextAndCostAreSessionSnapshotsEvenBetweenTurns() => WithPeerAsync(async (vm, data) =>
+    {
+        Assert.Equal("Ready.", await SendAsync(vm, "js{say('Ready.')}js"));
+        var chat = Assert.Single(data.Chats);
+        Assert.Equal((10, 100), (vm.ContextCurrentTokens, vm.ContextTokenLimit));
+        Assert.Equal(new SessionCost(0.045m, "USD"), chat.SessionCost);
+        Assert.False(vm.ShowsCopilotCreditUsage);
+
+        // This request produces a session update while there is no prompt or turn.
+        var session = vm.CachedSession(chat.Id)!;
+        var messages = chat.Messages.Count;
+        await session.SetModelAsync("pro", new(), default);
+        await WaitFor(() => vm.ContextCurrentTokens == 7);
+        Assert.Equal(200, vm.ContextTokenLimit);
+        Assert.Equal("1250 credits", vm.SessionCostDisplay);
+        Assert.Equal((12, 5), (vm.TotalInputTokens, vm.TotalOutputTokens));
+        Assert.Equal(messages, chat.Messages.Count);
+        Assert.False(vm.IsSessionActive);
+        var saved = Assert.Single(AppDataSnapshotFactory.CreateIndexSnapshot(data).Chats);
+        var stored = ChatStorageJson.DeserializeChat(ChatStorageJson.SerializeChat(saved));
+        Assert.Equal(new SessionCost(1250, "credits"), stored.SessionCost);
+        Assert.Null(ChatForkFactory.CreateFork(chat, chat.Messages).Chat.SessionCost);
+
+        await SendAsync(vm, """
+            js{update({sessionUpdate:'usage_update',used:50,size:200,cost:{amount:2,currency:'credits'}});
+            update({sessionUpdate:'usage_update',used:0,size:200,cost:{amount:0,currency:'credits'}}); say('Reset.')}js
+            """);
+        Assert.Equal(0, vm.ContextCurrentTokens);
+        Assert.True(chat.HasExactContextUsage);
+        Assert.Equal("0 credits", vm.SessionCostDisplay);
+        await SendAsync(vm, "js{update({sessionUpdate:'usage_update',used:42,size:200}); say('Done.')}js");
+        Assert.Equal(42, vm.ContextCurrentTokens);
+        Assert.Null(vm.SessionCostDisplay);
+        Assert.Equal((36, 15), (vm.TotalInputTokens, vm.TotalOutputTokens));
+    }, AcpPeer.Service("usage"));
+
+    [SkippableFact]
     public Task AChatTheAgentLostGoesOnFromLumisOwnCopy() => OnUiAsync(async () =>
     {
         var chat = new Chat
         {
             AgentRuntimeId = "local", AgentSessionId = "from-another-computer", LastModelUsed = "agent:local:flash",
+            SessionCost = new(12, "credits"), ContextCurrentTokens = 19, ContextTokenLimit = 100, HasExactContextUsage = true,
             Messages = [new() { Role = "user", Content = "Remember the color" }, new() { Role = "assistant", Content = "Cobalt" }]
         };
         var data = new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false, NotificationsEnabled = false } };
         using var vm = CreateSurface(data, Local(AcpPeer.Service("lost")));
         await vm.LoadChatAsync(chat);
+        Assert.Equal("12 credits", vm.SessionCostDisplay);
         var heard = await SendAsync(vm, "Which one was it?");
         Assert.Contains("Cobalt", heard);
         Assert.EndsWith("Which one was it?", heard);
         Assert.Equal("original", chat.AgentSessionId);
+        Assert.Null(vm.SessionCostDisplay);
+        Assert.False(vm.HasContextUsage);
     });
 
     [SkippableFact]
@@ -1467,6 +1508,7 @@ public sealed class AcpAgentTests
     [SkippableTheory]
     [InlineData(null)]
     [InlineData("new-only")]
+    [InlineData("before-sign-in-cost")]
     public Task TheFirstMessageWaitsForASignInAndThenHasTheConnector(string? behavior)
     {
         var host = new SignInHost("Notes");
@@ -1476,10 +1518,15 @@ public sealed class AcpAgentTests
             vm.PromptText = "js{say(setup.method + ' ' + offered.Notes)}js";
             var sending = vm.SendMessageCommand.ExecuteAsync(null);
             await WaitFor(() => vm.StatusText == Loc.Get(nameof(Loc.Status_WaitingForConnectorSignIn), "Notes"));
+            if (behavior == "before-sign-in-cost")
+                Assert.Equal("0 credits", vm.SessionCostDisplay);
             host.SignIn();
             await sending;
             await SettleAsync(vm);
             Assert.Equal("session/new find", vm.CurrentChat!.Messages.Last().Content);
+            Assert.Null(vm.SessionCostDisplay);
+            Assert.False(vm.CurrentChat.HasExactContextUsage);
+            Assert.Equal((0, 0), (vm.ContextCurrentTokens, vm.ContextTokenLimit));
 
             // One that Lumi's runtime says nothing of doesn't look as if it worked.
             StrataComposerChip Chip(string name) => Assert.Single(vm.ActiveMcpChips.OfType<StrataComposerChip>(), chip => chip.Name == name);
@@ -1500,6 +1547,8 @@ public sealed class AcpAgentTests
             await WaitFor(() => vm.StatusText == Loc.Get(nameof(Loc.Status_WaitingForConnectorSignIn), "Notes"));
             var chat = Assert.Single(data.Chats);
             var first = Assert.IsAssignableFrom<IAgentSession>(vm.CachedSession(chat.Id));
+            Assert.Equal((12, 100), (vm.ContextCurrentTokens, vm.ContextTokenLimit));
+            Assert.Null(vm.SessionCostDisplay);
             await vm.StopGenerationCommand.ExecuteAsync(null);
             await sending;
             Assert.Null(chat.RuntimeSessionId);
@@ -1510,7 +1559,9 @@ public sealed class AcpAgentTests
             Assert.Equal(first.SessionId, replacement.SessionId);
             Assert.True(replacement.IsConnected);
             Assert.False(first.IsConnected);
-        }, AcpPeer.Service(connectorHost: host), new McpServer { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" });
+            Assert.False(chat.HasExactContextUsage);
+            Assert.Equal((0, 0), (vm.ContextCurrentTokens, vm.ContextTokenLimit));
+        }, AcpPeer.Service("before-sign-in-context", connectorHost: host), new McpServer { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" });
     }
 
     [SkippableFact]

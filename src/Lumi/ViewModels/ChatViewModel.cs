@@ -1412,7 +1412,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
         }
 
-        if (currentTokensAreExact && currentTokens is > 0 and var currentTokenValue)
+        if (currentTokensAreExact && currentTokens is >= 0 and var currentTokenValue)
         {
             var normalizedCurrentTokens = NormalizeExactContextCurrentTokens(currentTokenValue, acceptedTokenLimit);
             runtime.ContextCurrentTokens = normalizedCurrentTokens;
@@ -2747,6 +2747,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             var tracksCredits = features.AcceptsAccountModels && !disableGitHubCapi && !modelRoute.IsByok;
             void RecordSession()
             {
+                if (resumeId is null && (chat.HasExactContextUsage || chat.SessionCost is not null))
+                    ResetContextForSessionInvalidation(chat);
                 if (resumeId is null && session.Capabilities.PersistsOnCreate)
                 {
                     chat.RuntimeSessionId = session.SessionId;
@@ -2848,7 +2850,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     SetSessionSetupStatus(chat, mcpPlan.Servers.Count > 0 ? Loc.Status_ConnectingMcp : Loc.Status_SessionExpired);
                     // A runtime that saves its session with the first message mustn't keep the lost one's id until then.
                     if (!features.PersistsOnCreate)
+                    {
                         chat.RuntimeSessionId = null;
+                        ResetContextForSessionInvalidation(chat);
+                    }
                     break;
                 }
             }

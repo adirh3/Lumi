@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 
@@ -37,6 +38,12 @@ internal sealed partial class AcpAgentSession
         public void Stop() => _stop.Cancel();
     }
 
+    private sealed record Usage(SessionUsageInfoEvent Context, SessionCost? Cost);
+
+    private Dictionary<string, Usage>? _openingUsage;
+    private Usage? _usage;
+    public SessionCost? SessionCost => _usage?.Cost;
+
     public IDisposable On<T>(Action<T> handler) where T : SessionEvent
     {
         void Dispatch(SessionEvent evt)
@@ -45,7 +52,13 @@ internal sealed partial class AcpAgentSession
                 handler(value);
         }
 
-        Raised += Dispatch;
+        // Subscribe and replay under the same gate so a newer report can never be overtaken by the replay.
+        lock (_gate)
+        {
+            if (_usage is { } usage)
+                Dispatch(usage.Context);
+            Raised += Dispatch;
+        }
         return new ActionDisposable(() => Raised -= Dispatch);
     }
 
@@ -69,9 +82,26 @@ internal sealed partial class AcpAgentSession
 
     private void OnNotified(string method, JsonNode? args)
     {
+        if (method != "session/update" || args?["update"] is not { } update || (string?)args["sessionId"] is not { Length: > 0 } id)
+            return;
+        if ((string?)update["sessionUpdate"] == "usage_update")
+        {
+            lock (_gate)
+            {
+                if (_openingUsage is { } opening)
+                    opening[id] = ReadUsage(update);
+                else if (!_isResting && id == SessionId)
+                {
+                    PublishUsage(ReadUsage(update));
+                    _turn?.Story.Update(update);
+                }
+            }
+            return;
+        }
+
         // Loading a saved session replays its transcript before the session has its id, or before it is at work again.
         // SQLite already holds it.
-        if (method != "session/update" || args?["update"] is not { } update || _isResting || (string?)args["sessionId"] != SessionId)
+        if (_isResting || id != SessionId)
             return;
         switch ((string?)update["sessionUpdate"])
         {
@@ -92,6 +122,37 @@ internal sealed partial class AcpAgentSession
                             ?.Story.Update(update);
                 break;
         }
+    }
+
+    private static Usage ReadUsage(JsonNode update)
+    {
+        if ((long?)update["used"] is not (>= 0 and var used) || (long?)update["size"] is not (>= 0 and var size))
+            throw new InvalidDataException("Invalid ACP context usage.");
+
+        SessionCost? cost = null;
+        if (update["cost"] is { } reported)
+        {
+            if (reported is JsonObject && reported["amount"] is JsonValue value && value.TryGetValue<decimal>(out var amount)
+                && amount >= 0 && reported["currency"] is JsonValue unit && unit.TryGetValue<string>(out var currency)
+                && !string.IsNullOrWhiteSpace(currency))
+                cost = new(amount, currency);
+            else
+                Trace.TraceWarning("[ACP] Ignored an invalid session cost.");
+        }
+        return new(new SessionUsageInfoEvent { Data = new() { CurrentTokens = used, TokenLimit = size, MessagesLength = 0 } }, cost);
+    }
+
+    private void PublishOpeningUsage()
+    {
+        if (_openingUsage?.GetValueOrDefault(SessionId) is { } usage)
+            PublishUsage(usage);
+        _openingUsage = null;
+    }
+
+    private void PublishUsage(Usage usage)
+    {
+        _usage = usage;
+        Emit(usage.Context);
     }
 
     private Turn Begin()
@@ -337,6 +398,8 @@ internal sealed partial class AcpAgentSession
                     }
                 });
             }
+            else if (answer["_meta"] is JsonObject meta && _owner.ReadUsageMetadata?.Invoke(meta, _model?.Current ?? "") is { } reported)
+                Emit(new AssistantUsageEvent { Data = reported });
             // A steered agent answers the earlier prompt at once, and goes on with the newer message.
             if (turn.Steers.TryDequeue(out var steer))
                 turn.Story.TakeIn(steer);

@@ -365,7 +365,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     private bool _isGitHubUsageLoading;
 
     // ── Agents with an account of their own ──
-    /// <summary>Claude, Gemini and other agents. Null where only models are connected.</summary>
+    /// <summary>Agents that run chats on their own accounts. Null where only models are connected.</summary>
     public AgentConnectViewModel? Agents
     {
         get;

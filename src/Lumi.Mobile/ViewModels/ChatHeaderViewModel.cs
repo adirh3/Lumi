@@ -154,6 +154,9 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
             case nameof(MobileChatViewModel.ContextWindowTier):
                 OnPropertyChanged(nameof(ContextDetailsTierDisplay));
                 break;
+            case nameof(MobileChatViewModel.SessionCost):
+                OnPropertyChanged(nameof(SessionCostDisplay));
+                break;
             case nameof(MobileChatViewModel.CopilotUsage):
                 OnPropertyChanged(nameof(ShowsCopilotCreditUsage));
                 OnPropertyChanged(nameof(CopilotCreditsDisplay));
@@ -241,6 +244,7 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
     public bool HasContextLastCompactionDisplay => !string.IsNullOrWhiteSpace(ContextLastCompactionDisplay);
     public string? ContextLastCompactionDisplay => _context?.LastCompaction;
 
+    public string? SessionCostDisplay => ContextWindowWords.Cost(_chat.SessionCost);
     public bool ShowsCopilotCreditUsage => _chat.ShowsCopilotUsage;
     public string? CopilotCreditsDisplay => _chat.CopilotCreditsDisplay;
     public string CopilotCreditUsageDetail => _chat.CopilotUsageDetail;

@@ -617,6 +617,7 @@ internal static class RemoteProjector
             AvailableStrategies = chatVm.AvailableStrategies(chat),
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : RemoteHeaderProjector.StoredTokens(chat),
             ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : chat.ContextTokenLimit,
+            SessionCost = chat.SessionCost,
             CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
@@ -3377,6 +3378,7 @@ internal static class RemoteProjector
             MobileUnreadMark = transcript.Status.MobileUnreadMark,
             ContextCurrentTokens = transcript.Status.ContextCurrentTokens,
             ContextTokenLimit = transcript.Status.ContextTokenLimit,
+            SessionCost = transcript.Status.SessionCost,
             CopilotUsage = transcript.Status.CopilotUsage,
             UsesWorktree = transcript.Status.UsesWorktree
         };
@@ -3719,6 +3721,8 @@ internal static class RemoteProjector
             ModelSwitch = status.ModelSwitch,
             ContextCurrentTokens = status.ContextCurrentTokens,
             ContextTokenLimit = status.ContextTokenLimit,
+            SessionCost = status.SessionCost is { Currency.Length: > RemoteProtocol.MobileStatusValueLimit } cost
+                ? cost with { Currency = BoundRequired(cost.Currency, RemoteProtocol.MobileStatusValueLimit) } : status.SessionCost,
             CopilotUsage = status.CopilotUsage,
             PlanContent = BoundOptional(status.PlanContent, RemoteProtocol.MobilePlanTextLimit),
             IsPlanOmitted = status.IsPlanOmitted,

@@ -24,6 +24,7 @@ internal static class AcpPeer
     /// <c>new-only</c> keeps no sessions, <c>load-only</c> resumes with session/load, which repeats what was said, <c>stale</c> can only load a session it can also resume, <c>lost</c> has
     /// none, <c>reject-open</c> and <c>reject-effort</c> refuse with a sign-in error, <c>deaf</c> ignores a stop,
     /// <c>slow</c> takes a while to open one, <c>unreviewed</c> has no reviewer, <c>grows</c> has another model in a session it opens again,
+    /// <c>usage</c> reports its context and cost when opening and changing models, <c>before-sign-in-*</c> only before Notes is connected,
     /// <c>blocked-subagent</c> stops reading a sub-agent's first prompt part way through,
     /// <c>lags</c> repeats each change of its options only behind the answer to the next one, as Antigravity can, <c>tells</c> has a request for
     /// steering it, tells of work that goes on by itself and takes instructions in ACP's own field, as Claude Code does.
@@ -120,6 +121,13 @@ internal static class AcpPeer
           if(/^session\/(new|resume|load)$/.test(method)) {
             if(behavior==='reject-open') return out({id,error:{code:-32000,message:'sign in again'}});
             if(method==='session/load') update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Said before.'}});
+            if(behavior==='usage' || method==='session/load') {
+              update({sessionUpdate:'usage_update',used:1,size:100});
+              update({sessionUpdate:'usage_update',used:method==='session/new'?10:20,size:100,cost:{amount:0.045,currency:'USD'}});
+              out({method:'session/update',params:{sessionId:'another',update:{sessionUpdate:'usage_update',used:99,size:100}}});
+            }
+            if(behavior?.startsWith('before-sign-in-') && !p.mcpServers.some(server=>server.name==='Notes'))
+              update({sessionUpdate:'usage_update',used:12,size:100,cost:behavior==='before-sign-in-cost'?{amount:0,currency:'credits'}:null});
             setup={method,strict:process.argv.includes('strict'),...p};
             for(const {name} of setup.mcpServers) offered[name]=await tools(name);
             if(behavior==='blocked-subagent' && !offered.lumi.includes('task')) process.stdin.on('data', part => {
@@ -136,6 +144,7 @@ internal static class AcpPeer
             // The next model keeps the effort where it has it.
             if(p.configId==='model') { state.model=p.value; if(!levels().includes(state.effort)) state.effort=levels()[0]; }
             if(p.configId==='budget'&&levels().includes(p.value)) state.effort=p.value;
+            if(behavior==='usage' && p.configId==='model') update({sessionUpdate:'usage_update',used:7,size:200,cost:{amount:1250,currency:'credits'}});
             out({id,result:{configOptions:configOptions()}});
             if(behavior==='lags') { if(repeat) update(repeat); repeat={sessionUpdate:'config_option_update',configOptions:configOptions()}; }
           }

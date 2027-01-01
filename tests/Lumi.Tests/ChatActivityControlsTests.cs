@@ -473,6 +473,15 @@ public sealed class ChatActivityControlsTests
                     var compact = details.GetLogicalDescendants().OfType<Button>()
                         .Single(button => button.Name == "ContextCompactButton");
                     Assert.Same(vm.CompactContextCommand, compact.Command);
+                    var cost = details.FindControl<Border>("SessionCostRow")!;
+                    Assert.False(cost.IsVisible);
+                    chat.SessionCost = new(0.045m, "USD");
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(cost.IsEffectivelyVisible);
+                    Assert.Equal($"{0.045m} USD", cost.FindControl<TextBlock>("SessionCostValue")!.Text);
+                    chat.SessionCost = null;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(cost.IsVisible);
                     card.Hide();
                     Assert.Null(view.FindControl<Control>("CodingStrip"));
                 }

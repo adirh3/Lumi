@@ -1,0 +1,15 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.SessionCostRow"
+        x:DataType="ui:IContextWindow"
+        Background="{StaticResource ChatHeader.MenuChipFill}" CornerRadius="11" Padding="12,9"
+        IsVisible="{Binding SessionCostDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+    <TextBlock Text="{ui:Str Chat_ContextWindow_SessionCost}" VerticalAlignment="Center"
+               FontSize="{DynamicResource Font.SizeCardRow}" Foreground="{DynamicResource Brush.TextPrimary}" />
+    <TextBlock x:Name="SessionCostValue" Grid.Column="1" Text="{Binding SessionCostDisplay}" TextWrapping="Wrap"
+               HorizontalAlignment="Right" VerticalAlignment="Center" FlowDirection="LeftToRight"
+               FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.AccentDefault}" />
+  </Grid>
+</Border>

@@ -998,6 +998,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>기본값</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>세션 비용</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 크레딧</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>채팅 옵션</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Lumi의 현재 작업으로 이동</value></data>

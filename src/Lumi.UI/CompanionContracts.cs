@@ -120,6 +120,8 @@ public interface ICompanionSetup : INotifyPropertyChanged
     bool IsSetupOpen { get; }
     bool IsEditing { get; }
     ICompanionProfile Draft { get; }
+    /// <summary>Only when editing My Lumi over its own conversation.</summary>
+    IContextWindow? ChatUsage => null;
 
     string SetupHeadline { get; }
     string SetupSubtitle { get; }

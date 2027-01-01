@@ -126,7 +126,7 @@ public sealed partial class MobileChatViewModel : IContinuation
         : $"{Header.ContextUsagePercent}%";
 
     /// <summary>There is something to say about the context window or its cost, or a size to choose.</summary>
-    public bool CanOpenContext => HasContextWindowTiers || HasContextUsage || ShowsCopilotUsage;
+    public bool CanOpenContext => HasContextWindowTiers || HasContextUsage || SessionCost is not null || ShowsCopilotUsage;
 
     internal Task<string?> CompactContextAsync() => AskPcAsync(new RemoteCommand(RemoteProtocol.Actions.CompactContext));
 

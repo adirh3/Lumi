@@ -1568,6 +1568,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public bool HasContextUsage => ContextCurrentTokens > 0 && ContextTokenLimit > 0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOpenContext))]
+    private SessionCost? _sessionCost;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail), nameof(CanOpenContext))]
     private RemoteCopilotUsage? _copilotUsage;
 
@@ -2424,6 +2428,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             TranscriptErrorText = null;
             ContextCurrentTokens = 0;
             ContextTokenLimit = 0;
+            SessionCost = null;
             CopilotUsage = null;
             StatusText = null;
             ModelSwitch = RemoteModelSwitchState.None;
@@ -3069,6 +3074,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         Header.ApplyRunning(status.Running);
         ContextCurrentTokens = status.ContextCurrentTokens;
         ContextTokenLimit = status.ContextTokenLimit;
+        SessionCost = status.SessionCost;
         if (applyCopilotUsage)
             CopilotUsage = status.CopilotUsage;
         // A compact status frame leaves an unchanged plan out instead of repeating it.

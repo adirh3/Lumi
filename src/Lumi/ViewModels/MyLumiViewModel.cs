@@ -43,9 +43,11 @@ public sealed partial class MyLumiViewModel : ObservableObject, ICompanionSetup,
 
     /// <summary>The companion's chat is the one open in this window.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChatUsage))]
     private bool _isActive;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChatUsage))]
     [NotifyPropertyChangedFor(nameof(SetupTitle))]
     [NotifyPropertyChangedFor(nameof(SetupConfirmLabel))]
     [NotifyPropertyChangedFor(nameof(SetupHeadline))]
@@ -213,6 +215,8 @@ public sealed partial class MyLumiViewModel : ObservableObject, ICompanionSetup,
 
     public string SetupTitle => IsEditing ? Loc.MyLumi_SetupEditTitle : Loc.MyLumi_SetupTitle;
     public string SetupConfirmLabel => IsEditing ? Loc.MyLumi_SetupSave : Loc.MyLumi_SetupStart;
+    public IContextWindow? ChatUsage => IsEditing && IsActive && _currentSurface() is { IsCompanionChat: true } surface
+        ? surface : null;
 
     /// <summary>The sheet's headline: Lumi asking to be made yours, or editing the one you have.</summary>
     public string SetupHeadline => IsEditing ? Loc.MyLumi_SetupEditTitle : Loc.MyLumi_SetupHeadline;

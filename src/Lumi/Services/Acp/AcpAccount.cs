@@ -46,9 +46,8 @@ internal sealed class AcpAccount : IAsyncDisposable
             // The other kind takes a key from the environment Lumi runs in, which is there or isn't.
             account.Methods = [.. (answer["authMethods"] as JsonArray ?? []).Where(method => (string?)method?["type"] is null or "agent" or "terminal"
                     && (string?)method?["id"] is { } id && !agent.UnofferedSignIns.Contains(id))
-                .Select(static method => new AcpSignInMethod((string)method!["id"]!, (string?)method["name"] ?? (string)method["id"]!,
-                    ((string?)method["description"])?.Trim() ?? "",
-                    (string?)method["type"] == "terminal" ? [.. (method["args"] as JsonArray ?? []).Select(static item => (string)item!)] : null,
+                .Select(method => new AcpSignInMethod((string)method!["id"]!, (string?)method["name"] ?? (string)method["id"]!,
+                    ((string?)method["description"])?.Trim() ?? "", agent.SignInArguments(method),
                     (string?)method["type"] == "terminal" ? AgentCatalog.ReadMap(method["env"]) : null))
                 .Where(static method => method.Environment?.Keys.All(IsLoginVariable) != false)];
             return account;

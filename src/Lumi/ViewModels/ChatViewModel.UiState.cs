@@ -1424,6 +1424,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(IsAwaitingInput));
         _launchpadBaseline = null;
         ResetContextDetailsForChatChange(value);
+        OnPropertyChanged(nameof(SessionCostDisplay));
         NotifyCopilotCreditUsageChanged();
         IsSessionActive = value?.IsSessionActive == true;
         NotifyChatPausePropertiesChanged();
@@ -1464,6 +1465,8 @@ public partial class ChatViewModel
     {
         if (e.PropertyName == nameof(Chat.Title))
             OnPropertyChanged(nameof(CurrentChatTitle));
+        else if (e.PropertyName == nameof(Chat.SessionCost))
+            OnPropertyChanged(nameof(SessionCostDisplay));
         else if (e.PropertyName == nameof(Chat.IsSessionActive))
         {
             IsSessionActive = CurrentChat?.IsSessionActive == true;

@@ -215,6 +215,8 @@
           <ContentPresenter x:Name="MyLumiSetupExtras" DockPanel.Dock="Bottom"
                             Content="{Binding $parent[views:MyLumiSetupView].Extras}"
                             IsVisible="{Binding $parent[views:MyLumiSetupView].Extras.IsVisible, FallbackValue=False}" />
+          <lc:SessionCostRow x:Name="MyLumiSessionCost" DockPanel.Dock="Bottom" Margin="0,8"
+                             DataContext="{Binding ChatUsage}" />
 
           <StackPanel x:Name="MyLumiHero">
             <!-- Its face floats in a glow that breathes, under a wash of its colour that lights the stage from above

@@ -94,6 +94,7 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, ICompanionSetup
 
     /// <summary>What the sheet also shows of the open chat, and turning My Lumi off.</summary>
     public MobileShellViewModel Shell => _shell;
+    public IContextWindow? ChatUsage => _shell.ShowsMyLumiChatState ? _shell.Chat.Header : null;
     public bool IsSetupOpen => _shell.IsMyLumiSetupOpen;
     public bool IsEditing => _saved.IsEnabled;
     public bool CanChangeSetup => _shell.CanChangeMyLumiDraft;
@@ -329,6 +330,9 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, ICompanionSetup
     {
         switch (e.PropertyName)
         {
+            case nameof(MobileShellViewModel.ShowsMyLumiChatState):
+                OnPropertyChanged(nameof(ChatUsage));
+                break;
             case nameof(MobileShellViewModel.IsMyLumiSetupOpen):
                 OnPropertyChanged(nameof(IsSetupOpen));
                 break;

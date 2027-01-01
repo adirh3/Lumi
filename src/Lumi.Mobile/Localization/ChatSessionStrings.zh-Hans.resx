@@ -1000,6 +1000,7 @@
   <data name="ContextWindow_Default" xml:space="preserve"><value>默认</value></data>
   <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
   <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_ContextWindow_SessionCost" xml:space="preserve"><value>会话费用</value></data>
   <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
   <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>聊天选项</value></data>
   <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>跳转到 Lumi 当前正在做的事</value></data>

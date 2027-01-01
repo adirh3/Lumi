@@ -124,7 +124,7 @@ public sealed class AgentConnectTests
     [SkippableFact]
     public Task AnAgentIsDownloadedSignedInToAndThenChatsCanRunOnIt() => WithConnectAsync(async (connect, registry, store, agents) =>
     {
-        Assert.Equal(["Claude", "Gemini"], connect.Rows.Select(row => row.Name));
+        Assert.Equal(["Claude", "Gemini", "Grok Build (Cursor)"], connect.Rows.Select(row => row.Name));
         await connect.LoadOffersAsync();
         connect.Open(registry.Id);
         Assert.Equal((AgentStage.Offer, "Test Agent", "Made for tests", true, null), (connect.Stage, connect.Name, connect.About, connect.HasTerms, connect.Obstacle));
@@ -149,6 +149,85 @@ public sealed class AgentConnectTests
         await connect.SignOutCommand.ExecuteAsync(null);
         Assert.Equal((AgentStage.SignIn, true), (connect.Stage, connect.CanRemove));
     });
+
+    private sealed class GrokFeed : HttpMessageHandler
+    {
+        public string Version { get; set; } = "2.0.31";
+        public string Digest { get; set; } = new('0', 64);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var marker = OperatingSystem.IsWindows() ? "latest-windows" : "latest";
+            var body = request.RequestUri.Host == "cdn.agentclientprotocol.com"
+                ? """{"agents":[{"id":"grok-build","name":"Grok Build","version":"1.0.124"},{"id":"cursor","name":"Cursor"}]}"""
+                : path == $"/cli/unified/{marker}" ? Version
+                : path.EndsWith(".sha256", StringComparison.Ordinal) ? $"{Digest}  {Path.GetFileNameWithoutExtension(path)}\n"
+                : "not the published binary";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    [Fact]
+    public async Task GrokAndCursorShareOnePlanOfferWithoutTakingOverOlderChats()
+    {
+        using var http = new HttpClient(new GrokFeed());
+        var store = new DataStore(new AppData());
+        using var connect = new AgentConnectViewModel(store, new AgentRuntimeRegistry(null), new AgentCatalog(http));
+        await connect.LoadOffersAsync();
+        var offer = Assert.Single(connect.Profiles(isSearching: true), profile => profile.Name.Contains("Grok") || profile.Name.Contains("Cursor"));
+        Assert.Equal("agent:grok", offer.Id);
+        Assert.Contains("plan", offer.Description);
+        try
+        {
+            Loc.Load("he");
+            var localized = Assert.Single(connect.Profiles(isSearching: false), profile => profile.Id == offer.Id);
+            Assert.Equal(offer.Name, localized.Name);
+            Assert.Contains("מינוי", localized.Description);
+        }
+        finally
+        {
+            Loc.Load("en");
+        }
+
+        store.Data.Chats.Add(new Chat { AgentRuntimeId = "cursor", AgentSessionId = "earlier" });
+        await connect.LoadOffersAsync(again: true);
+        Assert.Contains(connect.Profiles(isSearching: true), profile => profile.Id == "agent:cursor");
+    }
+
+    [Fact]
+    public async Task GrokRejectsTheWrongBinaryAndDoesNotSaveAnAccount()
+    {
+        using var http = new HttpClient(new GrokFeed());
+        var store = new DataStore(new AppData());
+        var agents = new AgentRuntimeRegistry(null);
+        using var connect = new AgentConnectViewModel(store, agents, new AgentCatalog(http));
+        connect.Open(AgentCatalog.Grok);
+        await connect.ConnectCommand.ExecuteAsync(null);
+        Assert.Equal((Loc.Get("AgentConnect_WrongChecksum"), AgentStage.Offer), (connect.Error, connect.Stage));
+        Assert.Empty(store.Data.Settings.Agents);
+        Assert.Empty(agents.Available);
+    }
+
+    [Fact]
+    public async Task GrokUsesOnlyAUnifiedReleaseWithAPublishedChecksum()
+    {
+        var feed = new GrokFeed();
+        using var http = new HttpClient(feed);
+        var catalog = new AgentCatalog(http);
+        var offer = await catalog.ReadGrokAsync(default);
+        var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+        var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64
+            ? "aarch64" : "x86_64";
+        var suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        Assert.Equal($"https://x.ai/cli/unified/agent-host-2.0.31-{platform}-{arch}{suffix}", offer.Package!.Archive!.AbsoluteUri);
+        Assert.Equal(feed.Digest, offer.Package.Checksum);
+        feed.Digest = "";
+        await Assert.ThrowsAsync<InvalidDataException>(() => catalog.ReadGrokAsync(default));
+        feed.Version = "1.0.124";
+        feed.Digest = new('a', 64);
+        await Assert.ThrowsAsync<InvalidDataException>(() => catalog.ReadGrokAsync(default));
+    }
 
     [SkippableFact]
     public Task SomeoneWithNothingElseStartsNewChatsOnIt() => WithConnectAsync(async (connect, registry, store, agents) =>
