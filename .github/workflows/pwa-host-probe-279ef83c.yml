@@ -34,3 +34,9 @@ jobs:
       - if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
       - run: python -u tools/mobile-smoothness/host_probe.py ${{ matrix.browser }} BrowserPublish/wwwroot
+      - if: always() && matrix.browser == 'safari'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unpaired-local-canvas
+          path: probe-*.png
+          retention-days: 1

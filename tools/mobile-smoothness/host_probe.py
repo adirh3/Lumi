@@ -114,16 +114,56 @@ def go(options):
             print('Explicit ordinary',inspect(driver,url+'?renderer=copy-free',False))
         return result
 
+def sample(driver,label,expected):
+    start=time.monotonic()
+    try:
+        driver.execute_script(EVENTS)
+    except WebDriverException as e:
+        print('events',str(e)[:150])
+    WebDriverWait(driver,120).until(lambda d:d.execute_script("return !!document.querySelector('.splash-close,#startup-retry:not([hidden]),#lumi-recovery[open]')"))
+    print(label,'reported',round(time.monotonic()-start,1))
+    first=None
+    success=False
+    for attempt in range(11):
+        try:
+            state=driver.execute_script(STATE)
+            print(label,attempt,round(time.monotonic()-start,1),state)
+            if state['route'].startswith('/app/') and state['ready']:
+                data=driver.get_screenshot_as_png()
+                pixels=show(label+' viewport',data)
+                after=driver.execute_script(STATE)
+                if after!=state:print('state changed across shot',after)
+                if attempt in (0,1,4,10) or pixels and not success:
+                    Path('probe-'+label+'-'+str(attempt)+'.png').write_bytes(data)
+                match=state['image']==expected and state['threads']==(expected==worker) and state['shared']==(expected==worker)
+                if match and pixels and after['ready'] and after['image']==expected:
+                    success=True
+                    if first is None:first=attempt
+                if first is not None and attempt>=first+2:break
+        except WebDriverException as ex:
+            print(label,attempt,'driver issue',str(ex)[:155])
+        time.sleep(1.5)
+    print(label,'result',success)
+    return success
+
 with WebRoot(root,isolated=True) as host:
     url=f'http://127.0.0.1:{host.server_port}/app/'
     if browser=='safari':
-        print('Safari threaded',go(None))
+        with webdriver.Safari() as driver:
+            driver.set_page_load_timeout(120)
+            driver.get(url+entry)
+            sample(driver,'initial',worker)
+            driver.refresh()
+            sample(driver,'refresh',worker)
+            driver.get(url+'?renderer=copy-free')
+            sample(driver,'ordinary',ordinary)
     elif browser=='firefox':
-        for warp,force in [(False,False),(True,False),(True,True),(False,True)]:
-            print('FF warp and enablement',warp,force)
-            o=webdriver.FirefoxOptions()
-            o.add_argument('-headless')
-            o.set_preference('webgl.forbid-software',False)
-            if warp:o.set_preference('webgl.angle.force-warp',True)
-            if force:o.set_preference('webgl.force-enabled',True)
-            print('Firefox threaded',go(o))
+        import check_worker as cw
+        original=cw.webdriver.FirefoxOptions
+        class Temp(original):
+            def set_preference(self,key,value):
+                if key=='webgl.forbid-software':
+                    return super().set_preference('webgl.force-enabled',True)
+                return super().set_preference(key,value)
+        cw.webdriver.FirefoxOptions=Temp
+        cw.check('firefox',root)
