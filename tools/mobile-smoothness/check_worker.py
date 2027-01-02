@@ -7,33 +7,43 @@ from pathlib import Path
 
 from PIL import Image
 from selenium import webdriver
-from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
 from benchmark import WebRoot, native_wasm
 
 
 def check_frame(driver, threaded, image):
-    WebDriverWait(driver, 120).until(lambda page: page.execute_script("""
-        if (document.querySelector('#lumi-recovery[open], #startup-retry:not([hidden])'))
-            throw new Error('Lumi showed startup recovery');
-        return !!document.querySelector('.splash-close') && !!document.querySelector('canvas.avalonia-canvas');
-    """))
-    actual = driver.execute_script("""
-        const rt = getDotnetRuntime(0);
-        // WebDriver's script and the app run in different realms in Firefox.
-        return [!!rt.runtimeBuildInfo.wasmEnableThreads,
-                typeof window.SharedArrayBuffer === 'function' && rt.Module.HEAPU8.buffer instanceof window.SharedArrayBuffer,
-                rt.getConfig().resources.wasmNative[0].name];
-    """)
-    if actual != [threaded, threaded, image]:
-        raise RuntimeError(f"Requested threaded={threaded}, image={image}; got [threads, shared memory, image]={actual}")
-    canvas = driver.find_element(By.CSS_SELECTOR, "canvas.avalonia-canvas")
-    with Image.open(io.BytesIO(canvas.screenshot_as_png)) as image:
-        low, high = image.convert("L").getextrema()
-        if high - low < 60:
-            raise RuntimeError("The pairing surface is blank")
-        print(f"threaded={threaded}: rendered {image.width}x{image.height}")
+    def rendered(page):
+        actual = page.execute_script("""
+            if (document.querySelector('#lumi-recovery[open], #startup-retry:not([hidden])'))
+                throw new Error('Lumi showed startup recovery');
+            const canvas = document.querySelector('canvas.avalonia-canvas');
+            if (!document.querySelector('.splash-close') || !canvas || !canvas.width || !canvas.height)
+                return null;
+            const rect = canvas.getBoundingClientRect();
+            if (rect.left > 0 || rect.top > 0 || rect.right < innerWidth || rect.bottom < innerHeight)
+                return null;
+            const rt = getDotnetRuntime(0);
+            // WebDriver's script and the app run in different realms in Firefox.
+            return [!!rt.runtimeBuildInfo.wasmEnableThreads,
+                    typeof window.SharedArrayBuffer === 'function' && rt.Module.HEAPU8.buffer instanceof window.SharedArrayBuffer,
+                    rt.getConfig().resources.wasmNative[0].name];
+        """)
+        if actual is None:
+            return False
+        if actual != [threaded, threaded, image]:
+            raise RuntimeError(f"Requested threaded={threaded}, image={image}; "
+                               f"got [threads, shared memory, image]={actual} at {page.current_url}")
+        # Safari's element snapshot can omit a transferred canvas. Capture the composited
+        # viewport once the canvas fills it, and wait for actual pixels within the same deadline.
+        with Image.open(io.BytesIO(page.get_screenshot_as_png())) as frame:
+            low, high = frame.convert("L").getextrema()
+            if high - low < 60:
+                return False
+            print(f"threaded={threaded}: rendered {frame.width}x{frame.height}, image={image}", flush=True)
+            return True
+
+    WebDriverWait(driver, 120).until(rendered, "The pairing surface never rendered")
 
 
 def check(browser, root):
@@ -46,11 +56,13 @@ def check(browser, root):
         if browser == "firefox":
             options = webdriver.FirefoxOptions()
             options.add_argument("-headless")
+            # Permit Windows' WARP WebGL backend when the runner has no hardware GPU.
+            options.set_preference("webgl.forbid-software", False)
             session = webdriver.Firefox(options=options)
         else:
             session = webdriver.Safari()
         with session as driver:
-            print(browser, driver.capabilities["browserVersion"])
+            print(browser, driver.capabilities["browserVersion"], flush=True)
             driver.set_page_load_timeout(120)
             driver.get(url + entry if browser == "safari" else url)
             check_frame(driver, True, worker)

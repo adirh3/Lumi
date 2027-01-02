@@ -488,6 +488,10 @@ def summarize(state, refresh_ms, render_stamps, changed, host=None):
 
 
 class WebRoot(ThreadingHTTPServer):
+    # The runtime starts up to 16 downloads alongside its workers. Windows can
+    # refuse a burst of loopback connections with Python 3.12's default backlog of five.
+    request_queue_size = 32
+
     def __init__(self, root, isolated=False, *, standalone_worker=None):
         self.last_request = time.monotonic()
         server = self
