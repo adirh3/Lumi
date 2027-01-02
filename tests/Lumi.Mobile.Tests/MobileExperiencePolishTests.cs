@@ -2743,8 +2743,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var sendSurface = Required<Border>(send, "PART_Surface");
             Assert.Equal(38, sendSurface.Bounds.Width, precision: 1);
             Assert.Equal(48, send.Bounds.Width, precision: 1);
-            // While Lumi works, a quiet disc with a stop square, ringed by a breath that hugs the disc rather than the
-            // whole target.
+            // The steady Stop ring hugs the disc rather than the whole touch target.
             Assert.True(Required<Border>(send, "PART_OrbStopIcon").IsEffectivelyVisible);
             var halo = Required<Border>(composer, "PART_SendHalo");
             Assert.True(halo.IsEffectivelyVisible);
