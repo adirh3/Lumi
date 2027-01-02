@@ -14,14 +14,11 @@ jobs:
       matrix:
         include:
           - os: macos-15
-            browser: safari
-            width: 520
-          - os: macos-26
-            browser: safari
-            width: 0
-          - os: macos-26-intel
-            browser: safari
-            width: 0
+            study: trace
+          - os: macos-15
+            study: triangle
+          - os: xcode-27
+            study: cold
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,23 +26,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 53295278481
-          name: browser-pwa-1228198a10dad0fddf8879f607096b244248c615
+          run-id: 53303900177
+          name: browser-pwa-585ac7ef0ed5170860d1ad6c9218396f888c1f63
           path: BrowserPublish/wwwroot
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install -q "selenium==4.55.0" "Pillow==12.3.0"
-      - if: matrix.browser == 'safari'
-        run: sudo safaridriver --enable
+      - run: sudo safaridriver --enable
       - run: system_profiler SPDisplaysDataType | sed -n -E '/Chipset Model|Metal|Resolution|GPU|Graphics/p'
-      - run: python -u tools/mobile-smoothness/host_probe.py ${{ matrix.browser }} BrowserPublish/wwwroot ${{ matrix.width }}
+      - run: python -u tools/mobile-smoothness/safari_probe.py ${{ matrix.study }} BrowserPublish/wwwroot
       - if: always()
         run: |
-          /usr/bin/log show --last 6m --style compact --predicate '(process BEGINSWITH "com.apple.WebKit" OR process == "Safari") AND (eventMessage CONTAINS[c] "webgl" OR eventMessage CONTAINS[c] "GraphicsContextGL" OR eventMessage CONTAINS[c] "context lost" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "failed to create" OR eventMessage CONTAINS[c] "Metal" OR eventMessage CONTAINS[c] "MarkContextLost")' | tail -25 | cut -c 1-235
-      - if: always() && matrix.browser == 'safari'
+          /usr/bin/log show --last 6m --style compact --predicate '(process BEGINSWITH "com.apple.WebKit" OR process == "Safari" OR process == "kernel") AND (eventMessage CONTAINS[c] "webgl" OR eventMessage CONTAINS[c] "GraphicsContextGL" OR eventMessage CONTAINS[c] "context lost" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "failed to create" OR eventMessage CONTAINS[c] "Metal" OR eventMessage CONTAINS[c] "AppleParavirtGPU" OR eventMessage CONTAINS[c] "GPU hang")' | cut -c 1-245 > probe-gpu.log
+          grep -iE 'GPUProcess with PID|graphicscontextgl|gpu hang|fault on channel|webgl|creating.*device|didbecomeunresponsive' probe-gpu.log | head -25
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unpaired-${{ matrix.os }}
-          path: probe-*.png
+          name: unpaired-${{ matrix.os }}-${{ matrix.study }}
+          path: |
+            probe-*.png
+            probe-gpu.log
           retention-days: 1
