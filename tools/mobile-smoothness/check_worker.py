@@ -13,7 +13,7 @@ from benchmark import WebRoot, native_wasm
 
 
 def check_frame(driver, threaded, image):
-    def rendered(page):
+    def surface(page):
         state = page.execute_script("""
             if (sessionStorage.getItem('lumi.pwa.graphics-recovery.v1'))
                 throw new Error('Lumi lost its WebGL context and attempted recovery');
@@ -22,21 +22,40 @@ def check_frame(driver, threaded, image):
             const canvas = document.querySelector('canvas.avalonia-canvas');
             if (!document.querySelector('.splash-close') || !canvas || !canvas.width || !canvas.height)
                 return null;
+            const bounds = canvas.getBoundingClientRect();
+            if (!bounds.width || !bounds.height)
+                return null;
+            // WebDriver includes the native code field even over an otherwise blank canvas.
+            const field = document.querySelector('.lumi-native-text-input-overlay')?.getBoundingClientRect();
+            const header = field?.height ? Math.min(1, (field.top - bounds.top) / bounds.height) : 1;
             const rt = getDotnetRuntime(0);
             // WebDriver's script and the app run in different realms in Firefox.
-            return [canvas, !!rt.runtimeBuildInfo.wasmEnableThreads,
+            return [canvas, header, !!rt.runtimeBuildInfo.wasmEnableThreads,
                     typeof window.SharedArrayBuffer === 'function' && rt.Module.HEAPU8.buffer instanceof window.SharedArrayBuffer,
                     rt.getConfig().resources.wasmNative[0].name];
         """)
         if state is None:
-            return False
-        canvas, *actual = state
+            return None, 0
+        canvas, header, *actual = state
         if actual != [threaded, threaded, image]:
             raise RuntimeError(f"Requested threaded={threaded}, image={image}; "
                                f"got [threads, shared memory, image]={actual} at {page.current_url}")
-        # The splash can close before the browser presents the canvas.
-        with Image.open(io.BytesIO(canvas.screenshot_as_png)) as frame:
-            low, high = frame.convert("L").getextrema()
+        return canvas, header
+
+    def rendered(page):
+        canvas, header = surface(page)
+        if canvas is None:
+            return False
+        # The splash can close before the first frame, and recovery can start during capture.
+        png = canvas.screenshot_as_png
+        current, after = surface(page)
+        if current != canvas:
+            return False
+        with Image.open(io.BytesIO(png)) as frame:
+            height = int(frame.height * min(header, after))
+            if height <= 0:
+                return False
+            low, high = frame.crop((0, 0, frame.width, height)).convert("L").getextrema()
             if high - low < 60:
                 return False
             print(f"threaded={threaded}: rendered {frame.width}x{frame.height}, image={image}", flush=True)

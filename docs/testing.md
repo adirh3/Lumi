@@ -263,9 +263,13 @@ on each compiled renderer. The two test runtimes are bundled together under
 there, never on the clean publish. Scheduled and manual PR Build runs also
 check the clean bundle in Firefox on Windows and Safari on macOS with
 `tools/mobile-smoothness/check_worker.py`. The temporary Firefox profile enables
-WebGL 2 on GPU-less Windows runners so it can use WARP. Both browsers must show
-pairing-screen pixels on the canvas without graphics recovery. The check also
-verifies the active native image against each loader, shared memory, reload and
+WebGL 2 on GPU-less Windows runners so it can use WARP. On GitHub's three-core
+Macs, CI enables Safari's remote layer tree and GPU-process DOM rendering together.
+Safari 27.2 otherwise stalls handing an `OffscreenCanvas` frame to the page and
+loses the WebGL context. These are runner settings, not changes to Lumi's renderer.
+Both browsers must show pairing-screen pixels above the native code field
+without graphics recovery. The check also verifies the active native image
+against each loader, shared memory, reload and
 `?renderer=copy-free`. Firefox also starts with `Atomics.waitAsync` disabled and must
 open the ordinary build without a retry. To run locally with Selenium 4, Pillow
 and the appropriate driver, pass `firefox` or `safari` and the combined `wwwroot`
