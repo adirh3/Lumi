@@ -267,10 +267,10 @@ WebGL 2 on GPU-less Windows runners so it can use WARP. On GitHub's three-core
 Macs, CI enables Safari's remote layer tree and GPU-process DOM rendering together.
 Safari 27.2 otherwise stalls handing an `OffscreenCanvas` frame to the page and
 loses the WebGL context. These are runner settings, not changes to Lumi's renderer.
-Both browsers must show pairing-screen pixels above the native code field
-without graphics recovery. The check also verifies the active native image
-against each loader, shared memory, reload and
-`?renderer=copy-free`. Firefox also starts with `Atomics.waitAsync` disabled and must
+Both browsers must show pairing-screen pixels above the native code field in
+both the canvas and viewport screenshots, without graphics recovery. The check
+also verifies the active native image against each loader, shared memory, reload
+and `?renderer=copy-free`. Firefox also starts with `Atomics.waitAsync` disabled and must
 open the ordinary build without a retry. To run locally with Selenium 4, Pillow
 and the appropriate driver, pass `firefox` or `safari` and the combined `wwwroot`
 to the script. This loopback check does not pair a device.

@@ -23,11 +23,12 @@ def check_frame(driver, threaded, image):
             if (!document.querySelector('.splash-close') || !canvas || !canvas.width || !canvas.height)
                 return null;
             const bounds = canvas.getBoundingClientRect();
-            if (!bounds.width || !bounds.height)
+            if (bounds.left > 0 || bounds.top > 0 || bounds.right < innerWidth || bounds.bottom < innerHeight)
                 return null;
             // WebDriver includes the native code field even over an otherwise blank canvas.
             const field = document.querySelector('.lumi-native-text-input-overlay')?.getBoundingClientRect();
-            const header = field?.height ? Math.min(1, (field.top - bounds.top) / bounds.height) : 1;
+            const header = field?.height
+                ? Math.min(1, field.top / innerHeight, (field.top - bounds.top) / bounds.height) : 1;
             const rt = getDotnetRuntime(0);
             // WebDriver's script and the app run in different realms in Firefox.
             return [canvas, header, !!rt.runtimeBuildInfo.wasmEnableThreads,
@@ -46,20 +47,22 @@ def check_frame(driver, threaded, image):
         canvas, header = surface(page)
         if canvas is None:
             return False
-        # The splash can close before the first frame, and recovery can start during capture.
-        png = canvas.screenshot_as_png
+        # Safari can repaint an element offscreen. Also require the presented viewport,
+        # and reject recovery or a different canvas across the captures.
+        captures = canvas.screenshot_as_png, page.get_screenshot_as_png()
         current, after = surface(page)
         if current != canvas:
             return False
-        with Image.open(io.BytesIO(png)) as frame:
-            height = int(frame.height * min(header, after))
-            if height <= 0:
-                return False
-            low, high = frame.crop((0, 0, frame.width, height)).convert("L").getextrema()
-            if high - low < 60:
-                return False
-            print(f"threaded={threaded}: rendered {frame.width}x{frame.height}, image={image}", flush=True)
-            return True
+        for png in captures:
+            with Image.open(io.BytesIO(png)) as frame:
+                height = int(frame.height * min(header, after))
+                if height <= 0:
+                    return False
+                low, high = frame.crop((0, 0, frame.width, height)).convert("L").getextrema()
+                if high - low < 60:
+                    return False
+        print(f"threaded={threaded}: rendered {frame.width}x{frame.height}, image={image}", flush=True)
+        return True
 
     WebDriverWait(driver, 120).until(rendered, "The pairing surface never rendered")
 
