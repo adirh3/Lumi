@@ -14,14 +14,11 @@ jobs:
       matrix:
         include:
           - os: macos-15
-            study: repeated
-          - os: macos-15
-            study: cold
-          - os: macos-15
-            study: layer
+            study: presented
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 7163edbf9e234cf0b47ee8afcc14cd983cfe62ff
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -36,9 +33,42 @@ jobs:
       - run: sudo safaridriver --enable
       - run: sysctl hw.physicalcpu hw.logicalcpu
       - run: defaults write com.apple.Safari WebKit2UseRemoteLayerTreeDrawingArea -bool true
-      - if: matrix.study != 'layer'
-        run: defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
-      - run: python -u tools/mobile-smoothness/safari_probe.py ${{ matrix.study }} BrowserPublish/wwwroot
+      - run: defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
+      - name: Keep the exact frames returned to the clean PWA check
+        shell: python -u {0}
+        run: |
+          from pathlib import Path
+          from unittest.mock import patch
+          import sys,io
+          sys.path.insert(0,str(Path("tools/mobile-smoothness").resolve()))
+          from PIL import Image,ImageChops
+          from selenium.webdriver.remote.webelement import WebElement
+          from selenium.webdriver.remote.webdriver import WebDriver
+          import check_worker
+          element, viewport = WebElement.screenshot_as_png.fget, WebDriver.get_screenshot_as_png
+          for trial in range(2):
+              captures = []
+              def capture_element(e):
+                  png = element(e)
+                  captures.append([png])
+                  return png
+              def capture_window(w):
+                  png = viewport(w)
+                  captures[-1].append(png)
+                  return png
+              try:
+                  with patch.object(WebElement,'screenshot_as_png',property(capture_element)), \
+                       patch.object(WebDriver,'get_screenshot_as_png',capture_window):
+                      check_worker.check('safari',Path('BrowserPublish/wwwroot').resolve())
+              finally:
+                  for n,pair in enumerate(captures[:16]):
+                      for k,png in zip(('element','viewport'),pair):
+                          Path(f'probe-{trial}-{n}-{k}.png').write_bytes(png)
+                      if len(pair)==2:
+                          a,b=[Image.open(io.BytesIO(png)).convert('RGB') for png in pair]
+                          box=(4,4,a.width-4,a.height//2)
+                          d=ImageChops.difference(a.crop(box),b.crop(box)).convert('L')
+                          print('shot',trial,n,a.size,b.size,'header pixels differing by >30',sum(d.histogram()[31:]))
       - if: always()
         run: |
           defaults read com.apple.Safari | grep -E '^[[:space:]]*"?[^ =]*(Feature|WebKit.*(Enabled|GPUProcess))[^ =]*"? =' | cut -d= -f1 | head -22
