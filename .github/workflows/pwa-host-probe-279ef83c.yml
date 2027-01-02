@@ -17,6 +17,8 @@ jobs:
             study: repeated
           - os: macos-15
             study: cold
+          - os: macos-15
+            study: layer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +35,9 @@ jobs:
       - run: python -m pip install -q "selenium==4.55.0" "Pillow==12.3.0"
       - run: sudo safaridriver --enable
       - run: sysctl hw.physicalcpu hw.logicalcpu
-      - run: defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
+      - run: defaults write com.apple.Safari WebKit2UseRemoteLayerTreeDrawingArea -bool true
+      - if: matrix.study != 'layer'
+        run: defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
       - run: python -u tools/mobile-smoothness/safari_probe.py ${{ matrix.study }} BrowserPublish/wwwroot
       - if: always()
         run: |
