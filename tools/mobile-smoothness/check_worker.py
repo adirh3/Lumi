@@ -14,29 +14,28 @@ from benchmark import WebRoot, native_wasm
 
 def check_frame(driver, threaded, image):
     def rendered(page):
-        actual = page.execute_script("""
+        state = page.execute_script("""
+            if (sessionStorage.getItem('lumi.pwa.graphics-recovery.v1'))
+                throw new Error('Lumi lost its WebGL context and attempted recovery');
             if (document.querySelector('#lumi-recovery[open], #startup-retry:not([hidden])'))
                 throw new Error('Lumi showed startup recovery');
             const canvas = document.querySelector('canvas.avalonia-canvas');
             if (!document.querySelector('.splash-close') || !canvas || !canvas.width || !canvas.height)
                 return null;
-            const rect = canvas.getBoundingClientRect();
-            if (rect.left > 0 || rect.top > 0 || rect.right < innerWidth || rect.bottom < innerHeight)
-                return null;
             const rt = getDotnetRuntime(0);
             // WebDriver's script and the app run in different realms in Firefox.
-            return [!!rt.runtimeBuildInfo.wasmEnableThreads,
+            return [canvas, !!rt.runtimeBuildInfo.wasmEnableThreads,
                     typeof window.SharedArrayBuffer === 'function' && rt.Module.HEAPU8.buffer instanceof window.SharedArrayBuffer,
                     rt.getConfig().resources.wasmNative[0].name];
         """)
-        if actual is None:
+        if state is None:
             return False
+        canvas, *actual = state
         if actual != [threaded, threaded, image]:
             raise RuntimeError(f"Requested threaded={threaded}, image={image}; "
                                f"got [threads, shared memory, image]={actual} at {page.current_url}")
-        # Safari's element snapshot can omit a transferred canvas. Capture the composited
-        # viewport once the canvas fills it, and wait for actual pixels within the same deadline.
-        with Image.open(io.BytesIO(page.get_screenshot_as_png())) as frame:
+        # The splash can close before the browser presents the canvas.
+        with Image.open(io.BytesIO(canvas.screenshot_as_png)) as frame:
             low, high = frame.convert("L").getextrema()
             if high - low < 60:
                 return False
@@ -56,8 +55,9 @@ def check(browser, root):
         if browser == "firefox":
             options = webdriver.FirefoxOptions()
             options.add_argument("-headless")
-            # Permit Windows' WARP WebGL backend when the runner has no hardware GPU.
-            options.set_preference("webgl.forbid-software", False)
+            # The hosted Windows VM blocks WebGL 2 even with WARP available. Enable
+            # it only in this disposable profile; the worker must still draw real pixels.
+            options.set_preference("webgl.force-enabled", True)
             session = webdriver.Firefox(options=options)
         else:
             session = webdriver.Safari()
