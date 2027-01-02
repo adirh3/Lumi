@@ -590,7 +590,7 @@ public sealed class RemoteWorkCardsTests
 
     /// <summary>
     /// What goes with the messages of a chat: what a message answers, brings and asks for, the skills Lumi used (each
-    /// shown once), the chats it wrote to, and the pages an answer came from.
+    /// shown once), the chat tools it ran, and the pages an answer came from.
     /// </summary>
     [Fact]
     public void MessagesCarryWhatTheDesktopShowsWithThem()
@@ -621,7 +621,8 @@ public sealed class RemoteWorkCardsTests
             List<ChatMessage> messages = [ask, Thought("Both."), chat, loaded, loadedAgain, answer, reply, failed];
 
             var shown = Read(Desktop(messages, isWorking: false), opened: true);
-            foreach (var part in new[] { "2.0 KB", "Last week's plan", "Read the docs", "reply | Lumi | They match.", "comment | match | Which ones?", "source | docs.example.com" })
+            Assert.DoesNotContain("chat | Read the docs", shown);
+            foreach (var part in new[] { "2.0 KB", "Last week's plan", "Orchestrating chats", "reply | Lumi | They match.", "comment | match | Which ones?", "source | docs.example.com" })
                 Assert.Contains(shown, line => line.Contains(part, StringComparison.Ordinal));
             foreach (var skill in new[] { "Web Researcher", "Code Reviewer Pro", "Debug Expert" })
                 Assert.Single(shown, line => line.Contains($"skill | {skill}", StringComparison.Ordinal));

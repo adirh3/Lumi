@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -1841,144 +1842,57 @@ public sealed class TranscriptBuilderToolGroupTests
         Assert.DoesNotContain(liveTurns.SelectMany(t => t.Items), i => i is SkillLoadedItem);
     }
 
-    [Fact]
-    public void ProcessMessageToTranscript_ManageChatsLinkedChat_ShowsInlineOpenChatChip()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LinkedChatTools_FollowNormalGroupingAndVisibility_LiveAndRebuilt(bool showToolCalls)
     {
-        Guid? opened = null;
-        var builder = CreateBuilder(openChatAction: id => opened = id);
-        var liveTurns = new ObservableCollection<TranscriptTurn>();
-        builder.SetLiveTarget(liveTurns);
-
-        var manageChats = CreateToolVm("tool-1", "manage_chats", "Completed", "{\"action\":\"create\",\"title\":\"Chip Worker\"}");
-        builder.ProcessMessageToTranscript(manageChats);
-
-        // The linked chat id/title is stamped asynchronously after the orchestration tool runs.
+        var builder = CreateBuilder(showToolCalls);
+        var live = new ObservableCollection<TranscriptTurn>();
+        builder.SetLiveTarget(live);
+        var create = CreateToolVm("create", "manage_chats", "InProgress", """{"action":"create","title":"Worker"}""");
+        var read = CreateToolVm("read", "read_chat", "InProgress", """{"chat":"Worker"}""");
         var linkedChatId = Guid.NewGuid();
-        manageChats.Message.LinkedChatId = linkedChatId;
-        manageChats.Message.LinkedChatTitle = "Chip Worker";
-        manageChats.NotifyLinkedChatChanged();
+        foreach (var tool in new[] { create, read })
+        {
+            builder.ProcessMessageToTranscript(tool);
+            tool.Message.LinkedChatId = linkedChatId;
+            tool.Message.LinkedChatTitle = "Worker";
+            tool.NotifyLinkedChatChanged();
+            tool.Message.ToolStatus = "Completed";
+            tool.NotifyToolStatusChanged();
+        }
 
-        var chip = liveTurns.SelectMany(t => t.Items).OfType<LinkedChatItem>().Single();
-        Assert.Equal(linkedChatId, chip.Chip.ChatId);
-        Assert.Equal("Chip Worker", chip.Chip.Title);
+        Check(live);
+        Check(builder.Rebuild([create, read]));
 
-        chip.Chip.OpenCommand.Execute(null);
-        Assert.Equal(linkedChatId, opened);
-    }
+        void Check(IEnumerable<TranscriptTurn> turns)
+        {
+            var items = turns.SelectMany(turn => turn.Items);
+            if (!showToolCalls)
+            {
+                Assert.Empty(items);
+                return;
+            }
+            var group = Assert.IsType<ToolGroupItem>(Assert.Single(items));
+            Assert.Collection(group.ToolCalls,
+                step => CheckRow(step, Loc.Tool_OrchestratingChats, TranscriptIcons.Chats, "create: Worker"),
+                step => CheckRow(step, Loc.Tool_ReadingChat, TranscriptIcons.Chat, "Worker"));
+        }
 
-    [Fact]
-    public void Rebuild_ManageChatsLinkedChat_ShowsInlineOpenChatChip()
-    {
-        var builder = CreateBuilder();
-        var linkedChatId = Guid.NewGuid();
-
-        var manageChats = CreateToolVm("tool-1", "manage_chats", "Completed", "{\"action\":\"create\",\"title\":\"Chip Worker\"}");
-        manageChats.Message.LinkedChatId = linkedChatId;
-        manageChats.Message.LinkedChatTitle = "Chip Worker";
-
-        var turns = builder.Rebuild([manageChats]);
-
-        var chip = turns.SelectMany(t => t.Items).OfType<LinkedChatItem>().Single();
-        Assert.Equal(linkedChatId, chip.Chip.ChatId);
-        Assert.Equal("Chip Worker", chip.Chip.Title);
-    }
-
-    [Fact]
-    public void ProcessMessageToTranscript_ManageChatsLinkedChatChangedTwice_ShowsChipOnce()
-    {
-        var builder = CreateBuilder();
-        var liveTurns = new ObservableCollection<TranscriptTurn>();
-        builder.SetLiveTarget(liveTurns);
-
-        var manageChats = CreateToolVm("tool-1", "manage_chats", "Completed", "{\"action\":\"create\",\"title\":\"Chip Worker\"}");
-        builder.ProcessMessageToTranscript(manageChats);
-
-        manageChats.Message.LinkedChatId = Guid.NewGuid();
-        manageChats.Message.LinkedChatTitle = "Chip Worker";
-        manageChats.NotifyLinkedChatChanged();
-
-        // A second stamp for the same tool call must not add a duplicate chip.
-        manageChats.Message.LinkedChatId = Guid.NewGuid();
-        manageChats.Message.LinkedChatTitle = "Chip Worker (renamed)";
-        manageChats.NotifyLinkedChatChanged();
-
-        Assert.Single(liveTurns.SelectMany(t => t.Items).OfType<LinkedChatItem>());
-    }
-
-    [Fact]
-    public void ProcessMessageToTranscript_ManageChatsLinkedChat_ShowsChipEvenWhenToolCallsHidden()
-    {
-        Guid? opened = null;
-        var builder = CreateBuilder(showToolCalls: false, openChatAction: id => opened = id);
-        var liveTurns = new ObservableCollection<TranscriptTurn>();
-        builder.SetLiveTarget(liveTurns);
-
-        var manageChats = CreateToolVm("tool-1", "manage_chats", "Completed", "{\"action\":\"create\",\"title\":\"Chip Worker\"}");
-        builder.ProcessMessageToTranscript(manageChats);
-
-        // Tool cards are hidden (no tool group), but the open-chat chip is a first-class affordance
-        // like a loaded-skill chip and must still surface once the link is stamped asynchronously.
-        var linkedChatId = Guid.NewGuid();
-        manageChats.Message.LinkedChatId = linkedChatId;
-        manageChats.Message.LinkedChatTitle = "Chip Worker";
-        manageChats.NotifyLinkedChatChanged();
-
-        var chip = liveTurns.SelectMany(t => t.Items).OfType<LinkedChatItem>().Single();
-        Assert.Equal(linkedChatId, chip.Chip.ChatId);
-        Assert.Empty(liveTurns.SelectMany(t => t.Items).OfType<ToolGroupItem>());
-
-        chip.Chip.OpenCommand.Execute(null);
-        Assert.Equal(linkedChatId, opened);
-    }
-
-    [Fact]
-    public void ProcessMessageToTranscript_ReadChatLinkedChat_ShowsChipEvenWhenToolCallsHidden()
-    {
-        Guid? opened = null;
-        var builder = CreateBuilder(showToolCalls: false, openChatAction: id => opened = id);
-        var liveTurns = new ObservableCollection<TranscriptTurn>();
-        builder.SetLiveTarget(liveTurns);
-
-        var readChat = CreateToolVm("tool-1", "read_chat", "InProgress", "{\"chat\":\"Resolved chat\"}");
-        builder.ProcessMessageToTranscript(readChat);
-
-        var linkedChatId = Guid.NewGuid();
-        readChat.Message.LinkedChatId = linkedChatId;
-        readChat.Message.LinkedChatTitle = "Resolved chat";
-        readChat.NotifyLinkedChatChanged();
-
-        var chip = liveTurns.SelectMany(t => t.Items).OfType<LinkedChatItem>().Single();
-        Assert.Equal(linkedChatId, chip.Chip.ChatId);
-        Assert.Empty(liveTurns.SelectMany(t => t.Items).OfType<ToolGroupItem>());
-
-        chip.Chip.OpenCommand.Execute(null);
-        Assert.Equal(linkedChatId, opened);
-    }
-
-    [Fact]
-    public void Rebuild_ManageChatsLinkedChat_ShowsChipEvenWhenToolCallsHidden()
-    {
-        var builder = CreateBuilder(showToolCalls: false);
-        var linkedChatId = Guid.NewGuid();
-
-        var manageChats = CreateToolVm("tool-1", "manage_chats", "Completed", "{\"action\":\"create\",\"title\":\"Chip Worker\"}");
-        manageChats.Message.LinkedChatId = linkedChatId;
-        manageChats.Message.LinkedChatTitle = "Chip Worker";
-
-        var turns = builder.Rebuild([manageChats]);
-
-        var chip = turns.SelectMany(t => t.Items).OfType<LinkedChatItem>().Single();
-        Assert.Equal(linkedChatId, chip.Chip.ChatId);
-        Assert.Empty(turns.SelectMany(t => t.Items).OfType<ToolGroupItem>());
+        static void CheckRow(ToolCallItemBase step, string name, string icon, string detail)
+        {
+            var row = Assert.IsType<ToolCallItem>(step);
+            Assert.Equal((name, icon, detail), (row.ToolName, row.IconKey, row.Detail));
+            Assert.Equal(StrataAiToolCallStatus.Completed, row.Status);
+        }
     }
 
     private static TranscriptBuilder CreateBuilder(
         bool showToolCalls = true,
-        Action<Guid>? openChatAction = null,
         Action<SkillReference>? openSkillAction = null)
         => new(CreateDataStore(showToolCalls), _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null,
-            openSkillAction: openSkillAction,
-            openChatAction: openChatAction);
+            openSkillAction: openSkillAction);
 
     private static void AssertCompactFinishedToolGroup(TranscriptItem item, int expectedToolCalls)
     {

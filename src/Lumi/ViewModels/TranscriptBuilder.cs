@@ -137,7 +137,6 @@ public partial class TranscriptBuilder
     internal ChatActivityReader? Activities { get; init; }
     private readonly HashSet<string> _shownSkillNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SkillReference> _invokedSkills = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _shownLinkedChatKeys = new(StringComparer.Ordinal);
     private PlanCardItem? _pendingPlanCard;
     private string? _pendingModelName;
 
@@ -593,7 +592,6 @@ public partial class TranscriptBuilder
         _shownApps.Clear();
         _shownSkillNames.Clear();
         _invokedSkills.Clear();
-        _shownLinkedChatKeys.Clear();
         ResetCompanionState();
         PublishLiveActivity();
     }
@@ -946,15 +944,6 @@ public partial class TranscriptBuilder
 
         if (!showToolCalls)
         {
-            // Tool cards are hidden, but the open-chat chip is a first-class transcript affordance
-            // (like a loaded-skill chip), so it must still surface. Emit any link already known at
-            // process time (a rebuild replaying history, or a stamp that landed before the card) and
-            // subscribe for one that arrives asynchronously after the chat tool completes.
-            TryEmitLinkedChatChip(msgVm);
-            if (!IsRebuildingTranscript
-                && msgVm.Message.LinkedChatId is null
-                && toolName is "manage_chats" or "read_chat")
-                SubscribeLinkedChatChip(msgVm);
             if (shouldFlushLateFileEdit && diffs.Count > 0)
                 FlushPendingFileEdits();
             return;
@@ -1106,11 +1095,6 @@ public partial class TranscriptBuilder
             PropertyChangedEventHandler? handler = null;
             handler = (_, args) =>
             {
-                if (args.PropertyName == nameof(ChatMessageViewModel.LinkedChatId))
-                {
-                    TryEmitLinkedChatChip(msgVm);
-                    return;
-                }
                 if (imageStep is not null
                     && args.PropertyName is nameof(ChatMessage.GeneratedImages) or nameof(ChatMessageViewModel.ToolStatus))
                     imageStep.ShowImages(msgVm.Message.GeneratedImages, _openFilePreviewAction);
@@ -1158,52 +1142,6 @@ public partial class TranscriptBuilder
         UpdateToolGroupLabel();
         if (shouldFlushLateFileEdit && diffs.Count > 0)
             FlushPendingFileEdits();
-
-        // Surface the linked-chat chip for any message that already carries a LinkedChatId at
-        // process time — rebuilds replaying persisted history, or a stamp that landed before the
-        // card was built. The live PropertyChanged hook above covers the async-arrival case; the
-        // per-tool-call de-dup guarantees exactly one chip regardless of which path fires first.
-        TryEmitLinkedChatChip(msgVm);
-    }
-
-    /// <summary>
-    /// Surfaces a chat that Lumi created, messaged, or read via a chat tool as a first-class
-    /// transcript chip (like a loaded-skill chip), placed after the current tool group so the
-    /// "open chat" affordance is always visible instead of buried inside a collapsed tool card.
-    /// De-duplicated per tool call so it renders exactly once across the async live stamp and any
-    /// later transcript rebuild.
-    /// </summary>
-    private void TryEmitLinkedChatChip(ChatMessageViewModel msgVm)
-    {
-        if (msgVm.Message.LinkedChatId is not Guid chatId)
-            return;
-
-        var key = msgVm.Message.ToolCallId ?? msgVm.Message.Id.ToString();
-        if (!_shownLinkedChatKeys.Add(key))
-            return;
-
-        var chip = new LinkedChatChipItem(chatId, msgVm.Message.LinkedChatTitle ?? string.Empty,
-            () => _openChatAction?.Invoke(chatId));
-        CloseCurrentToolGroup();
-        AppendToCurrentTurn(new LinkedChatItem(chip, $"linked-chat:{key}"), TurnStableIdFor($"linked-chat:{key}"));
-    }
-
-    /// <summary>
-    /// Subscribes for an asynchronous <see cref="ChatMessageViewModel.LinkedChatId"/> stamp so the
-    /// open-chat chip surfaces even when tool cards are hidden (the live tool-card handler that
-    /// normally carries this is never attached in that mode). The de-dup in
-    /// <see cref="TryEmitLinkedChatChip"/> guarantees a single chip if a rebuild later replays it.
-    /// </summary>
-    private void SubscribeLinkedChatChip(ChatMessageViewModel msgVm)
-    {
-        PropertyChangedEventHandler? handler = null;
-        handler = (_, args) =>
-        {
-            if (args.PropertyName == nameof(ChatMessageViewModel.LinkedChatId))
-                TryEmitLinkedChatChip(msgVm);
-        };
-        msgVm.PropertyChanged += handler;
-        _pendingToolHandlers.Add((msgVm, handler));
     }
 
     // Tool arguments may arrive after the start event. Only successful completion may
@@ -2931,7 +2869,7 @@ public partial class TranscriptBuilder
     {
         // Settled work also takes what only narrated it: its updates (except the latest one and one that
         // delivered files), the skills it loaded, the questions it asked once answered, and its finished agent
-        // groups. What the reader may still use, such as a linked chat or a plan card, stays in view.
+        // groups. What the reader may still use, such as a plan card, stays in view.
         var foldsNarration = settled && _foldProgressMessages;
         return item switch
         {
