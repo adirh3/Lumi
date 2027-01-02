@@ -1947,6 +1947,14 @@ view is built behind what the window shows, which stays until that computer's ch
 at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
 and its composer rest where the window's own do, so only what they say changes
 (`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
+After the fade, `RemoveRemoteExperience` releases the discarded composer's template and detaches
+the Search field's panel from both the control and composition trees when the editors have automation
+peers. It then refreshes the container's existing peer. On Windows, an accessibility client can
+otherwise keep the whole remote view and session through either editor
+([AvaloniaUI/Avalonia#23244](https://github.com/AvaloniaUI/Avalonia/pull/23244)). The local view stays intact.
+Minimizing or hiding a desktop window pauses its Strata activity clocks and the presence follow
+timer, not its chats. The local view also pauses once it has faded out behind another computer.
+Switching focus between visible windows pauses neither.
 
 **On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
 the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an

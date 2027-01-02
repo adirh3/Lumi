@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -247,6 +248,16 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
         _chatView = this.FindControl<ChatView>("PageChat");
         _chatIsland = this.FindControl<Border>("ChatIsland");
         _chatIslandHighlight = this.FindControl<Border>("ChatIslandHighlight");
+        if (_chatIslandHighlight is not null)
+        {
+            // The rim must follow the whole rounded island, but the mask is fully clear
+            // below its fade. Clip before Skia allocates a layer for the opacity mask.
+            _chatIslandHighlight.SizeChanged += static (sender, e) =>
+            {
+                if (sender is Border { OpacityMask: LinearGradientBrush fade } rim)
+                    rim.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, fade.EndPoint.ToPixels(e.NewSize).Y).Inflate(1));
+            };
+        }
         _workspacePanel = this.FindControl<Border>("WorkspacePanel");
         _workspaceHeaderBar = this.FindControl<Control>("WorkspaceHeaderBar");
         _workspacePageContent = this.FindControl<Panel>("WorkspacePageContent");

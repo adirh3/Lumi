@@ -400,6 +400,10 @@ public sealed class ChatWorkspaceViewTests
                 var fade = Assert.IsType<LinearGradientBrush>(highlight.OpacityMask);
                 Assert.Equal(255, fade.GradientStops.First().Color.A);
                 Assert.Equal(0, fade.GradientStops.Last().Color.A);
+                var clip = Assert.IsType<RectangleGeometry>(highlight.Clip);
+                var lit = new Rect(0, 0, island.Bounds.Width, fade.EndPoint.ToPixels(island.Bounds.Size).Y);
+                Assert.True(clip.Rect.Contains(lit));
+                Assert.True(clip.Rect.Bottom < island.Bounds.Height / 2);
 
                 workspace.UseChatIslandChrome = false;
                 window.UpdateLayout();

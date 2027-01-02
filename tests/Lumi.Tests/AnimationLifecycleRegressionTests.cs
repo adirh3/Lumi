@@ -502,6 +502,44 @@ public sealed class AnimationLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task PresenceFollowSleepsBehindAnotherComputerEvenWhenLocalWorkChanges()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = ExistingChat("Local work");
+            using var surface = Surface(new DataStore(new AppData { Chats = [chat] }), chat, isBusy: true);
+            var host = new Grid();
+            var window = new Window { Content = host };
+            using var controller = new PresenceController(host);
+            try
+            {
+                window.Show();
+                controller.Attach(surface);
+                var timer = Assert.IsType<DispatcherTimer>(GetRequiredField(controller, "_focusTimer").GetValue(controller));
+                Assert.True(timer.IsEnabled);
+                LifecycleOpacityPulse.SetIsPaused(window, true);
+                Assert.False(timer.IsEnabled);
+                surface.IsBusy = false;
+                surface.IsBusy = true;
+                Assert.False(timer.IsEnabled);
+                window.ClearValue(LifecycleOpacityPulse.IsPausedProperty);
+                Assert.True(timer.IsEnabled);
+
+                // The Workspace can take its space after the last state change, while still paused.
+                LifecycleOpacityPulse.SetIsPaused(window, true);
+                surface.IsWorkspacePanelOpen = true;
+                surface.IsBusy = false;
+                GetRequiredField(controller, "_focusSettleUntil").SetValue(controller, DateTime.MinValue);
+                Assert.False(timer.IsEnabled);
+                window.ClearValue(LifecycleOpacityPulse.IsPausedProperty);
+                Assert.True(timer.IsEnabled);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PresenceController_SameStateChatSwitchesUseFiniteCoalescedHandoff()
     {
         var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));

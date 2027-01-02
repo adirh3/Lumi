@@ -1,10 +1,14 @@
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.UI;
 using Lumi.Mobile.ViewModels;
 using Lumi.ViewModels;
 using StrataTheme.Animation;
+using StrataTheme.Controls;
 
 namespace Lumi.Views;
 
@@ -76,7 +80,7 @@ public partial class MainWindow
         if (IsCurrent())
             ShowExperience(host);
         else
-            RemoteExperience.Children.Remove(host);
+            RemoveRemoteExperience(host);
 
         bool IsCurrent() => DataContext is MainViewModel { Hub: var hub } && hub.Session == session;
     }
@@ -91,6 +95,8 @@ public partial class MainWindow
     {
         var leaving = _shownExperience ?? LocalExperience;
         _shownExperience = arriving;
+        if (arriving == LocalExperience)
+            LocalExperience.ClearValue(LifecycleOpacityPulse.IsPausedProperty);
         arriving.IsVisible = arriving.IsHitTestVisible = arriving.IsEnabled = true;
         arriving.Opacity = 1;
         // Once laid out it is ready to be typed in, as any chat that opens.
@@ -116,10 +122,41 @@ public partial class MainWindow
         void Left()
         {
             if (leaving == LocalExperience)
+            {
                 LocalExperience.IsVisible = false;
+                LifecycleOpacityPulse.SetIsPaused(LocalExperience, true);
+            }
             else
-                RemoteExperience.Children.Remove(leaving);
+                RemoveRemoteExperience(leaving);
         }
+    }
+
+    private void RemoveRemoteExperience(Control host)
+    {
+        // Windows accessibility clients can retain either focused editor after its computer leaves.
+        // Snapshot before removing either one: even a hidden Search page can still have a peer.
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var editor in host.GetVisualDescendants().OfType<TextBox>().ToArray())
+            {
+                if (editor.TemplatedParent is StrataChatComposer composer)
+                    composer.ReleaseEditorTemplate();
+                else if (editor.Parent is Panel { Name: "SearchFieldHost", Parent: Panel header } field
+                         && ControlAutomationPeer.FromElement(editor) is not null)
+                {
+                    // UIA can hold the field's panel too. Its header won't render again to
+                    // drop the composition parent, so disconnect both trees together.
+                    if (ElementComposition.GetElementVisual(header) is CompositionContainerVisual container
+                        && ElementComposition.GetElementVisual(field) is { } visual)
+                        container.Children.Remove(visual);
+                    header.Children.Remove(field);
+                }
+            }
+        }
+
+        RemoteExperience.Children.Remove(host);
+        // An existing parent peer otherwise holds its stale children until the next UIA walk.
+        ControlAutomationPeer.FromElement(RemoteExperience)?.GetChildren();
     }
 
     /// <summary>

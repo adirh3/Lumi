@@ -117,7 +117,7 @@ internal sealed class MobilePresenceController : IDisposable
     private void OnHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == LifecycleOpacityPulse.IsPausedProperty)
-            Sync();
+            Sync(pulseError: _shell?.IsDesktopHub != true);
     }
 
     public void Attach(MobileShellViewModel shell)
@@ -293,7 +293,7 @@ internal sealed class MobilePresenceController : IDisposable
         }
     }
 
-    private void Sync()
+    private void Sync(bool pulseError = true)
     {
         if (_shell is not { } shell)
             return;
@@ -332,7 +332,7 @@ internal sealed class MobilePresenceController : IDisposable
         else if (!_wasBusy && chat.IsBusy)
             Pulse(PresencePulse.Ripple);
 
-        if (!string.IsNullOrEmpty(chat.ErrorText))
+        if (pulseError && !string.IsNullOrEmpty(chat.ErrorText))
             Pulse(PresencePulse.Alert);
 
         _wasStreaming = chat.IsStreaming;

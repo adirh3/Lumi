@@ -88,7 +88,8 @@ public class Island : ContentControl
         private readonly Rect _rect;
         private readonly CornerRadius _radius;
         private readonly BoxShadows _shadows;
-        private readonly SKMaskFilter?[] _filters;
+        private readonly SKRoundRect _outline = new();
+        private readonly (SKRoundRect Shape, SKPaint Paint)[] _layers;
         private bool _reportedUnsupportedRenderer;
 
         public ShadowOperation(Rect rect, CornerRadius radius, BoxShadows shadows)
@@ -97,16 +98,32 @@ public class Island : ContentControl
             _radius = radius;
             _shadows = shadows;
             Bounds = shadows.TransformBounds(rect);
-            _filters = new SKMaskFilter?[shadows.Count];
+            // Geometry and filters are fixed for the life of the draw operation. Only the
+            // inherited opacity can change when the compositor replays it.
+            _outline.SetRectRadii(
+                new SKRect((float)rect.Left, (float)rect.Top, (float)rect.Right, (float)rect.Bottom),
+                [
+                    new SKPoint((float)radius.TopLeft, (float)radius.TopLeft),
+                    new SKPoint((float)radius.TopRight, (float)radius.TopRight),
+                    new SKPoint((float)radius.BottomRight, (float)radius.BottomRight),
+                    new SKPoint((float)radius.BottomLeft, (float)radius.BottomLeft)
+                ]);
+            _layers = new (SKRoundRect, SKPaint)[shadows.Count];
             for (var index = 0; index < shadows.Count; index++)
             {
+                var shape = new SKRoundRect(_outline);
+                var spread = (float)shadows[index].Spread;
+                shape.Inflate(spread, spread);
+                var paint = new SKPaint { IsAntialias = true };
                 var blur = shadows[index].Blur;
                 if (blur > 0)
                 {
                     // The same radius-to-sigma conversion as Avalonia's BoxShadow renderer.
                     var sigma = 0.288675f * (float)blur + 0.5f;
-                    _filters[index] = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, sigma, respectCTM: true);
+                    using var filter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, sigma, respectCTM: true);
+                    paint.MaskFilter = filter;
                 }
+                _layers[index] = (shape, paint);
             }
         }
 
@@ -135,43 +152,40 @@ public class Island : ContentControl
                 return;
 
             var canvas = lease.SkCanvas;
-            using var outline = new SKRoundRect();
-            outline.SetRectRadii(
-                new SKRect((float)_rect.Left, (float)_rect.Top, (float)_rect.Right, (float)_rect.Bottom),
-                [
-                    new SKPoint((float)_radius.TopLeft, (float)_radius.TopLeft),
-                    new SKPoint((float)_radius.TopRight, (float)_radius.TopRight),
-                    new SKPoint((float)_radius.BottomRight, (float)_radius.BottomRight),
-                    new SKPoint((float)_radius.BottomLeft, (float)_radius.BottomLeft)
-                ]);
+            if (_outline.Contains(canvas.LocalClipBounds))
+                return;
+
             for (var index = 0; index < _shadows.Count; index++)
             {
                 var shadow = _shadows[index];
                 if (shadow == default)
                     continue;
 
-                using var shape = new SKRoundRect();
-                shape.SetRectRadii(outline.Rect, outline.Radii);
-                shape.Inflate((float)shadow.Spread, (float)shadow.Spread);
-                using var paint = new SKPaint
-                {
-                    IsAntialias = true,
-                    Color = new SKColor(shadow.Color.R, shadow.Color.G, shadow.Color.B,
-                        (byte)(shadow.Color.A * lease.CurrentOpacity)),
-                    MaskFilter = _filters[index]
-                };
+                var (shape, paint) = _layers[index];
+                paint.Color = new SKColor(shadow.Color.R, shadow.Color.G, shadow.Color.B,
+                    (byte)(shadow.Color.A * lease.CurrentOpacity));
                 canvas.Save();
-                canvas.ClipRoundRect(outline, SKClipOperation.Difference, true);
-                canvas.Translate((float)shadow.OffsetX, (float)shadow.OffsetY);
-                canvas.DrawRoundRect(shape, paint);
-                canvas.Restore();
+                try
+                {
+                    canvas.ClipRoundRect(_outline, SKClipOperation.Difference, true);
+                    canvas.Translate((float)shadow.OffsetX, (float)shadow.OffsetY);
+                    canvas.DrawRoundRect(shape, paint);
+                }
+                finally
+                {
+                    canvas.Restore();
+                }
             }
         }
 
         public void Dispose()
         {
-            foreach (var filter in _filters)
-                filter?.Dispose();
+            _outline.Dispose();
+            foreach (var (shape, paint) in _layers)
+            {
+                shape.Dispose();
+                paint.Dispose();
+            }
         }
     }
 }

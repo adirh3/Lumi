@@ -12,6 +12,7 @@ using Lumi.Models;
 using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 
 namespace Lumi.Presence;
@@ -131,6 +132,7 @@ public sealed class PresenceController : IDisposable
         // Focus moves are routed through the host, which holds the composer.
         _host.AddHandler(InputElement.GotFocusEvent, OnHostFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _host.AddHandler(InputElement.LostFocusEvent, OnHostFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        _host.PropertyChanged += OnHostPropertyChanged;
         MyLumiProfile.Current.PropertyChanged += OnCompanionProfilePropertyChanged;
     }
 
@@ -351,6 +353,7 @@ public sealed class PresenceController : IDisposable
         _presence.SizeChanged -= OnPresenceSizeChanged;
         _host.RemoveHandler(InputElement.GotFocusEvent, OnHostFocusChanged);
         _host.RemoveHandler(InputElement.LostFocusEvent, OnHostFocusChanged);
+        _host.PropertyChanged -= OnHostPropertyChanged;
         _focusTimer?.Stop();
         _focusTimer = null;
         _armTimer?.Stop();
@@ -990,9 +993,22 @@ public sealed class PresenceController : IDisposable
             Math.Clamp(bestAnchor.Y / ph, 0.24, 0.52));
     }
 
+    private void OnHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != LifecycleOpacityPulse.IsPausedProperty)
+            return;
+
+        if (e.GetNewValue<bool>())
+            _focusTimer?.Stop();
+        // Even if settling expired, the Workspace may have opened while paused. Give
+        // it one post-layout follow tick; an idle timer stops itself on that tick.
+        else if (_vm is not null && _sameStateFocusSnapRegistration is null)
+            EnsureFocusFollow();
+    }
+
     private void EnsureFocusFollow()
     {
-        if (!_isEnabled)
+        if (!_isEnabled || LifecycleOpacityPulse.GetIsPaused(_host))
             return;
 
         _focusTimer ??= CreateFocusFollowTimer();

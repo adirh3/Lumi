@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.Services;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 
 namespace Lumi.Views;
@@ -25,6 +26,16 @@ public abstract class DpiAwareWindow : Window
         if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND")
             ScalingChanged += OnScalingChanged;
         AddHandler(PointerWheelChangedEvent, OnScaleWheel, RoutingStrategies.Tunnel);
+        PropertyChanged += (_, change) =>
+        {
+            // A hidden or minimized window stops presenting, but its compositor clocks can still tick.
+            if (change.Property == WindowStateProperty || change.Property == IsVisibleProperty)
+            {
+                var paused = !IsVisible || WindowState == WindowState.Minimized;
+                if (LifecycleOpacityPulse.GetIsPaused(this) != paused)
+                    LifecycleOpacityPulse.SetIsPaused(this, paused);
+            }
+        };
     }
 
     /// <summary>Makes everything larger, or smaller, by <paramref name="delta"/> levels; false when it couldn't.</summary>

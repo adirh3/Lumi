@@ -20,6 +20,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Copilot;
@@ -819,6 +820,8 @@ public sealed class RemoteEndToEndTests
             Assert.False(local.IsEffectivelyVisible);
             // The next words go to the chat that shows, on either computer.
             await WaitAsync(() => remoteInput.IsFocused, "the other computer's composer to take the keyboard");
+            var heldEditor = ControlAutomationPeer.CreatePeerForElement(remoteInput);
+            Assert.NotNull(heldEditor.GetParent());
             var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.KeyPressQwerty(PhysicalKey.Minus, command);
             Assert.Equal(90, viewer.Main.SettingsVM.UiScalePercent);
@@ -841,9 +844,30 @@ public sealed class RemoteEndToEndTests
             window.FocusManager!.Focus(null);
             window.KeyPressQwerty(PhysicalKey.K, command);
             Assert.True(shell.IsSearchPage);
+            var search = remote.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "SearchField");
+            await WaitAsync(() => search.IsFocused, "the other computer's search field to take the keyboard");
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            var field = Assert.IsAssignableFrom<ControlAutomationPeer>(ControlAutomationPeer.CreatePeerForElement(search).GetParent());
+            var header = Assert.IsAssignableFrom<ControlAutomationPeer>(field.GetParent());
+            var fieldVisual = ElementComposition.GetElementVisual(field.Owner);
+            var headerVisual = Assert.IsAssignableFrom<CompositionContainerVisual>(ElementComposition.GetElementVisual(header.Owner));
+            Assert.Contains(fieldVisual, headerVisual.Children);
+            Assert.Same(shell, search.DataContext);
             await hub.LocalCommand.ExecuteAsync(null);
             Assert.True(local.IsEffectivelyVisible);
             await WaitAsync(() => localInput.IsFocused, "this computer's composer to take the keyboard back");
+            if (OperatingSystem.IsWindows())
+            {
+                // An accessibility client can still be holding the departed editor, including on a different page.
+                Assert.Null(heldEditor.GetParent());
+                Assert.Null(remoteInput.TemplatedParent);
+                Assert.Null(remoteInput.ContextMenu);
+                Assert.Null(field.GetParent());
+                Assert.Null(search.DataContext);
+                Assert.DoesNotContain(fieldVisual, headerVisual.Children);
+                Assert.NotNull(localInput.ContextMenu);
+            }
         }
         finally
         {
@@ -1318,6 +1342,17 @@ public sealed class RemoteEndToEndTests
             var remoteComposer = PlaceOf(ComposerIn(remote));
             Assert.Equal((localComposer.X, localComposer.Width, localComposer.Bottom),
                 (remoteComposer.X, remoteComposer.Width, remoteComposer.Bottom));
+
+            // Restoring the window resumes the ambient field; an existing error isn't a new alert.
+            var presence = Assert.Single(view.GetVisualDescendants().OfType<StrataPresence>());
+            var lobes = presence.GetVisualDescendants().OfType<Border>().ToDictionary(b => b, b => b.Background);
+            hub.Session.Chat.ErrorText = "The attachment was too large";
+            var alert = Assert.Single(lobes.Keys, b => !ReferenceEquals(lobes[b], b.Background));
+            var brush = alert.Background;
+            window.WindowState = WindowState.Minimized;
+            window.WindowState = WindowState.Normal;
+            Assert.Same(brush, alert.Background);
+            hub.Session.Chat.ErrorText = null;
 
             await hub.LocalCommand.ExecuteAsync(null);
             Assert.True(local.IsVisible && local.IsHitTestVisible);

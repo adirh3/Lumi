@@ -682,10 +682,15 @@ public sealed class BackdropBlurRenderTests
                 Width = 240, Height = 140, Background = Brushes.Black,
                 Content = new Panel { Children = { stripes, spot, first, second } }
             };
+            var unrelated = new CountingBackdropBlur { BlurRadius = 8 };
+            var otherWindow = new Window { Width = 120, Height = 60, Content = unrelated };
             try
             {
+                otherWindow.Show();
                 window.Show();
                 await PumpAsync(StrataBackdropBlur.HealDelay * 2);
+                Assert.True(unrelated.Renders > 0);
+                var otherRenders = unrelated.Renders;
                 var (spotBefore, haloBefore) = Sample(window);
                 var renders = (first.Renders, second.Renders);
 
@@ -705,6 +710,7 @@ public sealed class BackdropBlurRenderTests
                 // One heal, then idle: overlapping glass must not keep repainting each other.
                 await PumpAsync(StrataBackdropBlur.HealDelay * 3);
                 Assert.Equal((renders.Item1 + 1, renders.Item2 + 1), (first.Renders, second.Renders));
+                Assert.Equal(otherRenders, unrelated.Renders);
             }
             catch (Exception ex)
             {
@@ -713,6 +719,7 @@ public sealed class BackdropBlurRenderTests
             finally
             {
                 window.Close();
+                otherWindow.Close();
             }
 
             return true;

@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Threading;
 using Lumi.Views;
+using StrataTheme.Animation;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -14,6 +15,47 @@ namespace Lumi.Tests;
 [Collection(nameof(NativeWindowTestSession))]
 public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
 {
+    [SkippableFact]
+    public async Task MinimizingPausesOnlyThatWindowsWorkingIndicatorsUntilRestored()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Requires an interactive Windows desktop.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await session.RunAsync(async () =>
+        {
+            var first = new Border();
+            var second = new Border();
+            LifecycleOpacityPulse.SetIsActive(first, true);
+            LifecycleOpacityPulse.SetIsActive(second, true);
+            var window = new TestWindow { Content = first, ShowActivated = false, Width = 300, Height = 140 };
+            var other = new TestWindow { Content = second, ShowActivated = false, Width = 300, Height = 140 };
+            try
+            {
+                window.Show();
+                other.Show();
+                await Settle();
+                Assert.True(LifecycleOpacityPulse.IsRunning(first));
+                window.WindowState = WindowState.Minimized;
+                await Settle();
+                Assert.True(LifecycleOpacityPulse.GetIsActive(first));
+                Assert.False(LifecycleOpacityPulse.IsRunning(first));
+                Assert.True(LifecycleOpacityPulse.IsRunning(second));
+                window.WindowState = WindowState.Normal;
+                await Settle();
+                Assert.True(LifecycleOpacityPulse.IsRunning(first));
+                window.Hide();
+                Assert.False(LifecycleOpacityPulse.IsRunning(first));
+                window.Show();
+                await Settle();
+                Assert.True(LifecycleOpacityPulse.IsRunning(first));
+            }
+            finally
+            {
+                window.Close();
+                other.Close();
+            }
+        }, timeout.Token);
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
