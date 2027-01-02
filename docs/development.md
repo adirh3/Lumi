@@ -1665,9 +1665,16 @@ python tools\mobile-smoothness\publish_pwa.py --artifacts-path .mcp-run\pwa-obj 
 
 `publish_pwa.py` needs Python 3.12 and Microsoft Edge on the Windows runner.
 It trains **each** renderer with its own interpreter build, Mono AOT profile
-and fresh headless browser on loopback. The phone fixture verifies real taps,
-gestures and typing on synthetic chats, menus, Jobs, Customize, Settings and a
-simulated reply. `BrowserSmoothness.FinishAotProfile` triggers the profile write.
+and fresh headless browser on loopback. Only this fixture selects ANGLE's
+SwiftShader backend so GPU-less runners can create Avalonia's WebGL 2 context.
+The worker must still present its own WebGL 2 canvas; falling back fails the
+publish. This does not change the shipped app or the headed benchmarks.
+The phone fixture verifies real taps, gestures and typing on synthetic chats,
+menus, Jobs, Customize, Settings and a simulated reply. Both training and replay
+model a 200 ms PC transcript read so a slow software frame can show the streamed
+text before the final read replaces it. The optimistic bubble, confirmation,
+stream and final reply must still appear in order within the same deadline.
+`BrowserSmoothness.FinishAotProfile` triggers the profile write.
 The same interactions must pass again with the recorded methods compiled via
 `WasmAotProfilePath` and other methods interpreted. `WasmDedup=false` avoids
 duplicate native Avalonia array wrappers in .NET 11 profile-only builds.

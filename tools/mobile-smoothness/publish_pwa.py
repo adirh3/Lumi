@@ -6,7 +6,7 @@ import base64
 import subprocess
 from pathlib import Path
 
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
 
 from benchmark import PROBE, ROOT, WebRoot, browser_action, digest, native_wasm, page_identity
 
@@ -17,10 +17,15 @@ async def run_fixture(directory, *, threaded, recording):
     # without isolation, as on a phone that cannot use shared memory.
     prefix = f"/app/render-worker/{digest(root / 'service-worker-assets.js')}/" if threaded else None
     with WebRoot(root, isolated=threaded, standalone_worker=prefix) as server:
-        url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1"
+        # A zero-latency final read can replace the stream delta between software-rendered
+        # frames. Model the same PC round trip in training and replay, not a longer timeout.
+        url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1&transcript-ms=200"
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(channel="msedge", headless=True)
+            # Avalonia rejects automatic software fallback (failIfMajorPerformanceCaveat).
+            # Use a real WebGL 2 context on GPU-less runners, only for the synthetic fixture.
+            browser = await playwright.chromium.launch(channel="msedge", headless=True, args=["--use-angle=swiftshader"])
             try:
+                print(f"Edge {browser.version}: {directory.parent.name} {directory.name}", flush=True)
                 page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
                                               service_workers="block", locale="en-US")
                 if recording:
@@ -45,10 +50,30 @@ async def enable_profiler(page):
 
 
 async def exercise(page, url, output, *, threaded):
+    page.on("pageerror", lambda error: print(f"Page error: {error}", flush=True))
+    page.on("console", lambda message: print(f"Edge error: {message.text[:1000]}", flush=True)
+            if message.type == "error" else None)
+    page.on("requestfailed", lambda request: print(f"Failed request: {request.url} {request.failure}", flush=True))
     await page.add_init_script(PROBE)
     await page.goto(url, wait_until="domcontentloaded", timeout=120000)
-    await page.wait_for_function("window.lumiSmoothness && document.querySelector('.splash-close')", timeout=120000)
-    await page_identity(page, threaded)
+    try:
+        await page.wait_for_function("""threaded => {
+            if (threaded && new URLSearchParams(location.search).get('renderer') === 'copy-free')
+                throw new Error('The standalone render worker fell back to the ordinary renderer.');
+            if (document.querySelector('#startup-retry:not([hidden]), #lumi-recovery[open]'))
+                throw new Error('Lumi showed startup recovery.');
+            return window.lumiSmoothness && document.querySelector('.splash-close');
+        }""", arg=threaded, timeout=120000)
+    except PlaywrightTimeoutError:
+        state = await page.evaluate("""() => ({
+            fixture: !!window.lumiSmoothness, splashClosed: !!document.querySelector('.splash-close'),
+            status: document.querySelector('.lumi-splash span')?.textContent, isolated: crossOriginIsolated,
+            threads: window.getDotnetRuntime?.(0)?.runtimeBuildInfo?.wasmEnableThreads,
+            workerCanvas: window.__lumiSmoothness?.workerCanvas
+        })""")
+        print(f"Fixture startup timed out: {state}", flush=True)
+        raise
+    print(f"Fixture ready: {await page_identity(page, threaded)}", flush=True)
     cdp = await page.context.new_cdp_session(page)
     for scenario in ("scroll-plain", "scroll-rich", "scroll-code", "scroll-reveal-cold", "switch-rich",
                      "popup-title", "popup-model", "scroll-models", "popup-project", "nav-settings",

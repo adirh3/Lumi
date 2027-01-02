@@ -358,9 +358,14 @@ jobs:
           python-version: '3.12'
       - name: Install browser automation
         run: python -m pip install "selenium>=4.25,<5" "Pillow>=10,<13"
-      - name: Enable Safari automation on the runner
+      - name: Configure Safari on the runner
         if: matrix.browser == 'safari'
-        run: sudo safaridriver --enable
+        run: |
+          sudo safaridriver --enable
+          # Safari 27.2 disables both below four cores. On the three-core Mac runner
+          # the resulting OffscreenCanvas handoff stalls and WebKit kills the GPU process.
+          defaults write com.apple.Safari WebKit2UseRemoteLayerTreeDrawingArea -bool true
+          defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
       - name: Check worker first frame, reload and fallback
         run: python tools/mobile-smoothness/check_worker.py ${{ matrix.browser }} BrowserPublish/wwwroot
 

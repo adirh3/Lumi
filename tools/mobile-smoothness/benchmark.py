@@ -250,9 +250,11 @@ def validate_measurement(state, scenario):
         phases = (["inputToTranscriptMs", "inputToTailMs", "inputToUncoveredMs", "inputToReadyMs",
                    "inputToActionableMs"] if opens
                   else ["inputToReadyMs", "inputToConfirmationMs", "inputToStreamMs", "inputToReplyMs"])
-        if any(row.get(key) is None or not 0 <= row[key] <= row["activeEndMs"] - row["startMs"]
-               for key in phases):
-            raise ValueError(f"Missing or invalid {scenario} phase evidence")
+        duration = row["activeEndMs"] - row["startMs"]
+        for key in phases:
+            value = row.get(key)
+            if value is None or not 0 <= value <= duration:
+                raise ValueError(f"Missing or invalid {scenario} phase evidence: {key}={value} in {duration:g} ms")
         if opens:
             if row["inputToActionableMs"] < row["inputToReadyMs"]:
                 raise ValueError("Switch was marked actionable before it was visible")
@@ -488,6 +490,10 @@ def summarize(state, refresh_ms, render_stamps, changed, host=None):
 
 
 class WebRoot(ThreadingHTTPServer):
+    # The runtime starts up to 16 downloads alongside its workers. Windows can
+    # refuse a burst of loopback connections with Python 3.12's default backlog of five.
+    request_queue_size = 32
+
     def __init__(self, root, isolated=False, *, standalone_worker=None):
         self.last_request = time.monotonic()
         server = self
