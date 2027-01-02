@@ -17,7 +17,9 @@ async def run_fixture(directory, *, threaded, recording):
     # without isolation, as on a phone that cannot use shared memory.
     prefix = f"/app/render-worker/{digest(root / 'service-worker-assets.js')}/" if threaded else None
     with WebRoot(root, isolated=threaded, standalone_worker=prefix) as server:
-        url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1"
+        # A zero-latency final read can replace the stream delta between software-rendered
+        # frames. Model the same PC round trip in training and replay, not a longer timeout.
+        url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1&transcript-ms=200"
         async with async_playwright() as playwright:
             # Avalonia rejects automatic software fallback (failIfMajorPerformanceCaveat).
             # Use a real WebGL 2 context on GPU-less runners, only for the synthetic fixture.

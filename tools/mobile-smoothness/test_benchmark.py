@@ -132,8 +132,9 @@ class MeasurementTests(unittest.TestCase):
                           "peakTailErrorDip": 65, "bubbleBacktrackDip": 65, "missingBubbleFrames": 1,
                           "bubbleReplacements": 1}, motion())
         for field in ("inputToConfirmationMs", "inputToStreamMs", "inputToReplyMs"):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                benchmark.validate_measurement(dict(state, measurement=dict(measurement, **{field: None})), "send-plain")
+            for invalid in (None, measurement["activeEndMs"] + 1):
+                with self.subTest(field=field, value=invalid), self.assertRaisesRegex(ValueError, field):
+                    benchmark.validate_measurement(dict(state, measurement=dict(measurement, **{field: invalid})), "send-plain")
         measurement["frames"][-1]["keyboardInset"] = 100
         with self.assertRaises(ValueError):
             motion()

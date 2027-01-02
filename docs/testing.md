@@ -259,8 +259,9 @@ The report stays in that tab and contains no chat content or credentials.
 
 The [profile-guided publish](development.md) replays the synthetic phone actions
 on each compiled renderer. The two test runtimes are bundled together under
-`ordinary\replay\publish\wwwroot` in the artifacts folder. Use `?smoothness=1`
-there, never on the clean publish. Scheduled and manual PR Build runs also
+`ordinary\replay\publish\wwwroot` in the artifacts folder. Use
+`?smoothness=1&transcript-ms=200` there to match the publisher's simulated PC,
+never on the clean publish. Scheduled and manual PR Build runs also
 check the clean bundle in Firefox on Windows and Safari on macOS with
 `tools/mobile-smoothness/check_worker.py`. The temporary Firefox profile enables
 WebGL 2 on GPU-less Windows runners so it can use WARP. On GitHub's three-core

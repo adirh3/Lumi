@@ -250,9 +250,11 @@ def validate_measurement(state, scenario):
         phases = (["inputToTranscriptMs", "inputToTailMs", "inputToUncoveredMs", "inputToReadyMs",
                    "inputToActionableMs"] if opens
                   else ["inputToReadyMs", "inputToConfirmationMs", "inputToStreamMs", "inputToReplyMs"])
-        if any(row.get(key) is None or not 0 <= row[key] <= row["activeEndMs"] - row["startMs"]
-               for key in phases):
-            raise ValueError(f"Missing or invalid {scenario} phase evidence")
+        duration = row["activeEndMs"] - row["startMs"]
+        for key in phases:
+            value = row.get(key)
+            if value is None or not 0 <= value <= duration:
+                raise ValueError(f"Missing or invalid {scenario} phase evidence: {key}={value} in {duration:g} ms")
         if opens:
             if row["inputToActionableMs"] < row["inputToReadyMs"]:
                 raise ValueError("Switch was marked actionable before it was visible")
