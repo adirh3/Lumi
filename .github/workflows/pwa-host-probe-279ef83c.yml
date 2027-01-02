@@ -13,8 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            study: presented
+          - os: windows-latest
+            study: baseline
+          - os: windows-latest
+            study: trace
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,66 +25,64 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 53303900177
-          name: browser-pwa-585ac7ef0ed5170860d1ad6c9218396f888c1f63
+          run-id: 53314728318
+          name: browser-pwa-7163edbf9e234cf0b47ee8afcc14cd983cfe62ff
           path: BrowserPublish/wwwroot
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install -q "selenium==4.55.0" "Pillow==12.3.0"
-      - run: sudo safaridriver --enable
-      - run: sysctl hw.physicalcpu hw.logicalcpu
-      - run: defaults write com.apple.Safari WebKit2UseRemoteLayerTreeDrawingArea -bool true
-      - run: defaults write com.apple.Safari WebKit2GPUProcessForDOMRendering -bool true
-      - name: Keep the exact frames returned to the clean PWA check
+      - name: Exercise three clean Firefox sessions and keep original failures
         shell: python -u {0}
         run: |
           from pathlib import Path
-          from unittest.mock import patch
-          import sys,io
+          import sys, time, traceback, collections
           sys.path.insert(0,str(Path("tools/mobile-smoothness").resolve()))
-          from PIL import Image,ImageChops
-          from selenium.webdriver.remote.webelement import WebElement
-          from selenium.webdriver.remote.webdriver import WebDriver
+          from selenium.common.exceptions import WebDriverException
           import check_worker
-          element, viewport = WebElement.screenshot_as_png.fget, WebDriver.get_screenshot_as_png
-          for trial in range(2):
-              captures = []
-              def capture_element(e):
-                  png = element(e)
-                  captures.append([png])
-                  return png
-              def capture_window(w):
-                  png = viewport(w)
-                  captures[-1].append(png)
-                  return png
+          start = time.monotonic()
+          def note(*args):
+              print("OBS",round(time.monotonic()-start,2),*args)
+          class Host(check_worker.WebRoot):
+              def __init__(self,*args,**kw):
+                  super().__init__(*args,**kw)
+                  tally=collections.Counter()
+                  class Log(self.RequestHandlerClass):
+                      def log_request(self,code='-',size='-'):
+                          tally[code]+=1
+                          if code not in (200,304) or self.path.startswith('/lumi/') or self.path.endswith('html') or self.path.endswith('service-worker.js') or self.path.startswith('/app/?') or 'dotnet.native' in self.path:
+                              note('HTTP',int(code),self.path[:210])
+                  self.RequestHandlerClass=Log
+                  self.tally=tally
+              def __exit__(self,*args):
+                  note('HTTP counts',self.tally,'last activity',round(time.monotonic()-self.last_request,2))
+                  return super().__exit__(*args)
+          class Firefox(check_worker.webdriver.Firefox):
+              def __init__(self,options):
+                  options.enable_bidi=True
+                  super().__init__(options=options)
+                  self.script.add_console_message_handler(lambda e:note('browser',e.level,str(e.text)[:410]) if e.level in ('warn','error') or 'OBSERVE' in str(e.text) else None)
+                  self.script.add_javascript_error_handler(lambda e:note('JS',str(e.text)[:440]))
+                  def error(e):
+                      url=e.request.get('url') if isinstance(e.request,dict) else getattr(e.request,'url','')
+                      if url and str(url).startswith('http://127.0.0.1:'):note('network',e.error_text,url[:190])
+                  self.network.add_event_handler('fetch_error',error)
+                  self.script.add_preload_script("""() => {
+                      const out=(...a)=>console.log('OBSERVE',Math.round(performance.now()),...a);
+                      const state=()=>{const rt=window.getDotnetRuntime?.(0);out('page',location.pathname,location.search,document.hidden,!!document.querySelector('.splash-close'),rt?.runtimeBuildInfo?.wasmEnableThreads,rt?.Module?.PThread?.runningWorkers?.length,!!navigator.serviceWorker.controller,performance.getEntriesByType('resource').length)};
+                      addEventListener('DOMContentLoaded',state);setInterval(state,5000);
+                      for (const type of ['pagehide','lumi-render-worker-canvas','lumi-render-worker-error','lumi-render-worker-context-lost']) addEventListener(type,e=>out(type,e.detail));
+                  }""")
+          if '${{ matrix.study }}'=='trace':
+              check_worker.webdriver.Firefox=Firefox
+              check_worker.WebRoot=Host
+          failures=0
+          for trial in range(3):
+              note('trial',trial)
               try:
-                  with patch.object(WebElement,'screenshot_as_png',property(capture_element)), \
-                       patch.object(WebDriver,'get_screenshot_as_png',capture_window):
-                      check_worker.check('safari',Path('BrowserPublish/wwwroot').resolve())
-              finally:
-                  for n,pair in enumerate(captures[:16]):
-                      for k,png in zip(('element','viewport'),pair):
-                          Path(f'probe-{trial}-{n}-{k}.png').write_bytes(png)
-                      if len(pair)==2:
-                          a,b=[Image.open(io.BytesIO(png)).convert('RGB') for png in pair]
-                          box=(4,4,a.width-4,a.height//2)
-                          d=ImageChops.difference(a.crop(box),b.crop(box)).convert('L')
-                          print('shot',trial,n,a.size,b.size,'header pixels differing by >30',sum(d.histogram()[31:]))
-      - if: always()
-        run: |
-          defaults read com.apple.Safari | grep -E '^[[:space:]]*"?[^ =]*(Feature|WebKit.*(Enabled|GPUProcess))[^ =]*"? =' | cut -d= -f1 | head -22
-          /usr/bin/log show --last 5m --style compact --predicate '(process BEGINSWITH "com.apple.WebKit" OR process == "Safari") AND (eventMessage CONTAINS[c] "webgl" OR eventMessage CONTAINS[c] "GraphicsContextGL" OR eventMessage CONTAINS[c] "context lost" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "sendSync" OR eventMessage CONTAINS[c] "RemoteRendering" OR eventMessage CONTAINS[c] "IOSurface creation failed" OR eventMessage CONTAINS[c] "GPU hang")' | cut -c 1-350 > probe-gpu.log
-          grep -iE 'GPUProcess with PID|graphicscontextgl|gpu hang|webgl|didbecomeunresponsive|RemoteRendering|sendSync' probe-gpu.log | tail -15
-          echo "IOSurface failures: $(grep -c 'IOSurface creation failed' probe-gpu.log)"
-          for f in probe-sample-*.log; do
-            if test -f "$f"; then grep -iE 'flushcontext|waitfor|RemoteImage|streamclient|placeholder|offscreen|RemoteRendering' "$f" | cut -c 1-185 | head -20; fi
-          done
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unpaired-${{ matrix.os }}-${{ matrix.study }}
-          path: |
-            probe-*.png
-            probe-*.log
-          retention-days: 1
+                  check_worker.check('firefox',Path('BrowserPublish/wwwroot').resolve())
+              except (WebDriverException, RuntimeError):
+                  traceback.print_exc()
+                  failures+=1
+              note('trial ended',trial,'failures',failures)
+          assert failures==0
