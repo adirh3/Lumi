@@ -6,7 +6,7 @@ import base64
 import subprocess
 from pathlib import Path
 
-from playwright.async_api import async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
 
 from benchmark import PROBE, ROOT, WebRoot, browser_action, digest, native_wasm, page_identity
 
@@ -21,6 +21,7 @@ async def run_fixture(directory, *, threaded, recording):
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(channel="msedge", headless=True)
             try:
+                print(f"Edge {browser.version}: {directory.parent.name} {directory.name}", flush=True)
                 page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
                                               service_workers="block", locale="en-US")
                 if recording:
@@ -45,10 +46,37 @@ async def enable_profiler(page):
 
 
 async def exercise(page, url, output, *, threaded):
+    page.on("pageerror", lambda error: print(f"Page error: {error}", flush=True))
+    page.on("console", lambda message: print(f"Edge {message.type}: {message.text[:1000]}", flush=True)
+            if message.type in ("warning", "error") else None)
+    page.on("requestfailed", lambda request: print(f"Failed request: {request.url} {request.failure}", flush=True))
+    page.on("response", lambda response: print(f"HTTP {response.status}: {response.url}", flush=True)
+            if response.status >= 400 else None)
+    page.on("crash", lambda _: print("Edge page crashed", flush=True))
     await page.add_init_script(PROBE)
     await page.goto(url, wait_until="domcontentloaded", timeout=120000)
-    await page.wait_for_function("window.lumiSmoothness && document.querySelector('.splash-close')", timeout=120000)
-    await page_identity(page, threaded)
+    try:
+        await page.wait_for_function("window.lumiSmoothness && document.querySelector('.splash-close')", timeout=120000)
+    except PlaywrightTimeoutError:
+        state = await page.evaluate("""() => {
+            const rt = window.getDotnetRuntime?.(0), pool = rt?.Module?.PThread;
+            const canvas = document.createElement('canvas');
+            let glError;
+            canvas.addEventListener('webglcontextcreationerror', e => glError = e.statusMessage);
+            return {url: location.href, fixture: !!window.lumiSmoothness, splashClosed: !!document.querySelector('.splash-close'),
+                status: document.querySelector('.lumi-splash span')?.textContent,
+                retry: !!document.querySelector('#startup-retry:not([hidden])'),
+                recovery: document.querySelector('#lumi-recovery[open] #lumi-recovery-message')?.textContent,
+                visible: !document.hidden, isolated: crossOriginIsolated, shared: typeof SharedArrayBuffer,
+                waitAsync: typeof Atomics.waitAsync, offscreen: typeof OffscreenCanvas,
+                webgl2: !!canvas.getContext('webgl2'), glError,
+                runtime: rt?.runtimeBuildInfo, workers: pool && Object.keys(pool.pthreads).length,
+                canvas: !!document.querySelector('canvas.avalonia-canvas'), workerCanvas: window.__lumiSmoothness?.workerCanvas,
+                errors: window.__lumiSmoothness?.errors?.slice(0, 3)};
+        }""")
+        print(f"Fixture startup timed out: {state}", flush=True)
+        raise
+    print(f"Fixture ready: {await page_identity(page, threaded)}", flush=True)
     cdp = await page.context.new_cdp_session(page)
     for scenario in ("scroll-plain", "scroll-rich", "scroll-code", "scroll-reveal-cold", "switch-rich",
                      "popup-title", "popup-model", "scroll-models", "popup-project", "nav-settings",
