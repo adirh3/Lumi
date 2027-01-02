@@ -15,8 +15,13 @@ jobs:
         include:
           - os: macos-15
             browser: safari
-          - os: windows-latest
-            browser: firefox
+            width: 520
+          - os: macos-26
+            browser: safari
+            width: 0
+          - os: macos-15-intel
+            browser: safari
+            width: 0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,10 +38,14 @@ jobs:
       - run: python -m pip install -q "selenium==4.55.0" "Pillow==12.3.0"
       - if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
-      - run: python -u tools/mobile-smoothness/host_probe.py ${{ matrix.browser }} BrowserPublish/wwwroot
+      - run: system_profiler SPDisplaysDataType | grep -E 'Chipset Model|Metal|Resolution|GPU|Graphics'
+      - run: python -u tools/mobile-smoothness/host_probe.py ${{ matrix.browser }} BrowserPublish/wwwroot ${{ matrix.width }}
+      - if: always()
+        run: |
+          /usr/bin/log show --last 6m --style compact --predicate '(process BEGINSWITH "com.apple.WebKit" OR process == "Safari") AND (eventMessage CONTAINS[c] "context lost" OR eventMessage CONTAINS[c] "GPUProcess" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "GPU Process" OR eventMessage CONTAINS[c] "Metal" OR eventMessage CONTAINS[c] "MarkContextLost")' | tail -25 | cut -c 1-235
       - if: always() && matrix.browser == 'safari'
         uses: actions/upload-artifact@v4
         with:
-          name: unpaired-local-canvas
+          name: unpaired-${{ matrix.os }}
           path: probe-*.png
           retention-days: 1

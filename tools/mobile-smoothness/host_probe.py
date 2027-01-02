@@ -124,10 +124,11 @@ def sample(driver,label,expected):
     print(label,'reported',round(time.monotonic()-start,1))
     first=None
     success=False
-    for attempt in range(11):
+    for attempt in range(8):
         try:
             state=driver.execute_script(STATE)
-            print(label,attempt,round(time.monotonic()-start,1),state)
+            if attempt < 2 or attempt==7 or state.get('query'):
+                print(label,attempt,round(time.monotonic()-start,1),state)
             if state['route'].startswith('/app/') and state['ready']:
                 data=driver.get_screenshot_as_png()
                 pixels=show(label+' viewport',data)
@@ -151,12 +152,15 @@ with WebRoot(root,isolated=True) as host:
     if browser=='safari':
         with webdriver.Safari() as driver:
             driver.set_page_load_timeout(120)
+            print('Safari',driver.capabilities.get('browserVersion'))
+            if int(sys.argv[3]): driver.set_window_size(int(sys.argv[3]),850)
             driver.get(url+entry)
-            sample(driver,'initial',worker)
+            a=sample(driver,'initial',worker)
             driver.refresh()
-            sample(driver,'refresh',worker)
+            b=sample(driver,'refresh',worker)
             driver.get(url+'?renderer=copy-free')
-            sample(driver,'ordinary',ordinary)
+            c=sample(driver,'ordinary',ordinary)
+            if not (a and b and c):raise RuntimeError('Not all three real captures were valid')
     elif browser=='firefox':
         import check_worker as cw
         original=cw.webdriver.FirefoxOptions
