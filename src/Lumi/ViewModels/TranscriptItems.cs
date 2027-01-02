@@ -331,14 +331,7 @@ public sealed class SkillLoadedItem : TranscriptItem, IChipRow
     }
 }
 
-// ── Linked-chat chip (clickable; opens a chat Lumi orchestrated via manage_chats) ──
-
-/// <summary>
-/// A chip representing a chat that Lumi created or messaged through the
-/// <c>manage_chats</c> orchestration tool. Clicking it opens that chat.
-/// Rendered as a first-class transcript pill (like a loaded-skill chip), so the
-/// affordance is always visible instead of buried inside the tool-call group.
-/// </summary>
+/// <summary>Opens a chat referenced by a message, fork or sub-chat.</summary>
 public partial class LinkedChatChipItem : IChatChip
 {
     private readonly Action? _openAction;
@@ -445,10 +438,7 @@ public sealed record RunOptionChipItem(string Label, string IconKey) : IRunOptio
 /// </summary>
 public readonly record struct ForkOrigin(Guid ChatId, string? Title, bool FromMessage, bool IsSubChat = false);
 
-/// <summary>
-/// A turn-level item that renders a single linked-chat chip inline, at the point
-/// where Lumi orchestrated (created/messaged) another chat. Mirrors <see cref="SkillLoadedItem"/>.
-/// </summary>
+/// <summary>The link back to the original chat at the start of a fork or sub-chat.</summary>
 public sealed class LinkedChatItem : TranscriptItem, IChipRow
 {
     public LinkedChatChipItem Chip { get; }
