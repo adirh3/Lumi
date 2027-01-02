@@ -19,7 +19,9 @@ async def run_fixture(directory, *, threaded, recording):
     with WebRoot(root, isolated=threaded, standalone_worker=prefix) as server:
         url = f"http://127.0.0.1:{server.server_port}{prefix or '/app/'}index.html?smoothness=1"
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(channel="msedge", headless=True)
+            # Avalonia rejects automatic software fallback (failIfMajorPerformanceCaveat).
+            # Use a real WebGL 2 context on GPU-less runners, only for the synthetic fixture.
+            browser = await playwright.chromium.launch(channel="msedge", headless=True, args=["--use-angle=swiftshader"])
             try:
                 print(f"Edge {browser.version}: {directory.parent.name} {directory.name}", flush=True)
                 page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
@@ -47,33 +49,26 @@ async def enable_profiler(page):
 
 async def exercise(page, url, output, *, threaded):
     page.on("pageerror", lambda error: print(f"Page error: {error}", flush=True))
-    page.on("console", lambda message: print(f"Edge {message.type}: {message.text[:1000]}", flush=True)
-            if message.type in ("warning", "error") else None)
+    page.on("console", lambda message: print(f"Edge error: {message.text[:1000]}", flush=True)
+            if message.type == "error" else None)
     page.on("requestfailed", lambda request: print(f"Failed request: {request.url} {request.failure}", flush=True))
-    page.on("response", lambda response: print(f"HTTP {response.status}: {response.url}", flush=True)
-            if response.status >= 400 else None)
-    page.on("crash", lambda _: print("Edge page crashed", flush=True))
     await page.add_init_script(PROBE)
     await page.goto(url, wait_until="domcontentloaded", timeout=120000)
     try:
-        await page.wait_for_function("window.lumiSmoothness && document.querySelector('.splash-close')", timeout=120000)
+        await page.wait_for_function("""threaded => {
+            if (threaded && new URLSearchParams(location.search).get('renderer') === 'copy-free')
+                throw new Error('The standalone render worker fell back to the ordinary renderer.');
+            if (document.querySelector('#startup-retry:not([hidden]), #lumi-recovery[open]'))
+                throw new Error('Lumi showed startup recovery.');
+            return window.lumiSmoothness && document.querySelector('.splash-close');
+        }""", arg=threaded, timeout=120000)
     except PlaywrightTimeoutError:
-        state = await page.evaluate("""() => {
-            const rt = window.getDotnetRuntime?.(0), pool = rt?.Module?.PThread;
-            const canvas = document.createElement('canvas');
-            let glError;
-            canvas.addEventListener('webglcontextcreationerror', e => glError = e.statusMessage);
-            return {url: location.href, fixture: !!window.lumiSmoothness, splashClosed: !!document.querySelector('.splash-close'),
-                status: document.querySelector('.lumi-splash span')?.textContent,
-                retry: !!document.querySelector('#startup-retry:not([hidden])'),
-                recovery: document.querySelector('#lumi-recovery[open] #lumi-recovery-message')?.textContent,
-                visible: !document.hidden, isolated: crossOriginIsolated, shared: typeof SharedArrayBuffer,
-                waitAsync: typeof Atomics.waitAsync, offscreen: typeof OffscreenCanvas,
-                webgl2: !!canvas.getContext('webgl2'), glError,
-                runtime: rt?.runtimeBuildInfo, workers: pool && Object.keys(pool.pthreads).length,
-                canvas: !!document.querySelector('canvas.avalonia-canvas'), workerCanvas: window.__lumiSmoothness?.workerCanvas,
-                errors: window.__lumiSmoothness?.errors?.slice(0, 3)};
-        }""")
+        state = await page.evaluate("""() => ({
+            fixture: !!window.lumiSmoothness, splashClosed: !!document.querySelector('.splash-close'),
+            status: document.querySelector('.lumi-splash span')?.textContent, isolated: crossOriginIsolated,
+            threads: window.getDotnetRuntime?.(0)?.runtimeBuildInfo?.wasmEnableThreads,
+            workerCanvas: window.__lumiSmoothness?.workerCanvas
+        })""")
         print(f"Fixture startup timed out: {state}", flush=True)
         raise
     print(f"Fixture ready: {await page_identity(page, threaded)}", flush=True)
