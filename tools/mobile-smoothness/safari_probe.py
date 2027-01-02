@@ -41,10 +41,21 @@ function render(){
     const dest=new Uint8Array(4);
     gl.readPixels(384,300,1,1,gl.RGBA,gl.UNSIGNED_BYTE,dest);logStep('read');
     postMessage({log,color:[...dest],error:gl.getError()});
+    let count=0;
+    function paint(){
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+      gl.viewport(count%120,0,648,600);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      if (++count % 10===0)postMessage({count,time:Math.round(performance.now()-t0),lost:gl.isContextLost()});
+      if(count<100)requestAnimationFrame(paint);
+    }
+    requestAnimationFrame(paint);
   };
 }
 const url=URL.createObjectURL(new Blob([`(${render.toString()})();`],{type:'text/javascript'}));
-let w=new Worker(url);w.onmessage=e=>done(e.data);w.onerror=e=>done('worker: '+e.message);w.postMessage(off,[off]);
+let w=window.testWorker=new Worker(url);window.tick=[];
+w.onmessage=e=>{window.tick.push(e.data);if(window.tick.length===1)done(e.data)};
+w.onerror=e=>{window.tick.push('worker: '+e.message);if(window.tick.length===1)done(window.tick[0])};w.postMessage(off,[off]);
 """
 
 TRACE=r"""
@@ -108,13 +119,23 @@ class Host(WebRoot):
         self.RequestHandlerClass=Requests
 
 def sample_gpu():
-    processes=subprocess.check_output(['ps','-axo','pid,comm'],text=True).splitlines()
+    processes=subprocess.check_output(['ps','-axo','rss,pid,comm'],text=True).splitlines()
+    candidates=[]
     for line in processes:
-        if not line.endswith('com.apple.WebKit.GPU'): continue
-        pid=line.split()[0]
-        print('Sample GPU',pid,time.strftime('%X'))
-        result=subprocess.run(['sample',pid,'1','10','-file',f'probe-sample-{pid}.log'],text=True,capture_output=True,timeout=20)
-        print('sample status',result.returncode,str(result.stderr)[:210])
+        if line.endswith('com.apple.WebKit.WebContent'):
+            rss,pid,_=line.split(None,2)
+            candidates.append((int(rss),pid))
+    if not candidates:
+        print('No WebContent available')
+        return
+    rss,pid=max(candidates)
+    print('Sample WebContent',pid,rss,time.strftime('%X'))
+    out=Path(f'probe-sample-{pid}.log')
+    result=subprocess.run(['sample',pid,'1','20','-file',str(out)],text=True,capture_output=True,timeout=30)
+    print('sample status',result.returncode,str(result.stderr)[:140])
+    if out.exists():
+        text=out.read_text(errors='replace').split('Binary Images:')[0]
+        out.write_text(text)
 
 def frame(driver,label,expected):
     print('Begin',label,'at',time.strftime('%X'))
@@ -167,7 +188,7 @@ with Host() as server,webdriver.Safari() as driver:
     if study=='ordinary':
         driver.get(origin+'/app/?renderer=copy-free')
         print('Cold ordinary',frame(driver,'preordinary',ordinary))
-    if study in ('triangle','drawing','present'):
+    if study in ('repeated','dom','canvas'):
         driver.get(origin+'/preflight')
         driver.execute_script("""document.body.innerHTML='<div style="color:white;background:#248;font-size:64px;width:440px;height:250px">HTML control</div>'""")
         time.sleep(.5)
@@ -177,13 +198,21 @@ with Host() as server,webdriver.Safari() as driver:
         print('HTML control',im.size,im.getpixel((55,125)),im.getextrema())
         result=driver.execute_async_script(TRIANGLE)
         print('Minimal WebGL2 result',result)
-        for i in range(2):
-            time.sleep(.5+i*2)
+        if study=='repeated':
+            timer=threading.Timer(6,sample_gpu)
+            timer.daemon=True
+            timer.start()
+        for i in range(3 if study=='repeated' else 2):
+            time.sleep([.5,3,14][i])
+            print('Progress',driver.execute_script('return window.tick.slice(-2)'))
             for kind in ('viewport','canvas'):
                 png=driver.get_screenshot_as_png() if kind=='viewport' else driver.find_element(By.TAG_NAME,'canvas').screenshot_as_png
                 Path(f'probe-triangle-{kind}-{i}.png').write_bytes(png)
                 im=Image.open(io.BytesIO(png)).convert('RGB')
                 print('Triangle pixels',kind,i,im.getpixel((50,50)),im.getpixel((384,300)))
+        if study=='repeated':
+            assert im.getpixel((384,300))[1]<80 and driver.execute_script('return window.tick.at(-1).count')==100
+            sys.exit(0)
     print('Page size',driver.execute_script('return [innerWidth,innerHeight,devicePixelRatio]'))
     driver.get(origin+'/app/'+entry)
     assert frame(driver,'first',worker)
