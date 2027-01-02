@@ -1,5 +1,5 @@
 """Disposable Mac diagnostic control; never part of the developer branch."""
-import base64, hashlib, io, json, os, sys, time
+import base64, hashlib, io, json, os, sys, time, subprocess, threading
 from pathlib import Path
 from PIL import Image
 from selenium import webdriver
@@ -107,6 +107,15 @@ class Host(WebRoot):
                 self.end_headers();self.wfile.write(buf)
         self.RequestHandlerClass=Requests
 
+def sample_gpu():
+    processes=subprocess.check_output(['ps','-axo','pid,comm'],text=True).splitlines()
+    for line in processes:
+        if not line.endswith('com.apple.WebKit.GPU'): continue
+        pid=line.split()[0]
+        print('Sample GPU',pid,time.strftime('%X'))
+        result=subprocess.run(['sample',pid,'1','10','-file',f'probe-sample-{pid}.log'],text=True,capture_output=True,timeout=20)
+        print('sample status',result.returncode,str(result.stderr)[:210])
+
 def frame(driver,label,expected):
     print('Begin',label,'at',time.strftime('%X'))
     start=time.monotonic()
@@ -116,6 +125,7 @@ def frame(driver,label,expected):
     const prev=console.error;console.error=(...args)=>{if(!/^\\s*\\d+\\s/.test(args[0]))add('error',String(args[0]).slice(0,100));prev.apply(console,args)};
     """)
     old=None
+    timer=None
     while time.monotonic()-start<110:
         try:
             state=driver.execute_script("""
@@ -129,6 +139,10 @@ def frame(driver,label,expected):
             if old!=state:
                 print('State',label,round(time.monotonic()-start,2),state)
                 old=state
+            if not timer and label in ('first','preordinary') and state['canvas']:
+                timer=threading.Timer(8,sample_gpu)
+                timer.daemon=True
+                timer.start()
             if state['failed'] or state['recovered'] or expected==worker and state['query']:return False
             if state['ready'] and state['canvas']:
                 if not(state['image']==expected and state['threads']==state['shared']==(expected==worker)):return False
@@ -136,6 +150,8 @@ def frame(driver,label,expected):
                 low,high=Image.open(io.BytesIO(png)).convert('L').getextrema()
                 Path('probe-'+label+'.png').write_bytes(png)
                 if high-low>=60:
+                    if driver.execute_script("return !!sessionStorage.getItem('lumi.pwa.graphics-recovery.v1')||!document.querySelector('.splash-close')"):
+                        return False
                     print('Accepted pixels',label,low,high)
                     return True
         except WebDriverException as err:
@@ -148,15 +164,27 @@ with Host() as server,webdriver.Safari() as driver:
     driver.set_script_timeout(70)
     origin=f'http://127.0.0.1:{server.server_port}'
     print('Safari',driver.capabilities['browserVersion'],study)
-    if study=='triangle':
+    if study=='ordinary':
+        driver.get(origin+'/app/?renderer=copy-free')
+        print('Cold ordinary',frame(driver,'preordinary',ordinary))
+    if study in ('triangle','drawing','present'):
         driver.get(origin+'/preflight')
+        driver.execute_script("""document.body.innerHTML='<div style="color:white;background:#248;font-size:64px;width:440px;height:250px">HTML control</div>'""")
+        time.sleep(.5)
+        png=driver.get_screenshot_as_png()
+        Path('probe-html.png').write_bytes(png)
+        im=Image.open(io.BytesIO(png)).convert('RGB')
+        print('HTML control',im.size,im.getpixel((55,125)),im.getextrema())
         result=driver.execute_async_script(TRIANGLE)
         print('Minimal WebGL2 result',result)
-        time.sleep(.3)
-        png=driver.find_element(By.TAG_NAME,'canvas').screenshot_as_png
-        Path('probe-triangle.png').write_bytes(png)
-        im=Image.open(io.BytesIO(png)).convert('RGB')
-        print('Triangle pixels',im.getpixel((50,50)),im.getpixel((384,300)))
+        for i in range(2):
+            time.sleep(.5+i*2)
+            for kind in ('viewport','canvas'):
+                png=driver.get_screenshot_as_png() if kind=='viewport' else driver.find_element(By.TAG_NAME,'canvas').screenshot_as_png
+                Path(f'probe-triangle-{kind}-{i}.png').write_bytes(png)
+                im=Image.open(io.BytesIO(png)).convert('RGB')
+                print('Triangle pixels',kind,i,im.getpixel((50,50)),im.getpixel((384,300)))
+    print('Page size',driver.execute_script('return [innerWidth,innerHeight,devicePixelRatio]'))
     driver.get(origin+'/app/'+entry)
     assert frame(driver,'first',worker)
     driver.refresh()
