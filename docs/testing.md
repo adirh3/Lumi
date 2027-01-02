@@ -262,8 +262,10 @@ on each compiled renderer. The two test runtimes are bundled together under
 `ordinary\replay\publish\wwwroot` in the artifacts folder. Use `?smoothness=1`
 there, never on the clean publish. Scheduled and manual PR Build runs also
 check the clean bundle in Firefox on Windows and Safari on macOS with
-`tools/mobile-smoothness/check_worker.py`. It verifies the active native image
-against each loader, shared memory, pairing-screen pixels, reload and
+`tools/mobile-smoothness/check_worker.py`. The temporary Firefox profile allows
+software WebGL on runners without a GPU. Both browsers must show pairing-screen
+pixels in the composited viewport with the canvas filling it. The check also
+verifies the active native image against each loader, shared memory, reload and
 `?renderer=copy-free`. Firefox also starts with `Atomics.waitAsync` disabled and must
 open the ordinary build without a retry. To run locally with Selenium 4, Pillow
 and the appropriate driver, pass `firefox` or `safari` and the combined `wwwroot`
